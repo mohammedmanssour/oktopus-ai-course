@@ -6,8 +6,10 @@ use Exception;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Testing\TestResponse;
 use Modules\Support\Actions\AskQuestion;
+use Modules\Support\Data\AskedQuestionData;
 use Modules\Support\Exceptions\AiProviderTimeoutException;
 use Modules\Support\Exceptions\AiProviderUnavailableException;
+use Modules\Support\Exceptions\TokenBudgetExceededException;
 use Modules\Support\Http\Requests\StoreQuestionRequest;
 use Modules\Support\Tests\Support\MakesAnswers;
 use Modules\Users\Enums\Channel;
@@ -28,13 +30,13 @@ class QuestionsControllerTest extends TestCase
     private const string QUESTION = 'Why is my final fare higher than the estimate?';
 
     #[Test]
-    public function a_user_sends_a_question_and_gets_the_answer_and_the_usage(): void
+    public function a_user_sends_a_question_and_gets_the_answer_the_usage_and_the_tokens_left(): void
     {
         $user = User::factory()->create();
         AskQuestion::mock()->shouldReceive('handle')
             ->once()
             ->withArgs(fn (User $asker, string $question): bool => $asker->is($user) && $question === self::QUESTION)
-            ->andReturn($this->answer());
+            ->andReturn($this->asked(tokensLeft: 19339));
 
         $this->ask($user)
             ->assertCreated()
@@ -42,6 +44,7 @@ class QuestionsControllerTest extends TestCase
                 'text' => 'The final fare uses the real time of the trip.',
                 'is_complete' => true,
                 'usage' => ['input_tokens' => 65, 'output_tokens' => 596],
+                'tokens_left_today' => 19339,
             ]]);
     }
 
@@ -98,10 +101,22 @@ class QuestionsControllerTest extends TestCase
     }
 
     #[Test]
+    public function a_user_at_the_daily_token_budget_gets_429_with_the_time_of_the_next_budget(): void
+    {
+        $this->travelTo('2026-12-11 18:00:00');
+        AskQuestion::mock()->shouldReceive('handle')->andThrow(new TokenBudgetExceededException);
+
+        $this->ask(User::factory()->create())
+            ->assertTooManyRequests()
+            ->assertHeader('Retry-After', 21600)
+            ->assertJsonPath('message', 'You reached the limit of questions for today. Try again after 2026-12-12T00:00:00+00:00.');
+    }
+
+    #[Test]
     public function the_rate_limit_stops_a_user_and_not_a_different_user(): void
     {
         config(['support.questions.rate_limit_per_hour' => 2]);
-        AskQuestion::mock()->shouldReceive('handle')->times(3)->andReturn($this->answer());
+        AskQuestion::mock()->shouldReceive('handle')->times(3)->andReturn($this->asked());
         $user = User::factory()->create();
 
         $this->ask($user)->assertCreated()->assertHeader('X-RateLimit-Remaining', 1);
@@ -120,5 +135,10 @@ class QuestionsControllerTest extends TestCase
 
         return $this->withToken($this->tokenFor($user, $channel))
             ->postJson(route('support.questions.store'), ['question' => $question]);
+    }
+
+    private function asked(int $tokensLeft = 19339): AskedQuestionData
+    {
+        return AskedQuestionData::fromArray(['answer' => $this->answer(), 'tokens_left_today' => $tokensLeft]);
     }
 }

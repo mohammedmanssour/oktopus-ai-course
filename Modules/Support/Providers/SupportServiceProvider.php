@@ -19,6 +19,7 @@ class SupportServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->mergeConfigFrom(module_path($this->moduleName, 'config/config.php'), $this->moduleNameLower);
+        $this->loadMigrationsFrom(module_path($this->moduleName, 'database/migrations'));
 
         $this->limitQuestions();
     }
@@ -29,8 +30,8 @@ class SupportServiceProvider extends ServiceProvider
     }
 
     /**
-     * One user sends `support.questions.rate_limit_per_hour` questions an hour at most. The limit is for
-     * each user, not for each IP address: many riders can share one IP address.
+     * One user sends `support.questions.rate_limit_per_hour` questions an hour at most. The limit counts
+     * requests, not tokens: the daily token budget counts what the AI provider bills.
      */
     private function limitQuestions(): void
     {
