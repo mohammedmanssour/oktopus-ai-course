@@ -11,15 +11,16 @@ use Modules\Support\Transformers\AskedQuestionTransformer;
 class QuestionsController extends Controller
 {
     /**
-     * The user sends one question and gets the answer of the model and its token usage. An AI provider that
-     * fails gives 503, and one that does not answer in time gives 504; neither shows what the AI provider said.
+     * The user sends one question and gets the answer of the model, its token usage, and what is left of
+     * their daily token budget. A user at the budget gets 429. An AI provider that fails gives 503, and one
+     * that does not answer in time gives 504; neither shows what the AI provider said.
      */
     public function store(StoreQuestionRequest $request): JsonResponse
     {
-        $answer = AskQuestion::make()->handle($request->user(), $request->validated('question'));
+        $asked = AskQuestion::make()->handle($request->user(), $request->validated('question'));
 
         return fractal()
-            ->item($answer)
+            ->item($asked)
             ->transformWith(new AskedQuestionTransformer)
             ->respond(201);
     }
