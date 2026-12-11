@@ -246,6 +246,20 @@ _Avoid_: Half-paid trip
 A completed trip that is not fully paid. Its rider may not request a new trip.
 _Avoid_: Outstanding trip, trip in debt
 
+## Support
+
+**AI provider**:
+An outside service that runs a model and answers a prompt: Anthropic. The app reaches it only through the Laravel AI SDK.
+_Avoid_: LLM vendor, AI service, the AI
+
+**Model**:
+One program of an AI provider that writes text from text, with its own name, price and speed. The app names the model it uses in its configuration.
+_Avoid_: LLM (as a domain term), engine, bot
+
+**Token**:
+The unit in which a model reads and writes text, and in which the AI provider bills: a part of a word. The input tokens are what the model read; the output tokens are what it wrote.
+_Avoid_: Word, character (for the billed unit)
+
 ## Audit
 
 **Admin action**:
