@@ -2,8 +2,8 @@
 
 namespace Modules\Shared\Tests\Unit\Support;
 
-use Modules\Shared\Support\Point;
 use Modules\Shared\Support\Distance;
+use Modules\Shared\Support\Point;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;

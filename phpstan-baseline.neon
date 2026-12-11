@@ -1,6 +1,324 @@
 parameters:
 	ignoreErrors:
 		-
+			message: '#^Parameter \#1 \$code of class Money\\Currency constructor expects non\-empty\-string, string given\.$#'
+			identifier: argument.type
+			count: 1
+			path: Modules/Billing/Collections/PaymentsCollection.php
+
+		-
+			message: '#^Parameter \#1 \$currencies of class Modules\\Billing\\Exceptions\\DifferentCurrenciesException constructor expects list\<string\>, array\<int, mixed\> given\.$#'
+			identifier: argument.type
+			count: 1
+			path: Modules/Billing/Collections/PaymentsCollection.php
+
+		-
+			message: '#^Parameter \#1 \$code of class Money\\Currency constructor expects non\-empty\-string, string given\.$#'
+			identifier: argument.type
+			count: 1
+			path: Modules/Billing/Collections/RefundsCollection.php
+
+		-
+			message: '#^Parameter \#1 \$currencies of class Modules\\Billing\\Exceptions\\DifferentCurrenciesException constructor expects list\<string\>, array\<int, mixed\> given\.$#'
+			identifier: argument.type
+			count: 1
+			path: Modules/Billing/Collections/RefundsCollection.php
+
+		-
+			message: '#^Parameter \#1 \$code of class Money\\Currency constructor expects non\-empty\-string, string given\.$#'
+			identifier: argument.type
+			count: 1
+			path: Modules/Billing/Http/Controllers/Admin/PaymentRefundsController.php
+
+		-
+			message: '#^Parameter \#3 \$paymentMethod of method Modules\\Billing\\Actions\\PayUnpaidTrip\:\:handle\(\) expects Modules\\Billing\\Models\\PaymentMethod, Illuminate\\Database\\Eloquent\\Collection\<int, Modules\\Billing\\Models\\PaymentMethod\>\|Modules\\Billing\\Models\\PaymentMethod given\.$#'
+			identifier: argument.type
+			count: 1
+			path: Modules/Billing/Http/Controllers/TripPaymentsController.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>id" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: Modules/Billing/Http/Requests/StoreTripPaymentRequest.php
+
+		-
+			message: '#^Method Modules\\Billing\\Models\\Payment\:\:authorize\(\) should return static\(Modules\\Billing\\Models\\Payment\) but returns Modules\\Billing\\Models\\Payment\.$#'
+			identifier: return.type
+			count: 1
+			path: Modules/Billing/Models/Payment.php
+
+		-
+			message: '#^Method Modules\\Billing\\Models\\Payment\:\:charge\(\) should return static\(Modules\\Billing\\Models\\Payment\) but returns Modules\\Billing\\Models\\Payment\.$#'
+			identifier: return.type
+			count: 1
+			path: Modules/Billing/Models/Payment.php
+
+		-
+			message: '#^Method Modules\\Billing\\Models\\Payment\:\:release\(\) should return static\(Modules\\Billing\\Models\\Payment\) but returns Modules\\Billing\\Models\\Payment\.$#'
+			identifier: return.type
+			count: 1
+			path: Modules/Billing/Models/Payment.php
+
+		-
+			message: '#^Parameter \#1 \$code of class Money\\Currency constructor expects non\-empty\-string, string given\.$#'
+			identifier: argument.type
+			count: 1
+			path: Modules/Billing/Models/Payment.php
+
+		-
+			message: '#^Method Modules\\Billing\\Models\\Refund\:\:confirm\(\) should return static\(Modules\\Billing\\Models\\Refund\) but returns Modules\\Billing\\Models\\Refund\.$#'
+			identifier: return.type
+			count: 1
+			path: Modules/Billing/Models/Refund.php
+
+		-
+			message: '#^Dead catch \- Stripe\\Exception\\ApiErrorException is never thrown in the try block\.$#'
+			identifier: catch.neverThrown
+			count: 1
+			path: Modules/Billing/Payments/StripeCustomers.php
+
+		-
+			message: '#^Method Modules\\Billing\\Tests\\Feature\\Http\\Controllers\\Admin\\PaymentRefundsControllerTest\:\:refund\(\) return type with generic class Illuminate\\Testing\\TestResponse does not specify its types\: TResponse$#'
+			identifier: missingType.generics
+			count: 1
+			path: Modules/Billing/Tests/Feature/Http/Controllers/Admin/PaymentRefundsControllerTest.php
+
+		-
+			message: '#^Method Modules\\Billing\\Tests\\Feature\\Http\\Controllers\\Admin\\RefundConfirmationsControllerTest\:\:retry\(\) return type with generic class Illuminate\\Testing\\TestResponse does not specify its types\: TResponse$#'
+			identifier: missingType.generics
+			count: 1
+			path: Modules/Billing/Tests/Feature/Http/Controllers/Admin/RefundConfirmationsControllerTest.php
+
+		-
+			message: '#^Method Modules\\Billing\\Tests\\Feature\\Http\\Controllers\\TripPaymentsControllerTest\:\:pay\(\) return type with generic class Illuminate\\Testing\\TestResponse does not specify its types\: TResponse$#'
+			identifier: missingType.generics
+			count: 1
+			path: Modules/Billing/Tests/Feature/Http/Controllers/TripPaymentsControllerTest.php
+
+		-
+			message: '#^Parameter \#1 \$code of class Money\\Currency constructor expects non\-empty\-string, string given\.$#'
+			identifier: argument.type
+			count: 1
+			path: Modules/Billing/Tests/Feature/Http/Controllers/TripPaymentsControllerTest.php
+
+		-
+			message: '#^Method Modules\\Billing\\Tests\\Feature\\Listeners\\ChargeTripListenerTest\:\:complete\(\) return type with generic class Illuminate\\Testing\\TestResponse does not specify its types\: TResponse$#'
+			identifier: missingType.generics
+			count: 1
+			path: Modules/Billing/Tests/Feature/Listeners/ChargeTripListenerTest.php
+
+		-
+			message: '#^Parameter \#1 \$code of class Money\\Currency constructor expects non\-empty\-string, string given\.$#'
+			identifier: argument.type
+			count: 1
+			path: Modules/Billing/Tests/Feature/Listeners/ChargeTripListenerTest.php
+
+		-
+			message: '#^Parameter \#1 \$code of class Money\\Currency constructor expects non\-empty\-string, string given\.$#'
+			identifier: argument.type
+			count: 3
+			path: Modules/Billing/Tests/Feature/Listeners/NotifyRiderOfFailedPaymentListenerTest.php
+
+		-
+			message: '#^Method Modules\\Billing\\Tests\\Feature\\Listeners\\SyncStripePaymentMethodsTest\:\:sendWebhook\(\) return type with generic class Illuminate\\Testing\\TestResponse does not specify its types\: TResponse$#'
+			identifier: missingType.generics
+			count: 1
+			path: Modules/Billing/Tests/Feature/Listeners/SyncStripePaymentMethodsTest.php
+
+		-
+			message: '#^Parameter \#1 \$json of function json_decode expects string, string\|false given\.$#'
+			identifier: argument.type
+			count: 1
+			path: Modules/Billing/Tests/Feature/Listeners/SyncStripePaymentMethodsTest.php
+
+		-
+			message: '#^Parameter \#1 \$code of class Money\\Currency constructor expects non\-empty\-string, string given\.$#'
+			identifier: argument.type
+			count: 7
+			path: Modules/Billing/Tests/Unit/Actions/ChargeTripTest.php
+
+		-
+			message: '#^Parameter \#1 \$code of class Money\\Currency constructor expects non\-empty\-string, string given\.$#'
+			identifier: argument.type
+			count: 3
+			path: Modules/Billing/Tests/Unit/Actions/PayUnpaidTripTest.php
+
+		-
+			message: '#^Parameter \#1 \$code of class Money\\Currency constructor expects non\-empty\-string, string given\.$#'
+			identifier: argument.type
+			count: 1
+			path: Modules/Billing/Tests/Unit/Actions/RefundPaymentTest.php
+
+		-
+			message: '#^Parameter \#1 \$code of class Money\\Currency constructor expects non\-empty\-string, string given\.$#'
+			identifier: argument.type
+			count: 1
+			path: Modules/Billing/Tests/Unit/Collections/PaymentsCollectionTest.php
+
+		-
+			message: '#^Parameter \#1 \$code of class Money\\Currency constructor expects non\-empty\-string, string given\.$#'
+			identifier: argument.type
+			count: 1
+			path: Modules/Billing/Tests/Unit/Collections/RefundsCollectionTest.php
+
+		-
+			message: '#^Called ''modelKeys'' on Laravel collection, but could have been retrieved as a query\.$#'
+			identifier: larastan.noUnnecessaryCollectionCall
+			count: 2
+			path: Modules/Billing/Tests/Unit/Concerns/HasPaymentsTest.php
+
+		-
+			message: '#^Parameter \#1 \$code of class Money\\Currency constructor expects non\-empty\-string, string given\.$#'
+			identifier: argument.type
+			count: 4
+			path: Modules/Billing/Tests/Unit/Concerns/HasPaymentsTest.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Foundation\\Http\\FormRequest\:\:toDTO\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: Modules/Billing/Tests/Unit/Http/Requests/StorePaymentRefundRequestTest.php
+
+		-
+			message: '#^Method Modules\\Billing\\Tests\\Unit\\Http\\Requests\\StoreTripPaymentRequestTest\:\:an_invalid_payment_method_fails_validation\(\) has parameter \$payload with no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: Modules/Billing/Tests/Unit/Http/Requests/StoreTripPaymentRequestTest.php
+
+		-
+			message: '#^Access to an undefined property Mockery\\MockInterface\:\:\$customers\.$#'
+			identifier: property.notFound
+			count: 1
+			path: Modules/Billing/Tests/Unit/Payments/StripeCustomersTest.php
+
+		-
+			message: '#^Anonymous function should return Mockery\\MockInterface&Stripe\\StripeClient but returns Mockery\\MockInterface\.$#'
+			identifier: return.type
+			count: 1
+			path: Modules/Billing/Tests/Unit/Payments/StripeCustomersTest.php
+
+		-
+			message: '#^Method Modules\\Billing\\Tests\\Unit\\Payments\\StripeCustomersTest\:\:fakeStripeCustomers\(\) should return Mockery\\MockInterface&Stripe\\Service\\CustomerService but returns Mockery\\MockInterface\.$#'
+			identifier: return.type
+			count: 1
+			path: Modules/Billing/Tests/Unit/Payments/StripeCustomersTest.php
+
+		-
+			message: '#^Parameter \#1 \$json of function json_decode expects string, string\|false given\.$#'
+			identifier: argument.type
+			count: 1
+			path: Modules/Billing/Tests/Unit/Payments/StripeCustomersTest.php
+
+		-
+			message: '#^Access to an undefined property Mockery\\MockInterface\:\:\$customers\.$#'
+			identifier: property.notFound
+			count: 1
+			path: Modules/Billing/Tests/Unit/Payments/StripePaymentMethodsTest.php
+
+		-
+			message: '#^Access to an undefined property Mockery\\MockInterface\:\:\$paymentMethods\.$#'
+			identifier: property.notFound
+			count: 1
+			path: Modules/Billing/Tests/Unit/Payments/StripePaymentMethodsTest.php
+
+		-
+			message: '#^Access to an undefined property Mockery\\MockInterface\:\:\$setupIntents\.$#'
+			identifier: property.notFound
+			count: 1
+			path: Modules/Billing/Tests/Unit/Payments/StripePaymentMethodsTest.php
+
+		-
+			message: '#^Anonymous function should return Mockery\\MockInterface&Stripe\\StripeClient but returns Mockery\\MockInterface\.$#'
+			identifier: return.type
+			count: 1
+			path: Modules/Billing/Tests/Unit/Payments/StripePaymentMethodsTest.php
+
+		-
+			message: '#^Call to an undefined method Stripe\\Service\\CustomerService\:\:shouldReceive\(\)\.$#'
+			identifier: method.notFound
+			count: 3
+			path: Modules/Billing/Tests/Unit/Payments/StripePaymentMethodsTest.php
+
+		-
+			message: '#^Call to an undefined method Stripe\\Service\\PaymentMethodService\:\:shouldReceive\(\)\.$#'
+			identifier: method.notFound
+			count: 5
+			path: Modules/Billing/Tests/Unit/Payments/StripePaymentMethodsTest.php
+
+		-
+			message: '#^Call to an undefined method Stripe\\Service\\SetupIntentService\:\:shouldReceive\(\)\.$#'
+			identifier: method.notFound
+			count: 2
+			path: Modules/Billing/Tests/Unit/Payments/StripePaymentMethodsTest.php
+
+		-
+			message: '#^Method Modules\\Billing\\Tests\\Unit\\Payments\\StripePaymentMethodsTest\:\:fakeStripe\(\) should return Mockery\\MockInterface&Stripe\\StripeClient but returns Mockery\\MockInterface\.$#'
+			identifier: return.type
+			count: 1
+			path: Modules/Billing/Tests/Unit/Payments/StripePaymentMethodsTest.php
+
+		-
+			message: '#^Parameter \#1 \$json of function json_decode expects string, string\|false given\.$#'
+			identifier: argument.type
+			count: 1
+			path: Modules/Billing/Tests/Unit/Payments/StripePaymentMethodsTest.php
+
+		-
+			message: '#^Access to an undefined property Mockery\\MockInterface\:\:\$paymentIntents\.$#'
+			identifier: property.notFound
+			count: 1
+			path: Modules/Billing/Tests/Unit/Payments/StripePaymentsTest.php
+
+		-
+			message: '#^Access to an undefined property Mockery\\MockInterface\:\:\$refunds\.$#'
+			identifier: property.notFound
+			count: 1
+			path: Modules/Billing/Tests/Unit/Payments/StripePaymentsTest.php
+
+		-
+			message: '#^Anonymous function should return Mockery\\MockInterface&Stripe\\StripeClient but returns Mockery\\MockInterface\.$#'
+			identifier: return.type
+			count: 1
+			path: Modules/Billing/Tests/Unit/Payments/StripePaymentsTest.php
+
+		-
+			message: '#^Call to an undefined method Stripe\\Service\\PaymentIntentService\:\:shouldNotReceive\(\)\.$#'
+			identifier: method.notFound
+			count: 3
+			path: Modules/Billing/Tests/Unit/Payments/StripePaymentsTest.php
+
+		-
+			message: '#^Call to an undefined method Stripe\\Service\\PaymentIntentService\:\:shouldReceive\(\)\.$#'
+			identifier: method.notFound
+			count: 19
+			path: Modules/Billing/Tests/Unit/Payments/StripePaymentsTest.php
+
+		-
+			message: '#^Call to an undefined method Stripe\\Service\\RefundService\:\:shouldReceive\(\)\.$#'
+			identifier: method.notFound
+			count: 5
+			path: Modules/Billing/Tests/Unit/Payments/StripePaymentsTest.php
+
+		-
+			message: '#^Method Modules\\Billing\\Tests\\Unit\\Payments\\StripePaymentsTest\:\:fakeStripe\(\) should return Mockery\\MockInterface&Stripe\\StripeClient but returns Mockery\\MockInterface\.$#'
+			identifier: return.type
+			count: 1
+			path: Modules/Billing/Tests/Unit/Payments/StripePaymentsTest.php
+
+		-
+			message: '#^Parameter \#1 \$json of function json_decode expects string, string\|false given\.$#'
+			identifier: argument.type
+			count: 1
+			path: Modules/Billing/Tests/Unit/Payments/StripePaymentsTest.php
+
+		-
+			message: '#^Called ''env'' outside of the config directory which returns null when the config is cached, use ''config''\.$#'
+			identifier: larastan.noEnvCallsOutsideOfConfig
+			count: 2
+			path: Modules/Billing/config/config.php
+
+		-
 			message: '#^Call to an undefined method Illuminate\\Foundation\\Http\\FormRequest\:\:toDTO\(\)\.$#'
 			identifier: method.notFound
 			count: 2
@@ -11,6 +329,66 @@ parameters:
 			identifier: method.notFound
 			count: 1
 			path: Modules/Cities/Tests/Unit/Http/Requests/UpdateCityRequestTest.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>status" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: Modules/Drivers/Data/DriverStatusData.php
+
+		-
+			message: '#^Call to an undefined method Mockery\\ExpectationInterface\|Mockery\\HigherOrderMessage\:\:andThrow\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: Modules/Drivers/Tests/Feature/Http/Controllers/Admin/DriverApplicationApprovalsControllerTest.php
+
+		-
+			message: '#^Parameter \#1 \$search of function str_replace expects array\<string\>\|string, string\|false given\.$#'
+			identifier: argument.type
+			count: 1
+			path: Modules/Drivers/Tests/Feature/Http/Controllers/Admin/DriverApplicationsControllerTest.php
+
+		-
+			message: '#^Parameter \#2 \$haystack of method PHPUnit\\Framework\\Assert\:\:assertStringNotContainsString\(\) expects string, string\|false given\.$#'
+			identifier: argument.type
+			count: 2
+			path: Modules/Drivers/Tests/Feature/Http/Controllers/Admin/DriverApplicationsControllerTest.php
+
+		-
+			message: '#^Parameter \#3 \$subject of function str_replace expects array\<string\>\|string, string\|false given\.$#'
+			identifier: argument.type
+			count: 1
+			path: Modules/Drivers/Tests/Feature/Http/Controllers/Admin/DriverApplicationsControllerTest.php
+
+		-
+			message: '#^Parameter \#2 \$haystack of method PHPUnit\\Framework\\Assert\:\:assertStringNotContainsString\(\) expects string, string\|false given\.$#'
+			identifier: argument.type
+			count: 2
+			path: Modules/Drivers/Tests/Feature/Http/Controllers/DriverApplicationsControllerTest.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Foundation\\Http\\FormRequest\:\:toDTO\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: Modules/Drivers/Tests/Unit/Http/Requests/StoreDriverApplicationRequestTest.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Foundation\\Http\\FormRequest\:\:toDTO\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: Modules/Drivers/Tests/Unit/Http/Requests/UpdateDriverPositionRequestTest.php
+
+		-
+			message: '#^Parameter \#1 \$event of method Modules\\Drivers\\Listeners\\NotifyApplicantOfDecision\:\:handle\(\) expects Modules\\Drivers\\Events\\DriverApplicationApproved\|Modules\\Drivers\\Events\\DriverApplicationRejected, Modules\\Shared\\Events\\AdminAction given\.$#'
+			identifier: argument.type
+			count: 2
+			path: Modules/Drivers/Tests/Unit/Listeners/NotifyApplicantOfDecisionTest.php
+
+		-
+			message: '#^Call to method PHPUnit\\Framework\\Assert\:\:assertNotNull\(\) with Carbon\\CarbonInterface will always evaluate to true\.$#'
+			identifier: method.alreadyNarrowedType
+			count: 1
+			path: Modules/Drivers/Tests/Unit/Models/DriverStatusChangeTest.php
 
 		-
 			message: '#^Class Modules\\Shared\\Casts\\Metadata implements generic interface Illuminate\\Contracts\\Database\\Eloquent\\CastsAttributes but does not specify its types\: TGet, TSet$#'
@@ -71,12 +449,6 @@ parameters:
 			identifier: missingType.generics
 			count: 1
 			path: Modules/Shared/Casts/Timezoned.php
-
-		-
-			message: '#^Unsafe usage of new static\(\)\.$#'
-			identifier: new.static
-			count: 1
-			path: Modules/Shared/Concerns/HasMorphNameHelper.php
 
 		-
 			message: '#^Trait Modules\\Shared\\Concerns\\ShouldIncludeAllData is used zero times and is not analysed\.$#'
@@ -649,6 +1021,168 @@ parameters:
 			path: Modules/Shared/Tests/Unit/Support/MoneyTest.php
 
 		-
+			message: '#^Parameter \#1 \$code of class Money\\Currency constructor expects non\-empty\-string, string given\.$#'
+			identifier: argument.type
+			count: 1
+			path: Modules/Trips/Models/Trip.php
+
+		-
+			message: '#^Parameter \#1 \$other of method Money\\Money\:\:lessThanOrEqual\(\) expects Money\\Money, Modules\\Shared\\Support\\Money given\.$#'
+			identifier: argument.type
+			count: 1
+			path: Modules/Trips/Models/Trip.php
+
+		-
+			message: '#^Parameter \#1 \$code of class Money\\Currency constructor expects non\-empty\-string, string given\.$#'
+			identifier: argument.type
+			count: 1
+			path: Modules/Trips/Tests/Feature/Http/Controllers/Admin/TripsControllerTest.php
+
+		-
+			message: '#^Parameter \#2 \$haystack of method PHPUnit\\Framework\\Assert\:\:assertStringNotContainsString\(\) expects string, string\|false given\.$#'
+			identifier: argument.type
+			count: 2
+			path: Modules/Trips/Tests/Feature/Http/Controllers/Admin/TripsControllerTest.php
+
+		-
+			message: '#^Call to an undefined static method Illuminate\\Support\\Facades\\Log\:\:shouldHaveReceived\(\)\.$#'
+			identifier: staticMethod.notFound
+			count: 1
+			path: Modules/Trips/Tests/Feature/Http/Controllers/TripsControllerTest.php
+
+		-
+			message: '#^Instanceof between Modules\\Trips\\Notifications\\TripCancelledNotification and Illuminate\\Contracts\\Queue\\ShouldQueue will always evaluate to true\.$#'
+			identifier: instanceof.alwaysTrue
+			count: 1
+			path: Modules/Trips/Tests/Feature/Listeners/CancelTripNoDriverAcceptedListenerTest.php
+
+		-
+			message: '#^Parameter \#1 \$code of class Money\\Currency constructor expects non\-empty\-string, string given\.$#'
+			identifier: argument.type
+			count: 3
+			path: Modules/Trips/Tests/Feature/Listeners/SendTripReceiptListenerTest.php
+
+		-
+			message: '#^Method Modules\\Trips\\Tests\\Feature\\TripListQueryPlanTest\:\:the_drivers_trip_list_scans_no_full_table\(\) has parameter \$query with no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: Modules/Trips/Tests/Feature/TripListQueryPlanTest.php
+
+		-
+			message: '#^Method Modules\\Trips\\Tests\\Feature\\TripListQueryPlanTest\:\:the_riders_trip_list_scans_no_full_table\(\) has parameter \$query with no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: Modules/Trips/Tests/Feature/TripListQueryPlanTest.php
+
+		-
+			message: '#^Parameter \#1 \$riderIds of method Modules\\Trips\\Tests\\Feature\\TripListQueryPlanTest\:\:insertTrips\(\) expects list\<int\>, array\<int, \(int\|string\)\> given\.$#'
+			identifier: argument.type
+			count: 2
+			path: Modules/Trips/Tests/Feature/TripListQueryPlanTest.php
+
+		-
+			message: '#^Parameter \#2 \$driverIds of method Modules\\Trips\\Tests\\Feature\\TripListQueryPlanTest\:\:insertTrips\(\) expects list\<int\>, array\<int, \(int\|string\)\> given\.$#'
+			identifier: argument.type
+			count: 1
+			path: Modules/Trips/Tests/Feature/TripListQueryPlanTest.php
+
+		-
+			message: '#^Call to an undefined method Mockery\\ExpectationInterface\|Mockery\\HigherOrderMessage\:\:andThrow\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: Modules/Trips/Tests/Unit/Actions/CancelTripByDriverTest.php
+
+		-
+			message: '#^Call to an undefined method Mockery\\ExpectationInterface\|Mockery\\HigherOrderMessage\:\:andThrow\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: Modules/Trips/Tests/Unit/Actions/CancelTripByRiderTest.php
+
+		-
+			message: '#^Method Modules\\Trips\\Tests\\Unit\\Actions\\CancelTripRaceTest\:\:inParallelProcesses\(\) should return Illuminate\\Support\\Collection\<TKey of \(int\|string\), string\> but returns Illuminate\\Support\\Collection\<TKey of \(int\|string\), non\-falsy\-string\>\.$#'
+			identifier: return.type
+			count: 1
+			path: Modules/Trips/Tests/Unit/Actions/CancelTripRaceTest.php
+
+		-
+			message: '#^Method Modules\\Trips\\Tests\\Unit\\Actions\\CompleteTripRaceTest\:\:inParallelProcesses\(\) should return Illuminate\\Support\\Collection\<TKey of \(int\|string\), string\> but returns Illuminate\\Support\\Collection\<TKey of \(int\|string\), non\-falsy\-string\>\.$#'
+			identifier: return.type
+			count: 1
+			path: Modules/Trips/Tests/Unit/Actions/CompleteTripRaceTest.php
+
+		-
+			message: '#^Call to an undefined method Mockery\\ExpectationInterface\|Mockery\\HigherOrderMessage\:\:andThrow\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: Modules/Trips/Tests/Unit/Actions/CompleteTripTest.php
+
+		-
+			message: '#^Method Modules\\Trips\\Tests\\Unit\\Actions\\MatchTripRaceTest\:\:inParallelProcesses\(\) should return Illuminate\\Support\\Collection\<TKey of \(int\|string\), string\> but returns Illuminate\\Support\\Collection\<TKey of \(int\|string\), non\-falsy\-string\>\.$#'
+			identifier: return.type
+			count: 1
+			path: Modules/Trips/Tests/Unit/Actions/MatchTripRaceTest.php
+
+		-
+			message: '#^Call to an undefined method Mockery\\ExpectationInterface\|Mockery\\HigherOrderMessage\:\:andThrow\(\)\.$#'
+			identifier: method.notFound
+			count: 3
+			path: Modules/Trips/Tests/Unit/Actions/MatchTripTest.php
+
+		-
+			message: '#^Call to an undefined method Mockery\\ExpectationInterface\|Mockery\\HigherOrderMessage\:\:once\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: Modules/Trips/Tests/Unit/Actions/MatchTripTest.php
+
+		-
+			message: '#^Call to an undefined static method Illuminate\\Support\\Facades\\Log\:\:shouldHaveReceived\(\)\.$#'
+			identifier: staticMethod.notFound
+			count: 1
+			path: Modules/Trips/Tests/Unit/Actions/RequestTripTest.php
+
+		-
+			message: '#^Call to an undefined static method Illuminate\\Support\\Facades\\Log\:\:shouldNotHaveReceived\(\)\.$#'
+			identifier: staticMethod.notFound
+			count: 2
+			path: Modules/Trips/Tests/Unit/Actions/RequestTripTest.php
+
+		-
+			message: '#^Parameter \#1 \$code of class Money\\Currency constructor expects non\-empty\-string, string given\.$#'
+			identifier: argument.type
+			count: 2
+			path: Modules/Trips/Tests/Unit/Concerns/RequestsTripsTest.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Foundation\\Http\\FormRequest\:\:toDTO\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: Modules/Trips/Tests/Unit/Http/Requests/StoreTripRequestTest.php
+
+		-
+			message: '#^Call to an undefined static method Illuminate\\Support\\Facades\\Log\:\:shouldHaveReceived\(\)\.$#'
+			identifier: staticMethod.notFound
+			count: 3
+			path: Modules/Trips/Tests/Unit/Maps/CachedMapsProviderTest.php
+
+		-
+			message: '#^Parameter \#1 \$expected of method PHPUnit\\Framework\\Assert\:\:assertInstanceOf\(\) expects class\-string\<object\>, string given\.$#'
+			identifier: argument.type
+			count: 1
+			path: Modules/Trips/Tests/Unit/Maps/CachedMapsProviderTest.php
+
+		-
+			message: '#^Parameter \$cache of method Modules\\Trips\\Tests\\Unit\\Maps\\CachedMapsProviderTest\:\:cached\(\) expects Illuminate\\Contracts\\Cache\\Repository\|null, Mockery\\MockInterface given\.$#'
+			identifier: argument.type
+			count: 3
+			path: Modules/Trips/Tests/Unit/Maps/CachedMapsProviderTest.php
+
+		-
+			message: '#^Called ''env'' outside of the config directory which returns null when the config is cached, use ''config''\.$#'
+			identifier: larastan.noEnvCallsOutsideOfConfig
+			count: 7
+			path: Modules/Trips/config/config.php
+
+		-
 			message: '#^Method Modules\\Users\\Actions\\ForgotPassword\:\:handle\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
@@ -841,6 +1375,12 @@ parameters:
 			path: Modules/Users/Models/User.php
 
 		-
+			message: '#^Unsafe usage of new static\(\)\.$#'
+			identifier: new.static
+			count: 1
+			path: Modules/Users/Models/User.php
+
+		-
 			message: '#^Method Modules\\Users\\Notifications\\ResetPasswordNotification\:\:toArray\(\) has parameter \$notifiable with no type specified\.$#'
 			identifier: missingType.parameter
 			count: 1
@@ -907,6 +1447,18 @@ parameters:
 			path: Modules/Users/Tests/Feature/Http/Controllers/AdminLoginControllerTest.php
 
 		-
+			message: '#^Access to an undefined property Laravel\\Sanctum\\Contracts\\HasAbilities\:\:\$abilities\.$#'
+			identifier: property.notFound
+			count: 1
+			path: Modules/Users/Tests/Feature/Http/Controllers/DriverLoginControllerTest.php
+
+		-
+			message: '#^Call to private method count\(\) of parent class Illuminate\\Database\\Eloquent\\Relations\\MorphOneOrMany\<TRelatedModel of Illuminate\\Database\\Eloquent\\Model,TDeclaringModel of Illuminate\\Database\\Eloquent\\Model,Illuminate\\Database\\Eloquent\\Collection\<int, TRelatedModel of Illuminate\\Database\\Eloquent\\Model\>\>\.$#'
+			identifier: method.private
+			count: 1
+			path: Modules/Users/Tests/Feature/Http/Controllers/DriverLoginControllerTest.php
+
+		-
 			message: '#^Method Modules\\Users\\Tests\\Feature\\Http\\Controllers\\LoginControllerTest\:\:it_logs_user_in\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
@@ -941,6 +1493,12 @@ parameters:
 			identifier: missingType.return
 			count: 1
 			path: Modules/Users/Tests/Feature/Http/Controllers/UsersControllerTest.php
+
+		-
+			message: '#^Access to an undefined property Laravel\\Sanctum\\PersonalAccessToken\:\:\$abilities\.$#'
+			identifier: property.notFound
+			count: 1
+			path: Modules/Users/Tests/Unit/Actions/AttemptLoginWithRoleTest.php
 
 		-
 			message: '#^Call to private method resetPasswordUrl\(\) of class Modules\\Users\\Actions\\ForgotPassword\.$#'
@@ -1199,9 +1757,3 @@ parameters:
 			identifier: larastan.noEnvCallsOutsideOfConfig
 			count: 2
 			path: Modules/Users/config/config.php
-
-		-
-			message: '#^Called ''env'' outside of the config directory which returns null when the config is cached, use ''config''\.$#'
-			identifier: larastan.noEnvCallsOutsideOfConfig
-			count: 1
-			path: Modules/Trips/config/config.php

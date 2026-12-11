@@ -87,12 +87,12 @@ class MoneyTest extends TestCase
     {
         $this->assertEquals(
             '$1.00',
-            Money::fromInt(100)->format()
+            Money::fromInt(100, new Currency('USD'))->format()
         );
 
         $this->assertEquals(
             '$100.00',
-            Money::fromDecimal(100)->format()
+            Money::fromDecimal(100, new Currency('USD'))->format()
         );
     }
 
