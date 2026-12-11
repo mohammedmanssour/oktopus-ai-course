@@ -248,6 +248,18 @@ _Avoid_: Outstanding trip, trip in debt
 
 ## Support
 
+**Support request**:
+A written message from a rider or a driver who asks for help. It names the app that sent it and, when the writer attached one, a trip. An admin answers it.
+_Avoid_: Ticket, case, complaint (for every message)
+
+**Draft answer**:
+An answer to a support request that the model wrote and no admin has checked yet. An admin reads it, corrects it and sends it; the app never sends it.
+_Avoid_: Reply, suggestion, auto-answer
+
+**Draft set**:
+The first eight support requests of the demo data. A change of the instructions of an agent is checked against them.
+_Avoid_: Test set, samples
+
 **AI provider**:
 An outside service that runs a model and answers a prompt: Anthropic. The app reaches it only through the Laravel AI SDK.
 _Avoid_: LLM vendor, AI service, the AI
