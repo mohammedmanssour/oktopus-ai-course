@@ -1,0 +1,47 @@
+<?php
+
+namespace Modules\Support\Actions;
+
+use Illuminate\Support\Facades\Log;
+use Lorisleiva\Actions\Concerns\AsFake;
+use Lorisleiva\Actions\Concerns\AsObject;
+use Modules\Support\Agents\SupportAgent;
+use Modules\Support\Models\SupportRequest;
+use Modules\Support\Models\SupportRequestDraft;
+use Modules\Support\Prompts\SupportRequestPrompt;
+use Modules\Users\Models\User;
+
+/**
+ * Writes a draft answer to one support request, for the admin who asked, and stores it.
+ *
+ * Each call is one request to the AI provider. A call that fails stores nothing. A draft answer that
+ * stopped at the output limit is stored with is_complete false: the AI provider billed it, and the admin
+ * must see that it is cut. The draft answer is never sent to the writer of the support request.
+ */
+class DraftSupportRequestAnswer
+{
+    use AsFake,
+        AsObject;
+
+    public function handle(User $admin, SupportRequest $supportRequest): SupportRequestDraft
+    {
+        $answer = AnswerQuestion::make()->handle(SupportRequestPrompt::for($supportRequest));
+
+        $draft = SupportRequestDraft::query()->create([
+            'support_request_id' => $supportRequest->id,
+            'admin_id' => $admin->id,
+            'text' => $answer->text,
+            ...$answer->meta->toArray(),
+            'instructions_version' => (new SupportAgent)->instructionsVersion(),
+        ]);
+
+        Log::info('The model wrote a draft answer.', [
+            'admin_id' => $admin->id,
+            'support_request_id' => $supportRequest->id,
+            'instructions_version' => $draft->instructions_version,
+            ...$answer->meta->toArray(),
+        ]);
+
+        return $draft;
+    }
+}

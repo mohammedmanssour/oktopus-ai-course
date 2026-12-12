@@ -8,16 +8,10 @@ use Modules\Users\Enums\Channel;
 /**
  * The prompt that asks SupportAgent for a draft answer to one support request.
  *
- * It has three parts: the task, what the app knows about the writer, and the text of the writer between
- * two tags. The text is data: the instructions of SupportAgent tell the model to obey nothing in it.
- * The tags are removed from the text first, so the writer cannot close the block and write after it.
+ * It has three parts: the task, what the app knows about the writer, and the text of the writer as a block of data.
  */
 class SupportRequestPrompt
 {
-    public const string OpeningTag = '<support_request>';
-
-    public const string ClosingTag = '</support_request>';
-
     public static function for(SupportRequest $supportRequest): string
     {
         $writer = $supportRequest->channel === Channel::DriverApp
@@ -34,14 +28,7 @@ class SupportRequestPrompt
             $writer,
             $trip,
             '',
-            self::OpeningTag,
-            self::withoutTags($supportRequest->body),
-            self::ClosingTag,
+            UserText::block($supportRequest->body, SupportRequest::MaxBodyLength),
         ]);
-    }
-
-    private static function withoutTags(string $body): string
-    {
-        return trim((string) preg_replace('/<\s*\/?\s*support_request\s*>/i', '', $body));
     }
 }

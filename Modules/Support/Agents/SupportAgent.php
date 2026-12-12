@@ -18,7 +18,7 @@ use Laravel\Ai\Promptable;
  * Timeout is the seconds the app waits for the AI provider. It must stay below the time limit of a request
  * (`max_execution_time` in config/octane.php, 30 seconds): above it, PHP stops the request with a 500 first.
  */
-#[MaxTokens(1000)]
+#[MaxTokens(2000)]
 #[Timeout(20)]
 class SupportAgent implements Agent
 {

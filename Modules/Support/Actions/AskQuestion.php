@@ -8,6 +8,7 @@ use Lorisleiva\Actions\Concerns\AsObject;
 use Modules\Support\Data\AskedQuestionData;
 use Modules\Support\Exceptions\TokenBudgetExceededException;
 use Modules\Support\Models\QuestionTokenUsage;
+use Modules\Support\Prompts\QuestionPrompt;
 use Modules\Users\Models\User;
 
 /**
@@ -30,7 +31,7 @@ class AskQuestion
             throw new TokenBudgetExceededException;
         }
 
-        $answer = AnswerQuestion::make()->handle($question);
+        $answer = AnswerQuestion::make()->handle(QuestionPrompt::for($question));
 
         RecordTokenUsage::make()->handle($user, $answer->meta);
 
