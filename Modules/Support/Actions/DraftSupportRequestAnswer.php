@@ -14,6 +14,9 @@ use Modules\Users\Models\User;
 /**
  * Writes a draft answer to one support request, for the admin who asked, and stores it.
  *
+ * The model is the model of the draft answers in the configuration (`support.drafts.model`), which can be
+ * different from the model of the direct answers. A caller that compares models names one for its call.
+ *
  * Each call is one request to the AI provider. A call that fails stores nothing. A draft answer that
  * stopped at the output limit is stored with is_complete false: the AI provider billed it, and the admin
  * must see that it is cut. The draft answer is never sent to the writer of the support request.
@@ -23,9 +26,11 @@ class DraftSupportRequestAnswer
     use AsFake,
         AsObject;
 
-    public function handle(User $admin, SupportRequest $supportRequest): SupportRequestDraft
+    public function handle(User $admin, SupportRequest $supportRequest, ?string $model = null): SupportRequestDraft
     {
-        $answer = AnswerQuestion::make()->handle(SupportRequestPrompt::for($supportRequest));
+        $answer = AnswerQuestion::make()
+            ->usingModel($model ?? config('support.drafts.model'))
+            ->handle(SupportRequestPrompt::for($supportRequest));
 
         $draft = SupportRequestDraft::query()->create([
             'support_request_id' => $supportRequest->id,

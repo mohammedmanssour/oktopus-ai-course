@@ -18,17 +18,29 @@ use Modules\Support\Exceptions\AiProviderUnavailableException;
  *
  * Each call is one request to the AI provider, and each request costs money. The call has no memory:
  * the model gets the instructions of SupportAgent and this prompt, and nothing from an earlier call.
+ * Without a model, the call uses the default model of config/ai.php. A model changes it for this call only.
  * An error of the AI provider becomes an exception of the app, with the error of the provider behind it.
+ * The setters change one call: make() gives a new action each time.
  */
 class AnswerQuestion
 {
     use AsFake,
         AsObject;
 
+    private ?string $model = null;
+
+    /** The model of this call. Null: the default model of config/ai.php. */
+    public function usingModel(?string $model): static
+    {
+        $this->model = $model;
+
+        return $this;
+    }
+
     public function handle(string $prompt): AnswerData
     {
         try {
-            $response = (new SupportAgent)->prompt($prompt);
+            $response = (new SupportAgent)->prompt($prompt, model: $this->model);
         } catch (ProviderConnectionException $exception) {
             throw new AiProviderTimeoutException($exception);
         } catch (AiException|RequestException $exception) {

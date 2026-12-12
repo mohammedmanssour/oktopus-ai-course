@@ -25,12 +25,12 @@ class DraftSupportRequestAnswerTest extends TestCase
     #[Test]
     public function it_stores_the_draft_answer_with_its_admin_its_usage_and_the_version_of_the_instructions(): void
     {
+        config(['support.drafts.model' => null]);
         $admin = User::factory()->create();
         $supportRequest = SupportRequest::factory()->create();
-        AnswerQuestion::mock()->shouldReceive('handle')
-            ->once()
-            ->with(SupportRequestPrompt::for($supportRequest))
-            ->andReturn($this->answer(2664, 590));
+        $mock = AnswerQuestion::partialMock();
+        $mock->shouldReceive('usingModel')->once()->with(null)->andReturnSelf();
+        $mock->shouldReceive('handle')->once()->with(SupportRequestPrompt::for($supportRequest))->andReturn($this->answer(2664, 590));
 
         $draft = DraftSupportRequestAnswer::make()->handle($admin, $supportRequest);
 
@@ -50,9 +50,33 @@ class DraftSupportRequestAnswerTest extends TestCase
     }
 
     #[Test]
+    public function it_asks_for_the_model_of_the_draft_answers_in_the_configuration(): void
+    {
+        config(['support.drafts.model' => 'claude-haiku-5-5']);
+        $supportRequest = SupportRequest::factory()->create();
+        $mock = AnswerQuestion::partialMock();
+        $mock->shouldReceive('usingModel')->once()->with('claude-haiku-5-5')->andReturnSelf();
+        $mock->shouldReceive('handle')->once()->with(SupportRequestPrompt::for($supportRequest))->andReturn($this->answer());
+
+        DraftSupportRequestAnswer::make()->handle(User::factory()->create(), $supportRequest);
+    }
+
+    #[Test]
+    public function a_model_that_the_caller_names_wins_over_the_configuration(): void
+    {
+        config(['support.drafts.model' => 'claude-haiku-5-5']);
+        $supportRequest = SupportRequest::factory()->create();
+        $mock = AnswerQuestion::partialMock();
+        $mock->shouldReceive('usingModel')->once()->with('claude-sonnet-5-5')->andReturnSelf();
+        $mock->shouldReceive('handle')->once()->with(SupportRequestPrompt::for($supportRequest))->andReturn($this->answer());
+
+        DraftSupportRequestAnswer::make()->handle(User::factory()->create(), $supportRequest, 'claude-sonnet-5-5');
+    }
+
+    #[Test]
     public function a_draft_answer_that_stopped_at_the_output_limit_is_stored_as_not_complete(): void
     {
-        AnswerQuestion::mock()->shouldReceive('handle')->andReturn($this->answer(2664, 2000, isComplete: false));
+        AnswerQuestion::partialMock()->shouldReceive('handle')->andReturn($this->answer(2664, 2000, isComplete: false));
 
         $draft = DraftSupportRequestAnswer::make()->handle(User::factory()->create(), SupportRequest::factory()->create());
 
@@ -64,7 +88,7 @@ class DraftSupportRequestAnswerTest extends TestCase
     {
         $admin = User::factory()->create();
         $supportRequest = SupportRequest::factory()->create();
-        AnswerQuestion::mock()->shouldReceive('handle')->andReturn($this->answer(2664, 590));
+        AnswerQuestion::partialMock()->shouldReceive('handle')->andReturn($this->answer(2664, 590));
         Log::shouldReceive('info')->once()->with('The model wrote a draft answer.', [
             'admin_id' => $admin->id,
             'support_request_id' => $supportRequest->id,
@@ -81,7 +105,7 @@ class DraftSupportRequestAnswerTest extends TestCase
     #[Test]
     public function a_call_that_fails_stores_no_draft_answer(): void
     {
-        AnswerQuestion::mock()->shouldReceive('handle')->andThrow(new AiProviderUnavailableException(new Exception('Overloaded.')));
+        AnswerQuestion::partialMock()->shouldReceive('handle')->andThrow(new AiProviderUnavailableException(new Exception('Overloaded.')));
 
         try {
             DraftSupportRequestAnswer::make()->handle(User::factory()->create(), SupportRequest::factory()->create());
