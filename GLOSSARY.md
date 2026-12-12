@@ -256,6 +256,14 @@ _Avoid_: Ticket, case, complaint (for every message)
 An answer to a support request that the model wrote and no admin has checked yet. An admin reads it, corrects it and sends it; the app never sends it.
 _Avoid_: Reply, suggestion, auto-answer
 
+**Triage**:
+The sort of one support request, which the model writes and code checks: its category, its priority, its language, a summary, whether it is a safety report, and the amounts that the writer states. It tells an admin which support request to read first. It does not answer the writer.
+_Avoid_: Classification, routing, tagging
+
+**Safety report**:
+A support request that reports danger, an injury, a threat, or dangerous driving. An admin reads it before all other support requests.
+_Avoid_: Incident, emergency, complaint
+
 **Draft set**:
 The first eight support requests of the demo data. A change of the instructions of an agent is checked against them.
 _Avoid_: Test set, samples

@@ -6,6 +6,7 @@ use Laravel\Ai\Attributes\MaxTokens;
 use Laravel\Ai\Attributes\Timeout;
 use Laravel\Ai\Contracts\Agent;
 use Laravel\Ai\Promptable;
+use Modules\Support\Agents\Concerns\ReadsInstructionsFile;
 
 /**
  * Answers a rider or a driver who asks for help. It has its instructions and the prompt, and no data of Oktopus:
@@ -22,20 +23,8 @@ use Laravel\Ai\Promptable;
 #[Timeout(20)]
 class SupportAgent implements Agent
 {
-    use Promptable;
+    use Promptable,
+        ReadsInstructionsFile;
 
     public const string InstructionsPath = 'resources/prompts/support-agent.md';
-
-    public function instructions(): string
-    {
-        return trim((string) file_get_contents(module_path('Support', self::InstructionsPath)));
-    }
-
-    /**
-     * The first eight characters of the hash of the instructions. It changes when one character of them changes.
-     */
-    public function instructionsVersion(): string
-    {
-        return substr(hash('sha256', $this->instructions()), 0, 8);
-    }
 }
