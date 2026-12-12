@@ -25,11 +25,12 @@ class DraftSupportRequestAnswerTest extends TestCase
     #[Test]
     public function it_stores_the_draft_answer_with_its_admin_its_usage_and_the_version_of_the_instructions(): void
     {
+        config(['support.drafts.model' => null]);
         $admin = User::factory()->create();
         $supportRequest = SupportRequest::factory()->create();
         AnswerQuestion::mock()->shouldReceive('handle')
             ->once()
-            ->with(SupportRequestPrompt::for($supportRequest))
+            ->with(SupportRequestPrompt::for($supportRequest), null)
             ->andReturn($this->answer(2664, 590));
 
         $draft = DraftSupportRequestAnswer::make()->handle($admin, $supportRequest);
@@ -47,6 +48,32 @@ class DraftSupportRequestAnswerTest extends TestCase
         ], $draft->fresh()?->only([
             'support_request_id', 'admin_id', 'text', 'is_complete', 'model', 'input_tokens', 'output_tokens', 'instructions_version',
         ]));
+    }
+
+    #[Test]
+    public function it_asks_for_the_model_of_the_draft_answers_in_the_configuration(): void
+    {
+        config(['support.drafts.model' => 'claude-haiku-5-5']);
+        $supportRequest = SupportRequest::factory()->create();
+        AnswerQuestion::mock()->shouldReceive('handle')
+            ->once()
+            ->with(SupportRequestPrompt::for($supportRequest), 'claude-haiku-5-5')
+            ->andReturn($this->answer());
+
+        DraftSupportRequestAnswer::make()->handle(User::factory()->create(), $supportRequest);
+    }
+
+    #[Test]
+    public function a_model_that_the_caller_names_wins_over_the_configuration(): void
+    {
+        config(['support.drafts.model' => 'claude-haiku-5-5']);
+        $supportRequest = SupportRequest::factory()->create();
+        AnswerQuestion::mock()->shouldReceive('handle')
+            ->once()
+            ->with(SupportRequestPrompt::for($supportRequest), 'claude-sonnet-5-5')
+            ->andReturn($this->answer());
+
+        DraftSupportRequestAnswer::make()->handle(User::factory()->create(), $supportRequest, 'claude-sonnet-5-5');
     }
 
     #[Test]

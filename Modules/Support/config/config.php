@@ -19,5 +19,14 @@ return [
          * The most draft answers one admin may ask for in one hour.
          */
         'rate_limit_per_hour' => (int) env('SUPPORT_DRAFTS_PER_HOUR', 60),
+
+        /*
+         * The model that writes the draft answers. Empty: the default model of config/ai.php.
+         *
+         * Production uses claude-sonnet-5-5. On the draft set, claude-haiku-5-5 cost 20 times less and was
+         * faster, but it gave safety advice in each draft answer to a safety report, and the instructions
+         * forbid that. Run support:draft-set with the two models again before you change this value.
+         */
+        'model' => env('SUPPORT_DRAFTS_MODEL') ?: null,
     ],
 ];
