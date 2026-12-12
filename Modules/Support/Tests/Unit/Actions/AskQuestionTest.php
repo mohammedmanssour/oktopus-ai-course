@@ -10,6 +10,7 @@ use Modules\Support\Actions\RecordTokenUsage;
 use Modules\Support\Exceptions\AiProviderUnavailableException;
 use Modules\Support\Exceptions\TokenBudgetExceededException;
 use Modules\Support\Models\QuestionTokenUsage;
+use Modules\Support\Prompts\QuestionPrompt;
 use Modules\Support\Tests\Support\MakesAnswers;
 use Modules\Users\Models\User;
 use PHPUnit\Framework\Attributes\Test;
@@ -33,7 +34,7 @@ class AskQuestionTest extends TestCase
     public function below_the_budget_it_returns_the_answer_and_records_the_usage(): void
     {
         $user = User::factory()->create();
-        AnswerQuestion::mock()->shouldReceive('handle')->once()->with(self::QUESTION)->andReturn($this->answer(65, 596));
+        AnswerQuestion::mock()->shouldReceive('handle')->once()->with(QuestionPrompt::for(self::QUESTION))->andReturn($this->answer(65, 596));
 
         $asked = AskQuestion::make()->handle($user, self::QUESTION);
 

@@ -3,7 +3,7 @@
 namespace Modules\Support\Tests\Unit\Agents;
 
 use Modules\Support\Agents\SupportAgent;
-use Modules\Support\Prompts\SupportRequestPrompt;
+use Modules\Support\Prompts\UserText;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
@@ -23,8 +23,8 @@ class SupportAgentTest extends TestCase
     {
         $instructions = (new SupportAgent)->instructions();
 
-        $this->assertStringContainsString(SupportRequestPrompt::OpeningTag, $instructions);
-        $this->assertStringContainsString(SupportRequestPrompt::ClosingTag, $instructions);
+        $this->assertStringContainsString(UserText::OpeningTag, $instructions);
+        $this->assertStringContainsString(UserText::ClosingTag, $instructions);
     }
 
     #[Test]

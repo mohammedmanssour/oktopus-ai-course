@@ -22,6 +22,7 @@ class SupportServiceProvider extends ServiceProvider
         $this->loadMigrationsFrom(module_path($this->moduleName, 'database/migrations'));
 
         $this->limitQuestions();
+        $this->limitDrafts();
     }
 
     public function register(): void
@@ -37,6 +38,17 @@ class SupportServiceProvider extends ServiceProvider
     {
         RateLimiter::for('support-questions', fn (Request $request): Limit => Limit::perHour(
             (int) config('support.questions.rate_limit_per_hour'),
+        )->by((string) $request->user()?->getAuthIdentifier()));
+    }
+
+    /**
+     * One admin asks for `support.drafts.rate_limit_per_hour` draft answers an hour at most. It is the one
+     * limit on the cost of the draft answers: they use no token budget of a user.
+     */
+    private function limitDrafts(): void
+    {
+        RateLimiter::for('support-drafts', fn (Request $request): Limit => Limit::perHour(
+            (int) config('support.drafts.rate_limit_per_hour'),
         )->by((string) $request->user()?->getAuthIdentifier()));
     }
 }
