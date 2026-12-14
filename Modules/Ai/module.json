@@ -1,0 +1,11 @@
+{
+    "name": "Ai",
+    "alias": "ai",
+    "description": "The parts that each AI feature of Oktopus shares: the evals, and later the traces, the cost report and the guardrails.",
+    "keywords": [],
+    "priority": 0,
+    "providers": [
+        "Modules\\Ai\\Providers\\AiServiceProvider"
+    ],
+    "files": []
+}

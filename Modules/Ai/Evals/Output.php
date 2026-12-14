@@ -1,0 +1,63 @@
+<?php
+
+namespace Modules\Ai\Evals;
+
+use Modules\Ai\Enums\CaseStatus;
+
+/**
+ * What the task of an eval gives for one case. A task makes an output with one of three named constructors, one
+ * for each status (CaseStatus):
+ *
+ * - of(): the model answered, and the app accepted the answer. The scorers compare the value with the expected
+ *   values of the case.
+ * - notValid(): the model answered, and the app refused the answer, so there is no value to score. The case is a
+ *   failed case: a model that writes an answer the app cannot use is a model that is wrong.
+ * - error(): the AI provider did not answer. The case does not count in the score, and the run says how many
+ *   cases it lost. A run with errors does not decide a change.
+ */
+final class Output
+{
+    /**
+     * @param  ?array<string, mixed>  $value  the value of each field in the answer of the model, in the form of the dataset; null when there is no answer to score
+     * @param  ?string  $failureReason  why the app refused the answer, for the status NotValid
+     * @param  ?string  $error  the error of the AI provider, for the status Error
+     */
+    private function __construct(
+        public readonly CaseStatus $status,
+        public readonly ?array $value,
+        public readonly ?string $failureReason,
+        public readonly ?string $error,
+        public readonly int $inputTokens,
+        public readonly int $outputTokens,
+    ) {}
+
+    /**
+     * The model answered, and the app accepted the answer.
+     *
+     * @param  array<string, mixed>  $value  the value of each field in the answer of the model, in the form of the dataset
+     */
+    public static function of(array $value, int $inputTokens, int $outputTokens): self
+    {
+        return new self(CaseStatus::Accepted, $value, null, null, $inputTokens, $outputTokens);
+    }
+
+    /**
+     * The model answered, and the app refused the answer. The answer cost tokens also.
+     *
+     * @param  string  $reason  why the app refused the answer
+     */
+    public static function notValid(string $reason, int $inputTokens, int $outputTokens): self
+    {
+        return new self(CaseStatus::NotValid, null, $reason, null, $inputTokens, $outputTokens);
+    }
+
+    /**
+     * The AI provider did not answer.
+     *
+     * @param  string  $message  the error of the AI provider
+     */
+    public static function error(string $message): self
+    {
+        return new self(CaseStatus::Error, null, null, $message, 0, 0);
+    }
+}

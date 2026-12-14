@@ -1,0 +1,93 @@
+<?php
+
+namespace Modules\Ai\Evals;
+
+use Illuminate\Support\Collection;
+use Modules\Ai\Enums\CaseStatus;
+
+/**
+ * The scores of one run, from the results of its cases.
+ *
+ * The score of the run is the share of the cases with an answer that passed: each scored field correct, and
+ * no answer refused. It is the one number that compares two runs. The score of a field is the share of the
+ * answers with that field correct, among the answers that the app accepted and that score the field. It
+ * says what changed between two runs.
+ */
+final class RunSummary
+{
+    /** @var Collection<int, CaseResult> */
+    public readonly Collection $results;
+
+    /**
+     * @param  list<Scorer>  $scorers  the scorers of the eval, in the sequence of the columns
+     * @param  iterable<CaseResult>  $results
+     */
+    public function __construct(
+        private readonly array $scorers,
+        iterable $results,
+    ) {
+        $this->results = Collection::make($results)->values();
+    }
+
+    public function cases(): int
+    {
+        return $this->results->count();
+    }
+
+    /**
+     * The number of cases with an answer, accepted or not valid. These cases count in the score.
+     */
+    public function answered(): int
+    {
+        return $this->results->filter(fn (CaseResult $result): bool => $result->hasAnswer())->count();
+    }
+
+    public function passed(): int
+    {
+        return $this->results->filter(fn (CaseResult $result): bool => $result->passed())->count();
+    }
+
+    public function notValid(): int
+    {
+        return $this->results->filter(fn (CaseResult $result): bool => $result->status() === CaseStatus::NotValid)->count();
+    }
+
+    public function errors(): int
+    {
+        return $this->results->filter(fn (CaseResult $result): bool => $result->status() === CaseStatus::Error)->count();
+    }
+
+    /**
+     * The share of the cases with an answer that passed, from 0 to 1. Null when no case has an answer.
+     */
+    public function score(): ?float
+    {
+        return $this->answered() === 0 ? null : $this->passed() / $this->answered();
+    }
+
+    /**
+     * One score for each scorer of the eval, in the sequence of the scorers.
+     *
+     * @return Collection<int, FieldScore>
+     */
+    public function fieldScores(): Collection
+    {
+        return Collection::make($this->scorers)->map(function (Scorer $scorer): FieldScore {
+            $scores = $this->results
+                ->map(fn (CaseResult $result): ?Score => $result->score($scorer->name()))
+                ->filter();
+
+            return new FieldScore($scorer->name(), $scores->filter(fn (Score $score): bool => $score->passed)->count(), $scores->count());
+        });
+    }
+
+    public function inputTokens(): int
+    {
+        return (int) $this->results->sum(fn (CaseResult $result): int => $result->output->inputTokens);
+    }
+
+    public function outputTokens(): int
+    {
+        return (int) $this->results->sum(fn (CaseResult $result): int => $result->output->outputTokens);
+    }
+}

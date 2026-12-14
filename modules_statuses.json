@@ -6,5 +6,6 @@
     "Drivers": true,
     "Trips": true,
     "Billing": true,
-    "Support": true
+    "Support": true,
+    "Ai": true
 }

@@ -1,0 +1,116 @@
+<?php
+
+namespace Modules\Ai\Tests\Unit\Evals;
+
+use Modules\Ai\Evals\CaseResult;
+use Modules\Ai\Evals\EvalCase;
+use Modules\Ai\Evals\FieldScore;
+use Modules\Ai\Evals\Output;
+use Modules\Ai\Evals\RunSummary;
+use Modules\Ai\Evals\Scorer;
+use Modules\Ai\Evals\Scorers\ExactMatch;
+use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\TestCase;
+
+class RunSummaryTest extends TestCase
+{
+    #[Test]
+    public function the_score_of_the_run_is_the_share_of_the_cases_with_an_answer_with_each_score_correct(): void
+    {
+        $summary = new RunSummary($this->scorers(), [
+            $this->accepted(['category' => 'fare', 'priority' => 'normal'], ['category' => 'fare', 'priority' => 'normal'], 2300, 100),
+            $this->accepted(['category' => 'payment', 'priority' => 'high'], ['category' => 'payment', 'priority' => 'normal'], 2300, 120),
+            $this->accepted(['category' => 'other'], ['category' => 'other'], 2300, 80),
+            new CaseResult($this->evalCase(), Output::notValid('not_valid (summary)', 2300, 300)),
+            new CaseResult($this->evalCase(), Output::error('The assistant is unavailable. Try again later.')),
+        ]);
+
+        $this->assertSame(5, $summary->cases());
+        $this->assertSame(4, $summary->answered());
+        $this->assertSame(2, $summary->passed());
+        $this->assertSame(1, $summary->notValid());
+        $this->assertSame(1, $summary->errors());
+        $this->assertSame(0.5, $summary->score());
+    }
+
+    #[Test]
+    public function the_score_of_a_field_counts_the_answers_that_score_it(): void
+    {
+        $summary = new RunSummary($this->scorers(), [
+            $this->accepted(['category' => 'fare', 'priority' => 'normal'], ['category' => 'fare', 'priority' => 'normal']),
+            $this->accepted(['category' => 'payment', 'priority' => 'high'], ['category' => 'payment', 'priority' => 'normal']),
+            $this->accepted(['category' => 'other'], ['category' => 'fare']),
+            new CaseResult($this->evalCase(), Output::notValid('cut', 0, 0)),
+        ]);
+
+        $this->assertEquals([
+            new FieldScore('category', 2, 3),
+            new FieldScore('priority', 1, 2),
+        ], $summary->fieldScores()->all());
+        $this->assertSame(0.5, $summary->fieldScores()[1]->share());
+    }
+
+    #[Test]
+    public function the_tokens_are_the_sum_of_each_answer_also_an_answer_that_is_not_valid(): void
+    {
+        $summary = new RunSummary($this->scorers(), [
+            $this->accepted(['category' => 'fare'], ['category' => 'fare'], 2300, 100),
+            new CaseResult($this->evalCase(), Output::notValid('cut', 2400, 1500)),
+            new CaseResult($this->evalCase(), Output::error('cURL error 28')),
+        ]);
+
+        $this->assertSame(4700, $summary->inputTokens());
+        $this->assertSame(1600, $summary->outputTokens());
+    }
+
+    #[Test]
+    public function without_a_case_with_an_answer_the_run_has_no_score(): void
+    {
+        $summary = new RunSummary([ExactMatch::field('category')], [new CaseResult($this->evalCase(), Output::error('cURL error 28'))]);
+
+        $this->assertNull($summary->score());
+        $this->assertEquals([new FieldScore('category', 0, 0)], $summary->fieldScores()->all());
+        $this->assertNull($summary->fieldScores()[0]->share());
+    }
+
+    #[Test]
+    public function a_case_passes_only_when_the_app_accepted_the_answer_and_each_score_is_correct(): void
+    {
+        $this->assertTrue($this->accepted(['category' => 'fare'], ['category' => 'fare'])->passed());
+        $this->assertTrue($this->accepted([], [])->passed());
+        $this->assertFalse($this->accepted(['category' => 'fare'], ['category' => 'refund'])->passed());
+        $this->assertFalse((new CaseResult($this->evalCase(), Output::notValid('cut', 0, 0)))->passed());
+        $this->assertFalse((new CaseResult($this->evalCase(), Output::error('cURL error 28')))->passed());
+    }
+
+    /**
+     * @return list<Scorer>
+     */
+    private function scorers(): array
+    {
+        return [ExactMatch::field('category'), ExactMatch::field('priority')];
+    }
+
+    /**
+     * The result of an accepted output, with the scores of the two scorers.
+     *
+     * @param  array<string, mixed>  $expected
+     * @param  array<string, mixed>  $value
+     */
+    private function accepted(array $expected, array $value, int $inputTokens = 0, int $outputTokens = 0): CaseResult
+    {
+        return new CaseResult(
+            $this->evalCase($expected),
+            Output::of($value, $inputTokens, $outputTokens),
+            array_filter(array_map(fn (Scorer $scorer) => $scorer->score($value, $expected), $this->scorers())),
+        );
+    }
+
+    /**
+     * @param  array<string, mixed>  $expected
+     */
+    private function evalCase(array $expected = []): EvalCase
+    {
+        return new EvalCase('a', 'demo', [], $expected);
+    }
+}

@@ -6,8 +6,10 @@ use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
+use Modules\Ai\Evals\EvalRegistry;
 use Modules\Support\Console\DraftSetCommand;
 use Modules\Support\Console\TriageCommand;
+use Modules\Support\Evals\TriageEval;
 
 /**
  * The Support module holds the AI features of Oktopus (docs/adr/0011-ai-code-in-its-own-modules-behind-the-laravel-ai-sdk.md).
@@ -29,6 +31,7 @@ class SupportServiceProvider extends ServiceProvider
 
         if ($this->app->runningInConsole()) {
             $this->commands([DraftSetCommand::class, TriageCommand::class]);
+            $this->app->make(EvalRegistry::class)->register(TriageEval::class);
         }
     }
 
