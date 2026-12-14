@@ -14,25 +14,30 @@ namespace Modules\Ai\Evals;
 final class CaseResult
 {
     /**
+     * @param  ?array<string, mixed>  $answer  what the model wrote, as the eval reads it; null when there is no answer to keep
      * @param  list<Check>  $checks  one for each scored field of the case; empty when there is no answer to score
      * @param  ?string  $failureReason  why the app refused the answer
      * @param  ?string  $error  the error of the AI provider
+     * @param  int  $durationMs  the time of the request to the AI provider: the command measures it
      */
     private function __construct(
         public readonly string $caseId,
+        public readonly ?array $answer,
         public readonly array $checks,
         public readonly ?string $failureReason,
         public readonly ?string $error,
         public readonly int $inputTokens,
         public readonly int $outputTokens,
+        public readonly int $durationMs = 0,
     ) {}
 
     /**
+     * @param  array<string, mixed>  $answer
      * @param  list<Check>  $checks
      */
-    public static function scored(string $caseId, array $checks, int $inputTokens, int $outputTokens): self
+    public static function scored(string $caseId, array $answer, array $checks, int $inputTokens, int $outputTokens): self
     {
-        return new self($caseId, $checks, null, null, $inputTokens, $outputTokens);
+        return new self($caseId, $answer, $checks, null, null, $inputTokens, $outputTokens);
     }
 
     /**
@@ -40,12 +45,20 @@ final class CaseResult
      */
     public static function notValid(string $caseId, string $reason, int $inputTokens, int $outputTokens): self
     {
-        return new self($caseId, [], $reason, null, $inputTokens, $outputTokens);
+        return new self($caseId, null, [], $reason, null, $inputTokens, $outputTokens);
     }
 
     public static function error(string $caseId, string $message): self
     {
-        return new self($caseId, [], null, $message, 0, 0);
+        return new self($caseId, null, [], null, $message, 0, 0);
+    }
+
+    /**
+     * The same result, with the time that its request took.
+     */
+    public function withDuration(int $durationMs): self
+    {
+        return new self($this->caseId, $this->answer, $this->checks, $this->failureReason, $this->error, $this->inputTokens, $this->outputTokens, $durationMs);
     }
 
     /**

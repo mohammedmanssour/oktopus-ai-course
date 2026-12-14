@@ -14,9 +14,9 @@ class RunSummaryTest extends TestCase
     public function the_score_of_the_run_is_the_share_of_the_scored_cases_with_each_check_correct(): void
     {
         $summary = new RunSummary(['category', 'priority'], [
-            CaseResult::scored('a', [Check::equal('category', 'fare', 'fare'), Check::equal('priority', 'normal', 'normal')], 2300, 100),
-            CaseResult::scored('b', [Check::equal('category', 'payment', 'payment'), Check::equal('priority', 'high', 'normal')], 2300, 120),
-            CaseResult::scored('c', [Check::equal('category', 'other', 'other')], 2300, 80),
+            CaseResult::scored('a', ['category' => 'fare'], [Check::equal('category', 'fare', 'fare'), Check::equal('priority', 'normal', 'normal')], 2300, 100),
+            CaseResult::scored('b', ['category' => 'fare'], [Check::equal('category', 'payment', 'payment'), Check::equal('priority', 'high', 'normal')], 2300, 120),
+            CaseResult::scored('c', ['category' => 'fare'], [Check::equal('category', 'other', 'other')], 2300, 80),
             CaseResult::notValid('d', 'not_valid (summary)', 2300, 300),
             CaseResult::error('e', 'The assistant is unavailable. Try again later.'),
         ]);
@@ -33,9 +33,9 @@ class RunSummaryTest extends TestCase
     public function the_score_of_a_field_counts_the_answers_that_score_it(): void
     {
         $summary = new RunSummary(['category', 'priority'], [
-            CaseResult::scored('a', [Check::equal('category', 'fare', 'fare'), Check::equal('priority', 'normal', 'normal')], 0, 0),
-            CaseResult::scored('b', [Check::equal('category', 'payment', 'payment'), Check::equal('priority', 'high', 'normal')], 0, 0),
-            CaseResult::scored('c', [Check::equal('category', 'other', 'fare')], 0, 0),
+            CaseResult::scored('a', ['category' => 'fare'], [Check::equal('category', 'fare', 'fare'), Check::equal('priority', 'normal', 'normal')], 0, 0),
+            CaseResult::scored('b', ['category' => 'fare'], [Check::equal('category', 'payment', 'payment'), Check::equal('priority', 'high', 'normal')], 0, 0),
+            CaseResult::scored('c', ['category' => 'fare'], [Check::equal('category', 'other', 'fare')], 0, 0),
             CaseResult::notValid('d', 'cut', 0, 0),
         ]);
 
@@ -49,7 +49,7 @@ class RunSummaryTest extends TestCase
     public function the_tokens_are_the_sum_of_each_answer_also_an_answer_that_is_not_valid(): void
     {
         $summary = new RunSummary(['category'], [
-            CaseResult::scored('a', [Check::equal('category', 'fare', 'fare')], 2300, 100),
+            CaseResult::scored('a', ['category' => 'fare'], [Check::equal('category', 'fare', 'fare')], 2300, 100),
             CaseResult::notValid('b', 'cut', 2400, 1500),
             CaseResult::error('c', 'cURL error 28'),
         ]);
@@ -70,9 +70,9 @@ class RunSummaryTest extends TestCase
     #[Test]
     public function a_case_passes_only_when_the_app_accepted_the_answer_and_each_check_is_correct(): void
     {
-        $this->assertTrue(CaseResult::scored('a', [Check::equal('category', 'fare', 'fare')], 0, 0)->passed());
-        $this->assertTrue(CaseResult::scored('a', [], 0, 0)->passed());
-        $this->assertFalse(CaseResult::scored('a', [Check::equal('category', 'fare', 'refund')], 0, 0)->passed());
+        $this->assertTrue(CaseResult::scored('a', ['category' => 'fare'], [Check::equal('category', 'fare', 'fare')], 0, 0)->passed());
+        $this->assertTrue(CaseResult::scored('a', ['category' => 'fare'], [], 0, 0)->passed());
+        $this->assertFalse(CaseResult::scored('a', ['category' => 'fare'], [Check::equal('category', 'fare', 'refund')], 0, 0)->passed());
         $this->assertFalse(CaseResult::notValid('a', 'cut', 0, 0)->passed());
         $this->assertFalse(CaseResult::error('a', 'cURL error 28')->passed());
     }

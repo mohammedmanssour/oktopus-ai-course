@@ -1,0 +1,107 @@
+<?php
+
+namespace Modules\Ai\Console;
+
+use Illuminate\Console\Attributes\Description;
+use Illuminate\Console\Attributes\Signature;
+use Illuminate\Console\Command;
+use Modules\Ai\Console\Concerns\FormatsScores;
+use Modules\Ai\Enums\EvalCaseStatus;
+use Modules\Ai\Enums\EvalRunStatus;
+use Modules\Ai\Models\EvalCaseResult;
+use Modules\Ai\Models\EvalRun;
+
+/**
+ * Shows one stored run: what was measured, the scores, and each case that did not pass, with the expected
+ * and the actual value of each wrong field. A failed case is the start of the next change of the
+ * instructions, and this command is where the team reads it, also weeks after the run.
+ */
+#[Signature('ai:eval:show
+    {run : The id of the run, as ai:eval and ai:eval:runs print it}')]
+#[Description('Show one stored run of an eval: the versions, the model, the scores, and each case that did not pass.')]
+class EvalShowCommand extends Command
+{
+    use FormatsScores;
+
+    /**
+     * Execute the console command.
+     */
+    public function handle(): int
+    {
+        $id = (string) $this->argument('run');
+        $run = ctype_digit($id) ? EvalRun::query()->find((int) $id) : null;
+
+        if ($run === null) {
+            $this->error(sprintf('No run has the id %s. The command ai:eval:runs lists the runs of an eval.', $id));
+
+            return self::FAILURE;
+        }
+
+        $this->line(sprintf('Run %d: %s, %s, %s.', $run->id, $run->eval, $run->created_at?->format('Y-m-d H:i:s'), $this->status($run)));
+
+        if ($run->note !== null) {
+            $this->line(sprintf('Note: %s', $run->note));
+        }
+
+        $this->line(sprintf('Instructions: %s. Dataset: %s. Model: %s.', $run->instructions_version, $run->dataset_version, $run->model));
+        $this->line($this->countsLine($run->cases, $run->scored, $run->passed, $run->not_valid, $run->errors));
+        $this->line($this->fieldScoresLine($run->scores));
+        $this->line($this->tokensLine($run->input_tokens, $run->output_tokens, $run->duration_ms));
+
+        if ($run->errors > 0) {
+            $this->line('A run with provider errors does not decide a change: its score covers fewer cases than the dataset has.');
+        }
+
+        $this->cases($run);
+
+        return self::SUCCESS;
+    }
+
+    /**
+     * One line for each case that did not pass: a wrong field with its two values, the reason the app refused
+     * the answer, or the error of the AI provider.
+     */
+    private function cases(EvalRun $run): void
+    {
+        $results = $run->caseResults()->where('status', '!=', EvalCaseStatus::Passed)->orderBy('id')->get();
+
+        $this->newLine();
+
+        if ($results->isEmpty()) {
+            $this->line('Each case passed.');
+
+            return;
+        }
+
+        $this->line('Cases that did not pass:');
+
+        foreach ($results as $result) {
+            foreach ($this->describe($result) as $line) {
+                $this->line(sprintf('  %-30s  %s', $result->case_id, $line));
+            }
+        }
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function describe(EvalCaseResult $result): array
+    {
+        return match ($result->status) {
+            EvalCaseStatus::Error => [sprintf('ERROR: %s', $result->error)],
+            EvalCaseStatus::NotValid => [sprintf('the answer is not valid: %s', $result->failure_reason)],
+            default => array_map(
+                fn (array $check): string => sprintf('%s: expected %s, got %s', $check['field'], json_encode($check['expected']), json_encode($check['actual'])),
+                $result->failedChecks(),
+            ),
+        };
+    }
+
+    private function status(EvalRun $run): string
+    {
+        return match ($run->status) {
+            EvalRunStatus::Completed => 'completed',
+            EvalRunStatus::StoppedAtLimit => 'stopped at the cost limit',
+        };
+    }
+}

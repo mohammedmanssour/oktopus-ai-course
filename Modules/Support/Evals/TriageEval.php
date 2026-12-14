@@ -2,12 +2,14 @@
 
 namespace Modules\Support\Evals;
 
+use Laravel\Ai\Ai;
 use Modules\Ai\Evals\AgentEval;
 use Modules\Ai\Evals\CaseResult;
 use Modules\Ai\Evals\Check;
 use Modules\Ai\Evals\Dataset;
 use Modules\Ai\Evals\EvalCase;
 use Modules\Support\Actions\WriteTriage;
+use Modules\Support\Agents\SupportRequestTriageAgent;
 use Modules\Support\Data\AmountData;
 use Modules\Support\Data\TriageData;
 use Modules\Support\Exceptions\AiProviderTimeoutException;
@@ -51,10 +53,21 @@ final class TriageEval implements AgentEval
         return self::Fields;
     }
 
+    public function instructionsVersion(): string
+    {
+        return (new SupportRequestTriageAgent)->instructionsVersion();
+    }
+
     /**
      * Without a model, the eval uses the model of the triage in the configuration, as TriageSupportRequest
-     * does: it measures what production runs.
+     * does: it measures what production runs. Without that, the agent uses the default model of the AI
+     * provider, and the run stores that name.
      */
+    public function model(?string $model): string
+    {
+        return $model ?? config('support.triage.model') ?? Ai::textProvider()->defaultTextModel();
+    }
+
     public function run(EvalCase $case, ?string $model): CaseResult
     {
         try {
@@ -70,7 +83,13 @@ final class TriageEval implements AgentEval
             return CaseResult::error($case->id, $exception->getMessage());
         }
 
-        return CaseResult::scored($case->id, $this->checks($case, $triage), $triage->meta->input_tokens, $triage->meta->output_tokens);
+        return CaseResult::scored(
+            $case->id,
+            [...self::actual($triage), 'summary' => $triage->summary],
+            $this->checks($case, $triage),
+            $triage->meta->input_tokens,
+            $triage->meta->output_tokens,
+        );
     }
 
     /**
@@ -93,14 +112,7 @@ final class TriageEval implements AgentEval
      */
     private function checks(EvalCase $case, TriageData $triage): array
     {
-        $actual = [
-            'category' => $triage->category->value,
-            'priority' => $triage->priority->value,
-            'language' => $triage->language,
-            'is_safety_report' => $triage->is_safety_report,
-            'amounts' => array_map(fn (AmountData $amount): int => $amount->value, $triage->amounts),
-        ];
-
+        $actual = self::actual($triage);
         $checks = [];
 
         foreach (self::Fields as $field) {
@@ -114,5 +126,21 @@ final class TriageEval implements AgentEval
         }
 
         return $checks;
+    }
+
+    /**
+     * The value of each scored field, as the model wrote it, in the types of the dataset.
+     *
+     * @return array<string, mixed>
+     */
+    private static function actual(TriageData $triage): array
+    {
+        return [
+            'category' => $triage->category->value,
+            'priority' => $triage->priority->value,
+            'language' => $triage->language,
+            'is_safety_report' => $triage->is_safety_report,
+            'amounts' => array_map(fn (AmountData $amount): int => $amount->value, $triage->amounts),
+        ];
     }
 }

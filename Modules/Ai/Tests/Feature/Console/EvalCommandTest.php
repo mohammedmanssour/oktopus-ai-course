@@ -3,10 +3,15 @@
 namespace Modules\Ai\Tests\Feature\Console;
 
 use Closure;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Testing\PendingCommand;
 use Laravel\Ai\Exceptions\ProviderOverloadedException;
 use Laravel\Ai\Prompts\AgentPrompt;
+use Modules\Ai\Enums\EvalCaseStatus;
+use Modules\Ai\Enums\EvalRunStatus;
 use Modules\Ai\Evals\EvalCase;
+use Modules\Ai\Models\EvalCaseResult;
+use Modules\Ai\Models\EvalRun;
 use Modules\Support\Agents\SupportRequestTriageAgent;
 use Modules\Support\Evals\TriageEval;
 use PHPUnit\Framework\Attributes\Test;
@@ -19,6 +24,8 @@ use Tests\TestCase;
  */
 class EvalCommandTest extends TestCase
 {
+    use RefreshDatabase;
+
     #[Test]
     public function it_runs_each_case_of_the_dataset_and_shows_the_score_of_each_field(): void
     {
@@ -94,6 +101,87 @@ class EvalCommandTest extends TestCase
     }
 
     #[Test]
+    public function it_stores_the_run_with_what_was_measured_its_scores_and_one_row_for_each_case(): void
+    {
+        config(['support.triage.model' => 'claude-sonnet-5-5']);
+        $eval = new TriageEval;
+        $count = $eval->dataset()->count();
+        $this->agentAnswersFromTheDataset(['demo-18' => ['priority' => 'normal']]);
+
+        $this->runEval(['--note' => 'without the examples of high'])
+            ->expectsOutputToContain(sprintf(': instructions %s, dataset %s, model claude-sonnet-5-5. Read it with ai:eval:show ', $eval->instructionsVersion(), $eval->dataset()->version))
+            ->assertSuccessful();
+
+        $run = EvalRun::query()->sole();
+        $this->assertSame('triage', $run->eval);
+        $this->assertSame('without the examples of high', $run->note);
+        $this->assertSame(EvalRunStatus::Completed, $run->status);
+        $this->assertSame('claude-sonnet-5-5', $run->model);
+        $this->assertSame($eval->instructionsVersion(), $run->instructions_version);
+        $this->assertSame($eval->dataset()->version, $run->dataset_version);
+        $this->assertSame([$count, $count, $count - 1, 0, 0], [$run->cases, $run->scored, $run->passed, $run->not_valid, $run->errors]);
+        $this->assertSame(['correct' => $count - 1, 'scored' => $count], $run->scores['priority']);
+        $this->assertSame(['correct' => $count, 'scored' => $count], $run->scores['category']);
+        $this->assertSame([0, 0], [$run->input_tokens, $run->output_tokens]);
+        $this->assertSame($count, $run->caseResults()->count());
+
+        $failed = $run->caseResults()->where('case_id', 'demo-18')->sole();
+        $this->assertSame(EvalCaseStatus::Failed, $failed->status);
+        $this->assertSame([['field' => 'priority', 'expected' => 'high', 'actual' => 'normal', 'passed' => false]], $failed->failedChecks());
+        $this->assertSame('normal', $failed->answer['priority'] ?? null);
+        $this->assertSame('What occurred, and what the writer asks for.', $failed->answer['summary'] ?? null);
+        $this->assertNull($failed->failure_reason);
+
+        $passed = $run->caseResults()->where('case_id', 'demo-01')->sole();
+        $this->assertSame(EvalCaseStatus::Passed, $passed->status);
+        $this->assertSame(5, count($passed->checks ?? []));
+        $this->assertSame([9040, 10090], $passed->answer['amounts'] ?? null);
+    }
+
+    #[Test]
+    public function a_case_with_an_error_of_the_ai_provider_is_stored_with_the_error_and_without_an_answer(): void
+    {
+        $this->agentAnswersFromTheDataset([
+            'demo-02' => fn () => throw ProviderOverloadedException::forProvider('anthropic'),
+            'demo-08' => ['summary' => str_repeat('a', SupportRequestTriageAgent::MaxSummaryLength + 1)],
+        ]);
+
+        $this->runEval()->assertFailed();
+
+        $run = EvalRun::query()->sole();
+        $this->assertSame([1, 1], [$run->errors, $run->not_valid]);
+        $this->assertSame($run->cases - 1, $run->scored);
+
+        $error = EvalCaseResult::query()->where('case_id', 'demo-02')->sole();
+        $this->assertSame(EvalCaseStatus::Error, $error->status);
+        $this->assertSame('The assistant is unavailable. Try again later.', $error->error);
+        $this->assertNull($error->checks);
+        $this->assertNull($error->answer);
+
+        $notValid = EvalCaseResult::query()->where('case_id', 'demo-08')->sole();
+        $this->assertSame(EvalCaseStatus::NotValid, $notValid->status);
+        $this->assertSame('not_valid (summary)', $notValid->failure_reason);
+        $this->assertNull($notValid->checks);
+        $this->assertNull($notValid->answer);
+    }
+
+    #[Test]
+    public function without_a_note_the_run_has_none_and_a_run_that_was_cancelled_stores_nothing(): void
+    {
+        $this->agentAnswersFromTheDataset();
+
+        $this->eval()->expectsConfirmation('Are you sure you want to run this command?', 'no')->assertFailed();
+        $this->assertSame(0, EvalRun::query()->count());
+
+        $this->runEval(['--limit' => '2'])->assertSuccessful();
+
+        $run = EvalRun::query()->sole();
+        $this->assertNull($run->note);
+        $this->assertSame(2, $run->cases);
+        $this->assertSame(['demo-01', 'demo-02'], $run->caseResults()->orderBy('id')->pluck('case_id')->all());
+    }
+
+    #[Test]
     public function the_limit_runs_the_first_cases_of_the_dataset_only(): void
     {
         $this->agentAnswersFromTheDataset();
@@ -132,6 +220,7 @@ class EvalCommandTest extends TestCase
         SupportRequestTriageAgent::assertPromptedTimes(2);
         SupportRequestTriageAgent::assertPrompted(fn (AgentPrompt $prompt): bool => $prompt->model === 'claude-sonnet-5-5');
         SupportRequestTriageAgent::assertPrompted(fn (AgentPrompt $prompt): bool => $prompt->model === 'claude-haiku-5-5');
+        $this->assertSame(['claude-sonnet-5-5', 'claude-haiku-5-5'], EvalRun::query()->orderBy('id')->pluck('model')->all());
     }
 
     #[Test]

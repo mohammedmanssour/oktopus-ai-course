@@ -6,6 +6,8 @@ use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 use Illuminate\Console\ConfirmableTrait;
+use Modules\Ai\Actions\StoreEvalRun;
+use Modules\Ai\Console\Concerns\FormatsScores;
 use Modules\Ai\Evals\AgentEval;
 use Modules\Ai\Evals\CaseResult;
 use Modules\Ai\Evals\EvalCase;
@@ -20,16 +22,21 @@ use Modules\Ai\Evals\RunSummary;
  *
  * An error of the AI provider does not stop the run: its case is not scored, the run continues, and the
  * command exits with a failure code. A run with errors does not decide a change.
+ *
+ * Each run is stored with its cases (StoreEvalRun), so the team reads the history with ai:eval:runs and one
+ * run with ai:eval:show. The note says why the run was made.
  */
 #[Signature('ai:eval
     {eval : The name of the eval, such as triage}
     {--model= : The model that answers. Without it: the model of the feature in its configuration}
     {--limit= : The most cases of this run, from the start of the dataset. Without it: each case}
+    {--note= : Why this run is made, for the history of runs: "without the examples of high"}
     {--force : Run without a question}')]
 #[Description('Run an eval: ask the model for each case of its dataset, score the answers, and show the score of each field and the tokens.')]
 class EvalCommand extends Command
 {
-    use ConfirmableTrait;
+    use ConfirmableTrait,
+        FormatsScores;
 
     /** The width of the id column. */
     private const int IdWidth = 30;
@@ -68,36 +75,37 @@ class EvalCommand extends Command
             return self::FAILURE;
         }
 
+        $model = $eval->model($this->option('model'));
+        $note = $this->option('note');
         $started = microtime(true);
         $results = [];
 
         $this->line($this->header($eval));
 
         foreach ($cases as $case) {
-            $results[] = $result = $eval->run($case, $this->option('model'));
+            $caseStarted = microtime(true);
+            $result = $eval->run($case, $model);
+            $results[] = $result = $result->withDuration($this->millisecondsSince($caseStarted));
 
             $this->line($this->describe($eval, $case, $result));
         }
 
         $summary = new RunSummary($eval->fields(), $results);
+        $durationMs = $this->millisecondsSince($started);
+        $run = StoreEvalRun::make()->handle($eval, $model, $note === null ? null : (string) $note, $summary, $durationMs);
 
         $this->newLine();
         $this->failures($summary);
+        $this->line($this->countsLine($summary->cases(), $summary->scored(), $summary->passed(), $summary->notValid(), $summary->errors()));
+        $this->line($this->fieldScoresLine($summary->fieldScores()));
+        $this->line($this->tokensLine($summary->inputTokens(), $summary->outputTokens(), $durationMs));
         $this->line(sprintf(
-            'Cases: %d. Scored: %d. Passed: %d (%s). Not valid: %d. Provider errors: %d.',
-            $summary->cases(),
-            $summary->scored(),
-            $summary->passed(),
-            $this->percent($summary->passed(), $summary->scored()),
-            $summary->notValid(),
-            $summary->errors(),
-        ));
-        $this->line($this->fieldScores($summary));
-        $this->line(sprintf(
-            'Input tokens: %s. Output tokens: %s. Duration: %s s.',
-            number_format($summary->inputTokens()),
-            number_format($summary->outputTokens()),
-            number_format(microtime(true) - $started, 1),
+            'Stored as run %d: instructions %s, dataset %s, model %s. Read it with ai:eval:show %d.',
+            $run->id,
+            $run->instructions_version,
+            $run->dataset_version,
+            $run->model,
+            $run->id,
         ));
 
         return $summary->errors() === 0 ? self::SUCCESS : self::FAILURE;
@@ -167,23 +175,9 @@ class EvalCommand extends Command
         $this->newLine();
     }
 
-    /**
-     * "category: 38/38 (100.0%). priority: 33/38 (86.8%). ..."
-     */
-    private function fieldScores(RunSummary $summary): string
+    private function millisecondsSince(float $started): int
     {
-        $parts = [];
-
-        foreach ($summary->fieldScores() as $field => $score) {
-            $parts[] = sprintf('%s: %d/%d (%s)', $field, $score['correct'], $score['scored'], $this->percent($score['correct'], $score['scored']));
-        }
-
-        return implode('. ', $parts).'.';
-    }
-
-    private function percent(int $part, int $whole): string
-    {
-        return $whole === 0 ? '-' : number_format($part / $whole * 100, 1).'%';
+        return (int) round((microtime(true) - $started) * 1000);
     }
 
     private function width(string $field): int

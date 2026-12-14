@@ -1,0 +1,101 @@
+<?php
+
+namespace Modules\Ai\Tests\Feature\Console;
+
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
+use Illuminate\Testing\PendingCommand;
+use Modules\Ai\Enums\EvalRunStatus;
+use Modules\Ai\Models\EvalCaseResult;
+use Modules\Ai\Models\EvalRun;
+use PHPUnit\Framework\Attributes\Test;
+use Tests\TestCase;
+
+class EvalShowCommandTest extends TestCase
+{
+    use RefreshDatabase;
+
+    #[Test]
+    public function it_shows_what_was_measured_the_scores_and_each_case_that_did_not_pass_with_its_two_values(): void
+    {
+        Carbon::setTestNow('2026-12-14 13:05:42');
+        $run = EvalRun::factory()->withTwoFailedPriorities()->create(['note' => 'without the examples of high']);
+        EvalCaseResult::factory()->for($run, 'run')->create();
+        EvalCaseResult::factory()->for($run, 'run')->failedPriority()->create();
+        EvalCaseResult::factory()->for($run, 'run')->failedPriority()->create(['case_id' => 'reserved-amount-en']);
+
+        $this->show($run)
+            ->expectsOutputToContain(sprintf('Run %d: triage, 2026-12-14 13:05:42, completed.', $run->id))
+            ->expectsOutputToContain('Note: without the examples of high')
+            ->expectsOutputToContain('Instructions: 32825585. Dataset: c4d1e8f0. Model: claude-sonnet-5-5.')
+            ->expectsOutputToContain('Cases: 38. Scored: 38. Passed: 36 (94.7%). Not valid: 0. Provider errors: 0.')
+            ->expectsOutputToContain('category: 38/38 (100.0%). priority: 36/38 (94.7%). language: 36/36 (100.0%). is_safety_report: 38/38 (100.0%). amounts: 35/35 (100.0%).')
+            ->expectsOutputToContain('Input tokens: 87,998. Output tokens: 5,121. Duration: 61.9 s.')
+            ->expectsOutputToContain('Cases that did not pass:')
+            ->expectsOutputToContain(sprintf('  %-30s  priority: expected "high", got "normal"', 'demo-18'))
+            ->expectsOutputToContain(sprintf('  %-30s  priority: expected "high", got "normal"', 'reserved-amount-en'))
+            ->doesntExpectOutputToContain('demo-01')
+            ->doesntExpectOutputToContain('A run with provider errors')
+            ->assertSuccessful();
+    }
+
+    #[Test]
+    public function an_answer_that_is_not_valid_and_an_error_of_the_ai_provider_have_their_own_lines(): void
+    {
+        $run = EvalRun::factory()->create(['scored' => 37, 'passed' => 36, 'not_valid' => 1, 'errors' => 1]);
+        EvalCaseResult::factory()->for($run, 'run')->notValid()->create();
+        EvalCaseResult::factory()->for($run, 'run')->error()->create();
+
+        $this->show($run)
+            ->expectsOutputToContain('Cases: 38. Scored: 37. Passed: 36 (97.3%). Not valid: 1. Provider errors: 1.')
+            ->expectsOutputToContain('A run with provider errors does not decide a change: its score covers fewer cases than the dataset has.')
+            ->expectsOutputToContain(sprintf('  %-30s  the answer is not valid: not_valid (summary)', 'demo-08'))
+            ->expectsOutputToContain(sprintf('  %-30s  ERROR: The assistant is unavailable. Try again later.', 'demo-02'))
+            ->assertSuccessful();
+    }
+
+    #[Test]
+    public function a_run_in_which_each_case_passed_says_so_and_a_run_without_a_note_has_no_note_line(): void
+    {
+        $run = EvalRun::factory()->create();
+        EvalCaseResult::factory()->for($run, 'run')->create();
+
+        $this->show($run)
+            ->expectsOutputToContain('Each case passed.')
+            ->doesntExpectOutputToContain('Note:')
+            ->assertSuccessful();
+    }
+
+    #[Test]
+    public function a_run_that_stopped_at_the_limit_says_so(): void
+    {
+        Carbon::setTestNow('2026-12-14 14:00:00');
+        $run = EvalRun::factory()->create(['status' => EvalRunStatus::StoppedAtLimit]);
+
+        $this->show($run)
+            ->expectsOutputToContain(sprintf('Run %d: triage, 2026-12-14 14:00:00, stopped at the cost limit.', $run->id))
+            ->assertSuccessful();
+    }
+
+    #[Test]
+    public function an_unknown_run_fails(): void
+    {
+        $command = $this->artisan('ai:eval:show', ['run' => '99']);
+        $this->assertInstanceOf(PendingCommand::class, $command);
+        $command
+            ->expectsOutputToContain('No run has the id 99. The command ai:eval:runs lists the runs of an eval.')
+            ->assertFailed();
+
+        $command = $this->artisan('ai:eval:show', ['run' => 'last']);
+        $this->assertInstanceOf(PendingCommand::class, $command);
+        $command->expectsOutputToContain('No run has the id last.')->assertFailed();
+    }
+
+    private function show(EvalRun $run): PendingCommand
+    {
+        $command = $this->artisan('ai:eval:show', ['run' => (string) $run->id]);
+        $this->assertInstanceOf(PendingCommand::class, $command);
+
+        return $command;
+    }
+}
