@@ -70,12 +70,46 @@ class SupportRequestTriageAgentTest extends TestCase
     }
 
     #[Test]
-    public function the_schema_states_the_limit_of_the_summary_and_lets_the_currency_be_null(): void
+    public function the_schema_states_the_limits_and_lets_the_currency_be_null(): void
     {
         $fields = $this->schema()['properties'];
+        $amount = $fields['amounts']['items']['properties'];
 
         $this->assertSame(SupportRequestTriageAgent::MaxSummaryLength, $fields['summary']['maxLength']);
-        $this->assertSame(['string', 'null'], $fields['amounts']['items']['properties']['currency']['type']);
+        $this->assertSame('^[a-z]{2}$', $fields['language']['pattern']);
+        $this->assertSame(1, $amount['value']['minimum']);
+        $this->assertSame('^[A-Z]{3}$', $amount['currency']['pattern']);
+        $this->assertSame(['string', 'null'], $amount['currency']['type']);
+    }
+
+    #[Test]
+    public function the_validation_rules_have_each_field_of_the_schema_and_each_limit(): void
+    {
+        $rules = (new SupportRequestTriageAgent)->validationRules();
+
+        $this->assertSame([
+            'category', 'priority', 'language', 'summary', 'is_safety_report', 'amounts',
+            'amounts.*', 'amounts.*.value', 'amounts.*.currency', 'amounts.*.label',
+        ], array_keys($rules));
+        $this->assertContains('max:'.SupportRequestTriageAgent::MaxSummaryLength, $rules['summary']);
+        $this->assertContains('regex:/^[a-z]{2}$/u', $rules['language']);
+        $this->assertContains('min:1', $rules['amounts.*.value']);
+        $this->assertContains('regex:/^[A-Z]{3}$/u', $rules['amounts.*.currency']);
+    }
+
+    #[Test]
+    public function the_rules_accept_an_empty_list_of_amounts_that_the_schema_permits(): void
+    {
+        $this->assertSame(['present', 'list'], (new SupportRequestTriageAgent)->validationRules()['amounts']);
+    }
+
+    #[Test]
+    public function the_version_covers_the_instructions_and_the_schema(): void
+    {
+        $agent = new SupportRequestTriageAgent;
+
+        $this->assertMatchesRegularExpression('/^[0-9a-f]{8}$/', $agent->instructionsVersion());
+        $this->assertNotSame(substr(hash('sha256', $agent->instructions()), 0, 8), $agent->instructionsVersion());
     }
 
     /**

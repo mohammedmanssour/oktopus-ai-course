@@ -8,6 +8,8 @@ use Illuminate\Support\Collection;
 use Illuminate\Testing\PendingCommand;
 use Modules\Support\Actions\TriageSupportRequest;
 use Modules\Support\Enums\SupportRequestPriority;
+use Modules\Support\Enums\TriageFailureReason;
+use Modules\Support\Enums\TriageStatus;
 use Modules\Support\Exceptions\AiProviderTimeoutException;
 use Modules\Support\Exceptions\AiProviderUnavailableException;
 use Modules\Support\Models\SupportRequest;
@@ -30,7 +32,7 @@ class TriageCommandTest extends TestCase
         $asked = $this->triageWritesARow();
 
         $this->triage()
-            ->expectsOutputToContain('Triages: 2. Failed: 0.')
+            ->expectsOutputToContain('Triages: 2. Completed: 2 (0 after a retry). Failed: 0. Provider errors: 0.')
             ->assertSuccessful();
 
         $this->assertSame([$first->id, $second->id], $asked->all());
@@ -79,7 +81,7 @@ class TriageCommandTest extends TestCase
         $asked = $this->triageWritesARow();
 
         $this->triage(['--limit' => '2'])
-            ->expectsOutputToContain('Triages: 2. Failed: 0.')
+            ->expectsOutputToContain('Triages: 2. Completed: 2 (0 after a retry). Failed: 0. Provider errors: 0.')
             ->assertSuccessful();
 
         $this->assertSame($supportRequests->take(2)->modelKeys(), $asked->all());
@@ -101,7 +103,7 @@ class TriageCommandTest extends TestCase
     }
 
     #[Test]
-    public function a_request_that_fails_does_not_stop_the_run_and_the_command_fails_at_the_end(): void
+    public function an_error_of_the_ai_provider_does_not_stop_the_run_and_the_command_fails_at_the_end(): void
     {
         [$first, $second, $third] = SupportRequest::factory()->count(3)->create()->all();
         TriageSupportRequest::mock()->shouldReceive('handle')
@@ -113,14 +115,35 @@ class TriageCommandTest extends TestCase
             });
 
         $this->triage()
-            ->expectsOutputToContain('FAILED: The assistant is unavailable. Try again later.')
-            ->expectsOutputToContain('FAILED: The assistant did not answer in time. Try again.')
-            ->expectsOutputToContain('Triages: 1. Failed: 2.')
+            ->expectsOutputToContain('ERROR: The assistant is unavailable. Try again later.')
+            ->expectsOutputToContain('ERROR: The assistant did not answer in time. Try again.')
+            ->expectsOutputToContain('Triages: 1. Completed: 1 (0 after a retry). Failed: 0. Provider errors: 2.')
             ->assertFailed();
 
         $this->assertSame(0, $first->triages()->count());
         $this->assertSame(0, $second->triages()->count());
         $this->assertSame(1, $third->triages()->count());
+    }
+
+    #[Test]
+    public function it_shows_a_failed_triage_and_a_retry_and_a_second_run_does_not_take_the_failed_one(): void
+    {
+        [$first, $second] = SupportRequest::factory()->count(2)->create()->all();
+        $asked = $this->triageWritesARow([
+            ['attempts' => 2, 'input_tokens' => 4670, 'output_tokens' => 1646],
+            ['status' => TriageStatus::Failed, 'failure_reason' => TriageFailureReason::NotValid, 'failed_fields' => ['language', 'summary'], 'attempts' => 2, 'category' => null, 'priority' => null, 'language' => null, 'summary' => null, 'is_safety_report' => null, 'amounts' => null, 'input_tokens' => 4670, 'output_tokens' => 292],
+        ]);
+
+        $this->triage()
+            ->expectsOutputToContain(sprintf('%7d  %-18s  %-8s  %-6s  %5d  %6d  %6d', $first->id, 'fare', 'normal', '', 2, 4670, 1646))
+            ->expectsOutputToContain(sprintf('%7d  %-36s  %5d  %6d  %6d', $second->id, 'FAILED: not_valid (language, summary)', 2, 4670, 292))
+            ->expectsOutputToContain('Triages: 2. Completed: 1 (1 after a retry). Failed: 1. Provider errors: 0.')
+            ->expectsOutputToContain('Input tokens: 9,340. Output tokens: 1,938.')
+            ->expectsOutputToContain('urgent: 0, high: 0, normal: 1, low: 0')
+            ->assertSuccessful();
+
+        $this->triage()->expectsOutputToContain('Each support request has a triage.')->assertSuccessful();
+        $this->assertCount(2, $asked);
     }
 
     #[Test]

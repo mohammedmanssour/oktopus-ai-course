@@ -25,7 +25,7 @@ class SupportRequestPriorityTest extends TestCase
     }
 
     #[Test]
-    public function each_rank_is_different_and_above_the_zero_of_a_support_request_without_a_triage(): void
+    public function each_rank_is_different_and_above_zero(): void
     {
         $ranks = array_map(fn (SupportRequestPriority $priority): int => $priority->rank(), SupportRequestPriority::cases());
 

@@ -16,6 +16,7 @@ use Illuminate\Support\Carbon;
 use Modules\Support\Data\SupportRequestFilterData;
 use Modules\Support\database\factories\SupportRequestFactory;
 use Modules\Support\Enums\SupportRequestPriority;
+use Modules\Support\Enums\TriageStatus;
 use Modules\Trips\Models\Trip;
 use Modules\Users\Enums\Channel;
 use Modules\Users\Models\User;
@@ -112,8 +113,8 @@ class SupportRequest extends Model
 
     /**
      * Only the support requests whose current triage has the category and the priority of the filter. A value
-     * of the filter that is null does not filter. With a filter, a support request without a triage is not
-     * in the result.
+     * of the filter that is null does not filter. With a filter, a support request without a triage, or with a
+     * failed triage, is not in the result: it has no category and no priority.
      *
      * @param  Builder<self>  $query
      */
@@ -132,9 +133,10 @@ class SupportRequest extends Model
     }
 
     /**
-     * The sequence of the list of an admin: the highest priority of the current triage first, by the rank of
-     * SupportRequestPriority. In one priority, the support request that Oktopus stored first is first, by its
-     * id. A support request without a triage has the rank zero, so it is last.
+     * The sequence of the list of an admin. First are the support requests that a human must read because the
+     * model gave no usable triage: the ones without a triage and the ones whose current triage failed. Their
+     * rank is above the rank of each priority. Then the highest priority of the current triage, by the rank of
+     * SupportRequestPriority. In one rank, the support request that Oktopus stored first is first, by its id.
      *
      * @param  Builder<self>  $query
      */
@@ -144,14 +146,21 @@ class SupportRequest extends Model
         $this->joinLatestTriage($query);
 
         $priorities = SupportRequestPriority::cases();
+        $ranks = array_map(fn (SupportRequestPriority $priority): int => $priority->rank(), $priorities);
 
         $query
             ->orderByRaw(
-                'case latest_triage.priority '.str_repeat('when ? then ? ', count($priorities)).'else 0 end desc',
-                array_merge(...array_map(
-                    fn (SupportRequestPriority $priority): array => [$priority->value, $priority->rank()],
-                    $priorities,
-                )),
+                'case when latest_triage.id is null or latest_triage.status = ? then ? '
+                    .str_repeat('when latest_triage.priority = ? then ? ', count($priorities))
+                    .'else 0 end desc',
+                [
+                    TriageStatus::Failed->value,
+                    max($ranks) + 1,
+                    ...array_merge(...array_map(
+                        fn (SupportRequestPriority $priority): array => [$priority->value, $priority->rank()],
+                        $priorities,
+                    )),
+                ],
             )
             ->orderBy('support_requests.id');
     }

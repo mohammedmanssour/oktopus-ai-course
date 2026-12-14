@@ -16,6 +16,8 @@ class SupportRequestTriagesController extends Controller
      *
      * It changes no data of a user, so it is not an admin action and has no audit entry. An AI provider that
      * fails gives 503, and one that does not answer in time gives 504. The two store no triage.
+     * Two answers that are not valid give 201 with a triage of the status `failed`: the app stored it, and the
+     * list puts the support request first.
      */
     public function store(SupportRequest $supportRequest): JsonResponse
     {

@@ -10,6 +10,8 @@ use Modules\Support\Actions\WriteTriage;
 use Modules\Support\Agents\SupportRequestTriageAgent;
 use Modules\Support\Enums\SupportRequestCategory;
 use Modules\Support\Enums\SupportRequestPriority;
+use Modules\Support\Enums\TriageFailureReason;
+use Modules\Support\Enums\TriageStatus;
 use Modules\Support\Exceptions\AiProviderUnavailableException;
 use Modules\Support\Models\SupportRequest;
 use Modules\Support\Models\SupportRequestTriage;
@@ -28,7 +30,7 @@ class TriageSupportRequestTest extends TestCase
     public function it_stores_the_triage_with_its_usage_and_the_version_of_the_instructions(): void
     {
         config(['support.triage.model' => null]);
-        $supportRequest = SupportRequest::factory()->create();
+        $supportRequest = $this->fareSupportRequest();
         WriteTriage::mock()->shouldReceive('handle')
             ->once()
             ->with(TriagePrompt::for($supportRequest), null)
@@ -39,6 +41,9 @@ class TriageSupportRequestTest extends TestCase
         $this->assertSame(1, SupportRequestTriage::query()->count());
         $this->assertSame([
             'support_request_id' => $supportRequest->id,
+            'status' => TriageStatus::Completed,
+            'failure_reason' => null,
+            'attempts' => 1,
             'category' => SupportRequestCategory::Fare,
             'priority' => SupportRequestPriority::Normal,
             'language' => 'en',
@@ -53,7 +58,7 @@ class TriageSupportRequestTest extends TestCase
             'output_tokens' => 146,
             'instructions_version' => (new SupportRequestTriageAgent)->instructionsVersion(),
         ], $triage?->only([
-            'support_request_id', 'category', 'priority', 'language', 'summary', 'is_safety_report', 'amounts',
+            'support_request_id', 'status', 'failure_reason', 'attempts', 'category', 'priority', 'language', 'summary', 'is_safety_report', 'amounts',
             'model', 'input_tokens', 'output_tokens', 'instructions_version',
         ]));
     }
@@ -67,7 +72,7 @@ class TriageSupportRequestTest extends TestCase
     {
         WriteTriage::mock()->shouldReceive('handle')->andReturn($this->triage($answer));
 
-        $triage = TriageSupportRequest::make()->handle(SupportRequest::factory()->create());
+        $triage = TriageSupportRequest::make()->handle($this->fareSupportRequest());
 
         $this->assertSame(SupportRequestPriority::Urgent, $triage->priority);
         $this->assertTrue($triage->is_safety_report);
@@ -90,7 +95,7 @@ class TriageSupportRequestTest extends TestCase
     {
         WriteTriage::mock()->shouldReceive('handle')->andReturn($this->triage(['category' => 'payment', 'priority' => 'high']));
 
-        $triage = TriageSupportRequest::make()->handle(SupportRequest::factory()->create());
+        $triage = TriageSupportRequest::make()->handle($this->fareSupportRequest());
 
         $this->assertSame(SupportRequestPriority::High, $triage->priority);
         $this->assertFalse($triage->is_safety_report);
@@ -100,7 +105,7 @@ class TriageSupportRequestTest extends TestCase
     public function it_asks_for_the_model_of_the_triage_in_the_configuration(): void
     {
         config(['support.triage.model' => 'claude-haiku-5-5']);
-        $supportRequest = SupportRequest::factory()->create();
+        $supportRequest = $this->fareSupportRequest();
         WriteTriage::mock()->shouldReceive('handle')
             ->once()
             ->with(TriagePrompt::for($supportRequest), 'claude-haiku-5-5')
@@ -113,7 +118,7 @@ class TriageSupportRequestTest extends TestCase
     public function a_model_that_the_caller_names_wins_over_the_configuration(): void
     {
         config(['support.triage.model' => 'claude-haiku-5-5']);
-        $supportRequest = SupportRequest::factory()->create();
+        $supportRequest = $this->fareSupportRequest();
         WriteTriage::mock()->shouldReceive('handle')
             ->once()
             ->with(TriagePrompt::for($supportRequest), 'claude-sonnet-5-5')
@@ -125,7 +130,7 @@ class TriageSupportRequestTest extends TestCase
     #[Test]
     public function a_second_triage_of_the_same_support_request_adds_a_row(): void
     {
-        $supportRequest = SupportRequest::factory()->create();
+        $supportRequest = $this->fareSupportRequest();
         WriteTriage::mock()->shouldReceive('handle')->twice()->andReturn(
             $this->triage(['priority' => 'normal']),
             $this->triage(['priority' => 'high']),
@@ -141,7 +146,7 @@ class TriageSupportRequestTest extends TestCase
     #[Test]
     public function it_logs_the_usage_and_the_two_priorities_and_not_the_text_of_the_writer_or_the_summary(): void
     {
-        $supportRequest = SupportRequest::factory()->create();
+        $supportRequest = $this->fareSupportRequest();
         WriteTriage::mock()->shouldReceive('handle')->andReturn(
             $this->triage(['category' => 'safety', 'is_safety_report' => true, 'priority' => 'normal']),
         );
@@ -150,6 +155,7 @@ class TriageSupportRequestTest extends TestCase
             $this->assertSame([
                 'support_request_id' => $supportRequest->id,
                 'triage_id' => SupportRequestTriage::query()->sole()->id,
+                'attempts' => 1,
                 'category' => 'safety',
                 'priority' => 'urgent',
                 'priority_of_the_model' => 'normal',
@@ -172,9 +178,165 @@ class TriageSupportRequestTest extends TestCase
         WriteTriage::mock()->shouldReceive('handle')->andThrow(new AiProviderUnavailableException(new Exception('Overloaded.')));
 
         try {
-            TriageSupportRequest::make()->handle(SupportRequest::factory()->create());
+            TriageSupportRequest::make()->handle($this->fareSupportRequest());
             $this->fail('The action did not throw.');
         } catch (AiProviderUnavailableException) {
+            $this->assertSame(0, SupportRequestTriage::query()->count());
+        }
+    }
+
+    #[Test]
+    public function an_answer_that_is_not_valid_gets_one_retry_and_the_triage_counts_the_tokens_of_the_two(): void
+    {
+        $supportRequest = $this->fareSupportRequest();
+        WriteTriage::mock()->shouldReceive('handle')
+            ->twice()
+            ->with(TriagePrompt::for($supportRequest), null)
+            ->andReturnUsing(
+                fn () => throw $this->notValid(TriageFailureReason::Cut, [], outputTokens: 1500),
+                fn () => $this->triage(),
+            );
+
+        $triage = TriageSupportRequest::make()->handle($supportRequest);
+
+        $this->assertSame(TriageStatus::Completed, $triage->status);
+        $this->assertSame(2, $triage->attempts);
+        $this->assertSame(SupportRequestCategory::Fare, $triage->category);
+        $this->assertSame(2335 + 2335, $triage->input_tokens);
+        $this->assertSame(1500 + 146, $triage->output_tokens);
+        $this->assertSame(1, SupportRequestTriage::query()->count());
+    }
+
+    #[Test]
+    public function after_two_answers_that_are_not_valid_it_stores_a_failed_triage_with_the_last_reason(): void
+    {
+        $supportRequest = $this->fareSupportRequest();
+        WriteTriage::mock()->shouldReceive('handle')
+            ->twice()
+            ->andReturnUsing(
+                fn () => throw $this->notValid(TriageFailureReason::Refused, [], outputTokens: 12),
+                fn () => throw $this->notValid(TriageFailureReason::NotValid, ['language', 'summary'], outputTokens: 170),
+            );
+
+        $triage = TriageSupportRequest::make()->handle($supportRequest)->fresh();
+
+        $this->assertSame([
+            'support_request_id' => $supportRequest->id,
+            'status' => TriageStatus::Failed,
+            'failure_reason' => TriageFailureReason::NotValid,
+            'failed_fields' => ['language', 'summary'],
+            'attempts' => 2,
+            'category' => null,
+            'priority' => null,
+            'language' => null,
+            'summary' => null,
+            'is_safety_report' => null,
+            'amounts' => null,
+            'model' => 'claude-sonnet-5-5',
+            'input_tokens' => 4670,
+            'output_tokens' => 182,
+            'instructions_version' => (new SupportRequestTriageAgent)->instructionsVersion(),
+        ], $triage?->only([
+            'support_request_id', 'status', 'failure_reason', 'failed_fields', 'attempts', 'category', 'priority',
+            'language', 'summary', 'is_safety_report', 'amounts', 'model', 'input_tokens', 'output_tokens',
+            'instructions_version',
+        ]));
+        $this->assertTrue($supportRequest->latestTriage?->is($triage));
+    }
+
+    #[Test]
+    public function an_invented_amount_is_not_valid_and_gets_the_retry(): void
+    {
+        $supportRequest = SupportRequest::factory()->create(['body' => 'The app said 90.40 AED when I booked. Why is the final fare higher?']);
+        WriteTriage::mock()->shouldReceive('handle')->twice()->andReturn(
+            $this->triage(),
+            $this->triage(['amounts' => [['value' => 9040, 'currency' => 'AED', 'label' => 'estimate']]]),
+        );
+
+        $triage = TriageSupportRequest::make()->handle($supportRequest);
+
+        $this->assertSame(TriageStatus::Completed, $triage->status);
+        $this->assertSame(2, $triage->attempts);
+        $this->assertSame([['value' => 9040, 'currency' => 'AED', 'label' => 'estimate']], $triage->amounts);
+    }
+
+    #[Test]
+    public function it_makes_no_third_request(): void
+    {
+        WriteTriage::mock()->shouldReceive('handle')->times(TriageSupportRequest::MaxAttempts)->andThrow($this->notValid());
+
+        $this->assertSame(TriageStatus::Failed, TriageSupportRequest::make()->handle($this->fareSupportRequest())->status);
+        $this->assertSame(2, TriageSupportRequest::MaxAttempts);
+    }
+
+    #[Test]
+    public function it_logs_each_answer_that_is_not_valid_and_the_failure_with_the_field_names_and_no_text(): void
+    {
+        $supportRequest = $this->fareSupportRequest();
+        WriteTriage::mock()->shouldReceive('handle')->twice()->andThrow($this->notValid(TriageFailureReason::NotValid, ['summary']));
+        $version = (new SupportRequestTriageAgent)->instructionsVersion();
+        $warnings = [];
+        Log::shouldReceive('warning')->twice()->withArgs(function (string $message, array $context) use (&$warnings): bool {
+            $warnings[] = [$message, $context];
+
+            return true;
+        });
+        Log::shouldReceive('error')->once()->withArgs(function (string $message, array $context) use ($supportRequest, $version): bool {
+            $this->assertSame('The triage failed. An admin must read the support request.', $message);
+            $this->assertSame([
+                'support_request_id' => $supportRequest->id,
+                'triage_id' => SupportRequestTriage::query()->sole()->id,
+                'attempts' => 2,
+                'reason' => 'not_valid',
+                'fields' => ['summary'],
+                'instructions_version' => $version,
+                'model' => 'claude-sonnet-5-5',
+                'input_tokens' => 4670,
+                'output_tokens' => 292,
+            ], $context);
+
+            return true;
+        });
+
+        TriageSupportRequest::make()->handle($supportRequest);
+
+        $this->assertSame([
+            ['The model wrote a triage that is not valid.', [
+                'support_request_id' => $supportRequest->id,
+                'attempt' => 1,
+                'reason' => 'not_valid',
+                'fields' => ['summary'],
+                'instructions_version' => $version,
+                'model' => 'claude-sonnet-5-5',
+                'input_tokens' => 2335,
+                'output_tokens' => 146,
+            ]],
+            ['The model wrote a triage that is not valid.', [
+                'support_request_id' => $supportRequest->id,
+                'attempt' => 2,
+                'reason' => 'not_valid',
+                'fields' => ['summary'],
+                'instructions_version' => $version,
+                'model' => 'claude-sonnet-5-5',
+                'input_tokens' => 2335,
+                'output_tokens' => 146,
+            ]],
+        ], $warnings);
+    }
+
+    #[Test]
+    public function an_error_of_the_ai_provider_on_the_retry_stores_no_triage(): void
+    {
+        WriteTriage::mock()->shouldReceive('handle')->twice()->andReturnUsing(
+            fn () => throw $this->notValid(),
+            fn () => throw new AiProviderUnavailableException(new Exception('Overloaded.')),
+        );
+
+        $this->expectException(AiProviderUnavailableException::class);
+
+        try {
+            TriageSupportRequest::make()->handle($this->fareSupportRequest());
+        } finally {
             $this->assertSame(0, SupportRequestTriage::query()->count());
         }
     }

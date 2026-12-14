@@ -19,6 +19,7 @@ use Modules\Support\Exceptions\AiProviderUnavailableException;
  * Each call is one request to the AI provider, and each request costs money. Without a model, the call uses
  * the default model of config/ai.php. A model changes it for this call only.
  * An error of the AI provider becomes an exception of the app, with the error of the provider behind it.
+ * An answer that is cut, refused, or not valid throws TriageNotValidException (TriageData::fromAgentResponse()).
  */
 class WriteTriage
 {
