@@ -63,6 +63,30 @@ class TriageSupportRequestTest extends TestCase
         ]));
     }
 
+    #[Test]
+    public function the_complete_path_stores_what_the_agent_answered_after_the_checks_of_the_boundary(): void
+    {
+        SupportRequestTriageAgent::fake([$this->fakeTriageResponse(['category' => 'payment', 'priority' => 'high'], 2369, 146)]);
+        $supportRequest = $this->fareSupportRequest();
+
+        $triage = TriageSupportRequest::make()->handle($supportRequest)->fresh();
+
+        SupportRequestTriageAgent::assertPrompted(TriagePrompt::for($supportRequest));
+        $this->assertSame([
+            'status' => TriageStatus::Completed,
+            'attempts' => 1,
+            'category' => SupportRequestCategory::Payment,
+            'priority' => SupportRequestPriority::High,
+            'amounts' => [
+                ['value' => 9040, 'currency' => 'AED', 'label' => 'estimate'],
+                ['value' => 10090, 'currency' => null, 'label' => 'final_fare'],
+            ],
+            'model' => 'claude-sonnet-5-5',
+            'input_tokens' => 2369,
+            'output_tokens' => 146,
+        ], $triage?->only(['status', 'attempts', 'category', 'priority', 'amounts', 'model', 'input_tokens', 'output_tokens']));
+    }
+
     /**
      * @param  array<string, mixed>  $answer
      */

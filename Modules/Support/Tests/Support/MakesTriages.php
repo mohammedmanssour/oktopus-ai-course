@@ -8,11 +8,14 @@ use Laravel\Ai\Responses\Data\Meta;
 use Laravel\Ai\Responses\Data\Step;
 use Laravel\Ai\Responses\Data\TextUsage;
 use Laravel\Ai\Responses\StructuredAgentResponse;
+use Laravel\Ai\Responses\StructuredTextResponse;
 use Modules\Support\Data\AgentMetaData;
 use Modules\Support\Data\TriageData;
 use Modules\Support\Enums\TriageFailureReason;
 use Modules\Support\Exceptions\TriageNotValidException;
 use Modules\Support\Models\SupportRequest;
+use Modules\Support\Prompts\TriagePrompt;
+use Modules\Users\Enums\Channel;
 
 /**
  * Builds the triage of a model for a test, so no test calls the AI provider.
@@ -70,6 +73,24 @@ trait MakesTriages
     }
 
     /**
+     * The response that the fake of SupportRequestTriageAgent returns for one answer, with the model and the
+     * tokens that the test gives. A plain array in the fake gives the model of the call and zero tokens.
+     *
+     * @param  array<string, mixed>  $answer
+     */
+    protected function fakeTriageResponse(array $answer = [], int $inputTokens = 2335, int $outputTokens = 146): StructuredTextResponse
+    {
+        $structured = $this->triageAnswer($answer);
+
+        return new StructuredTextResponse(
+            $structured,
+            (string) json_encode($structured),
+            new TextUsage($inputTokens, $outputTokens),
+            new Meta('anthropic', 'claude-sonnet-5-5'),
+        );
+    }
+
+    /**
      * The response of the SDK for one answer of the model, with the reason that the answer stopped. It is the
      * object that the SDK builds from the HTTP response of the AI provider: no request is made.
      *
@@ -92,6 +113,15 @@ trait MakesTriages
     protected function fareSupportRequest(): SupportRequest
     {
         return SupportRequest::factory()->create(['body' => self::FareText]);
+    }
+
+    /**
+     * The prompt of a triage for the support request of fareSupportRequest(), from an unsaved support request:
+     * a test of WriteTriage needs no database.
+     */
+    protected function farePrompt(): string
+    {
+        return TriagePrompt::for(new SupportRequest(['channel' => Channel::UserApp, 'body' => self::FareText]));
     }
 
     /**

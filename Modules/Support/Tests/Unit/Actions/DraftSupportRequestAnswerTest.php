@@ -51,6 +51,25 @@ class DraftSupportRequestAnswerTest extends TestCase
     }
 
     #[Test]
+    public function the_complete_path_stores_what_the_agent_answered(): void
+    {
+        SupportAgent::fake([$this->textResponse(inputTokens: 2664, outputTokens: 590)]);
+        $admin = User::factory()->create();
+        $supportRequest = SupportRequest::factory()->create();
+
+        $draft = DraftSupportRequestAnswer::make()->handle($admin, $supportRequest)->fresh();
+
+        SupportAgent::assertPrompted(SupportRequestPrompt::for($supportRequest));
+        $this->assertSame([
+            'text' => self::AnswerText,
+            'is_complete' => true,
+            'model' => 'claude-sonnet-5-5',
+            'input_tokens' => 2664,
+            'output_tokens' => 590,
+        ], $draft?->only(['text', 'is_complete', 'model', 'input_tokens', 'output_tokens']));
+    }
+
+    #[Test]
     public function it_asks_for_the_model_of_the_draft_answers_in_the_configuration(): void
     {
         config(['support.drafts.model' => 'claude-haiku-5-5']);

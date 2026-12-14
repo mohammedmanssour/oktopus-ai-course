@@ -2,6 +2,13 @@
 
 namespace Modules\Support\Tests\Support;
 
+use Illuminate\Support\Collection;
+use Laravel\Ai\Responses\AgentResponse;
+use Laravel\Ai\Responses\Data\FinishReason;
+use Laravel\Ai\Responses\Data\Meta;
+use Laravel\Ai\Responses\Data\Step;
+use Laravel\Ai\Responses\Data\TextUsage;
+use Laravel\Ai\Responses\TextResponse;
 use Modules\Support\Data\AnswerData;
 
 /**
@@ -9,10 +16,16 @@ use Modules\Support\Data\AnswerData;
  */
 trait MakesAnswers
 {
+    /** The text that the model wrote in each answer of these helpers. */
+    protected const string AnswerText = 'The final fare uses the real time of the trip.';
+
+    /**
+     * The answer that AnswerQuestion returns, with its meta. A test of the action above it uses this one.
+     */
     protected function answer(int $inputTokens = 65, int $outputTokens = 596, bool $isComplete = true): AnswerData
     {
         return AnswerData::fromArray([
-            'text' => 'The final fare uses the real time of the trip.',
+            'text' => self::AnswerText,
             'meta' => [
                 'model' => 'claude-sonnet-5-5',
                 'input_tokens' => $inputTokens,
@@ -20,5 +33,30 @@ trait MakesAnswers
                 'is_complete' => $isComplete,
             ],
         ]);
+    }
+
+    /**
+     * The response that the fake of SupportAgent returns for one answer, with the model and the tokens that
+     * the test gives. A plain string in the fake gives the model of the call and zero tokens.
+     */
+    protected function textResponse(string $text = self::AnswerText, int $inputTokens = 65, int $outputTokens = 596): TextResponse
+    {
+        return new TextResponse($text, new TextUsage($inputTokens, $outputTokens), new Meta('anthropic', 'claude-sonnet-5-5'));
+    }
+
+    /**
+     * The response of the SDK for one answer of the model, with the reason that the answer stopped. The fake
+     * cannot stop an answer at the output limit, so a test of a cut answer builds the response by hand, as the
+     * SDK builds it from the HTTP response of the AI provider.
+     */
+    protected function agentResponse(string $text = self::AnswerText, FinishReason $finishReason = FinishReason::Stop, int $inputTokens = 65, int $outputTokens = 596): AgentResponse
+    {
+        $usage = new TextUsage($inputTokens, $outputTokens);
+        $meta = new Meta('anthropic', 'claude-sonnet-5-5');
+
+        $response = new AgentResponse('invocation-1', $text, $usage, $meta);
+        $response->steps = new Collection([new Step($text, [], [], $finishReason, $usage, $meta, '', [])]);
+
+        return $response;
     }
 }

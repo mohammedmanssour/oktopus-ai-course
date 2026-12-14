@@ -284,6 +284,14 @@ _Avoid_: LLM (as a domain term), engine, bot
 The unit in which a model reads and writes text, and in which the AI provider bills: a part of a word. The input tokens are what the model read; the output tokens are what it wrote.
 _Avoid_: Word, character (for the billed unit)
 
+**Fake**:
+A replacement of the AI provider in a test. It returns the answer that the test gives it, records the prompt, and refuses a prompt that got no answer. A fake replaces the model; a mock replaces an action of the app.
+_Avoid_: Stub, dummy, simulator
+
+**Fast test**:
+A test that gives the answer of the model with a fake, so it makes no request to the AI provider, costs nothing, and gives the same result on each run. It proves what the code does with an answer. It does not prove that the model answers well: an eval does.
+_Avoid_: Unit test (for this meaning), offline test
+
 ## Audit
 
 **Admin action**:

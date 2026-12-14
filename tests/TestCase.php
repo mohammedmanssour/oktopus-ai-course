@@ -8,15 +8,42 @@ use Illuminate\Foundation\Testing\Attributes\Seeder;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Laravel\Ai\Contracts\Agent;
 use Modules\Shared\Support\Money;
+use Modules\Support\Agents\SupportAgent;
+use Modules\Support\Agents\SupportRequestTriageAgent;
 
 #[Seeder(InstallSeeder::class)]
 abstract class TestCase extends BaseTestCase
 {
+    /**
+     * The agents of Oktopus. setUp() gives each one a fake that refuses a prompt without a response, so no
+     * test reaches the AI provider by mistake, and a test that forgets the fake fails with the prompt in its
+     * error. A test that needs an answer calls fake([...]) on the agent again; that call replaces this one.
+     * AgentsAreFakedInTestsTest fails when an agent is not in this list.
+     *
+     * @var list<class-string<Agent>>
+     */
+    public const array Agents = [
+        SupportAgent::class,
+        SupportRequestTriageAgent::class,
+    ];
+
     protected function setUp(): void
     {
         parent::setUp();
         Http::preventStrayRequests();
+        $this->preventStrayPrompts();
+    }
+
+    /**
+     * Gives each agent a fake with no response, which refuses each prompt.
+     */
+    protected function preventStrayPrompts(): void
+    {
+        foreach (self::Agents as $agent) {
+            $agent::fake()->preventStrayPrompts();
+        }
     }
 
     /**
