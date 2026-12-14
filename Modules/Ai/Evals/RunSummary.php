@@ -1,0 +1,87 @@
+<?php
+
+namespace Modules\Ai\Evals;
+
+/**
+ * The scores of one run, from the results of its cases.
+ *
+ * The score of the run is the share of the scored cases that passed: each scored field correct, and no
+ * answer refused. It is the one number that compares two runs. The score of a field is the share of the
+ * answers with that field correct, among the answers that the app accepted and that score the field. It
+ * says what changed between two runs.
+ */
+final class RunSummary
+{
+    /**
+     * @param  list<string>  $fields
+     * @param  list<CaseResult>  $results
+     */
+    public function __construct(
+        private readonly array $fields,
+        public readonly array $results,
+    ) {}
+
+    public function cases(): int
+    {
+        return count($this->results);
+    }
+
+    public function scored(): int
+    {
+        return count(array_filter($this->results, fn (CaseResult $result): bool => $result->isScored()));
+    }
+
+    public function passed(): int
+    {
+        return count(array_filter($this->results, fn (CaseResult $result): bool => $result->passed()));
+    }
+
+    public function notValid(): int
+    {
+        return count(array_filter($this->results, fn (CaseResult $result): bool => $result->failureReason !== null));
+    }
+
+    public function errors(): int
+    {
+        return $this->cases() - $this->scored();
+    }
+
+    /**
+     * The share of the scored cases that passed, from 0 to 1. Null when no case was scored.
+     */
+    public function score(): ?float
+    {
+        return $this->scored() === 0 ? null : $this->passed() / $this->scored();
+    }
+
+    /**
+     * For each field: the number of answers with the field correct, and the number of answers that score it.
+     *
+     * @return array<string, array{correct: int, scored: int}>
+     */
+    public function fieldScores(): array
+    {
+        $scores = [];
+
+        foreach ($this->fields as $field) {
+            $checks = array_filter(array_map(fn (CaseResult $result): ?Check => $result->check($field), $this->results));
+
+            $scores[$field] = [
+                'correct' => count(array_filter($checks, fn (Check $check): bool => $check->passed)),
+                'scored' => count($checks),
+            ];
+        }
+
+        return $scores;
+    }
+
+    public function inputTokens(): int
+    {
+        return array_sum(array_map(fn (CaseResult $result): int => $result->inputTokens, $this->results));
+    }
+
+    public function outputTokens(): int
+    {
+        return array_sum(array_map(fn (CaseResult $result): int => $result->outputTokens, $this->results));
+    }
+}

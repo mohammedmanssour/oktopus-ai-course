@@ -292,6 +292,14 @@ _Avoid_: Stub, dummy, simulator
 A test that gives the answer of the model with a fake, so it makes no request to the AI provider, costs nothing, and gives the same result on each run. It proves what the code does with an answer. It does not prove that the model answers well: an eval does.
 _Avoid_: Unit test (for this meaning), offline test
 
+**Eval**:
+A repeatable run of an agent on a dataset, which gives a score to the answers of the model. It calls the AI provider and costs money. It measures the model; a fast test proves the code.
+_Avoid_: Benchmark, evaluation, test (for this meaning)
+
+**Eval dataset**:
+The cases of an eval, in a file in version control. Each case has the input of the model and the value that a human expects in each scored field. A field without an expected value is not scored.
+_Avoid_: Test set, golden set, ground truth
+
 ## Audit
 
 **Admin action**:
