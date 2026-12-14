@@ -7,6 +7,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Modules\Support\Console\DraftSetCommand;
+use Modules\Support\Console\TriageCommand;
 
 /**
  * The Support module holds the AI features of Oktopus (docs/adr/0011-ai-code-in-its-own-modules-behind-the-laravel-ai-sdk.md).
@@ -24,9 +25,10 @@ class SupportServiceProvider extends ServiceProvider
 
         $this->limitQuestions();
         $this->limitDrafts();
+        $this->limitTriages();
 
         if ($this->app->runningInConsole()) {
-            $this->commands([DraftSetCommand::class]);
+            $this->commands([DraftSetCommand::class, TriageCommand::class]);
         }
     }
 
@@ -54,6 +56,16 @@ class SupportServiceProvider extends ServiceProvider
     {
         RateLimiter::for('support-drafts', fn (Request $request): Limit => Limit::perHour(
             (int) config('support.drafts.rate_limit_per_hour'),
+        )->by((string) $request->user()?->getAuthIdentifier()));
+    }
+
+    /**
+     * One admin asks for `support.triage.rate_limit_per_hour` triages an hour at most, through the API.
+     */
+    private function limitTriages(): void
+    {
+        RateLimiter::for('support-triages', fn (Request $request): Limit => Limit::perHour(
+            (int) config('support.triage.rate_limit_per_hour'),
         )->by((string) $request->user()?->getAuthIdentifier()));
     }
 }

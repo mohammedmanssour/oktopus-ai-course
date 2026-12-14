@@ -32,6 +32,12 @@ return [
 
     'triage' => [
         /*
+         * The most triages one admin may ask for in one hour, through the API. The command support:triage
+         * does not use this limit.
+         */
+        'rate_limit_per_hour' => (int) env('SUPPORT_TRIAGES_PER_HOUR', 60),
+
+        /*
          * The model that writes the triage of a support request. Empty: the default model of config/ai.php.
          * No measurement selected a model for the triage yet.
          */

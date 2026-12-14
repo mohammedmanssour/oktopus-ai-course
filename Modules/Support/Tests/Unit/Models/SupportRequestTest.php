@@ -2,7 +2,9 @@
 
 namespace Modules\Support\Tests\Unit\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Modules\Support\Data\SupportRequestFilterData;
 use Modules\Support\Enums\SupportRequestCategory;
 use Modules\Support\Enums\SupportRequestPriority;
 use Modules\Support\Models\SupportRequest;
@@ -35,5 +37,136 @@ class SupportRequestTest extends TestCase
     public function a_support_request_without_a_triage_has_no_latest_triage(): void
     {
         $this->assertNull(SupportRequest::factory()->create()->latestTriage);
+    }
+
+    #[Test]
+    public function the_most_urgent_support_request_is_first_and_one_without_a_triage_is_last(): void
+    {
+        $normal = $this->supportRequestWithTriage(['priority' => SupportRequestPriority::Normal]);
+        $withoutTriage = SupportRequest::factory()->create();
+        $low = $this->supportRequestWithTriage(['priority' => SupportRequestPriority::Low]);
+        $urgent = $this->supportRequestWithTriage(['priority' => SupportRequestPriority::Urgent]);
+        $high = $this->supportRequestWithTriage(['priority' => SupportRequestPriority::High]);
+
+        $this->assertSame(
+            [$urgent->id, $high->id, $normal->id, $low->id, $withoutTriage->id],
+            $this->ids(SupportRequest::query()->mostUrgentFirst()),
+        );
+    }
+
+    #[Test]
+    public function in_one_priority_the_support_request_that_was_stored_first_is_first(): void
+    {
+        $first = $this->supportRequestWithTriage(['priority' => SupportRequestPriority::High]);
+        $second = $this->supportRequestWithTriage(['priority' => SupportRequestPriority::High]);
+        SupportRequestTriage::factory()->for($first)->create(['priority' => SupportRequestPriority::High]);
+
+        $this->assertSame([$first->id, $second->id], $this->ids(SupportRequest::query()->mostUrgentFirst()));
+    }
+
+    #[Test]
+    public function the_sequence_uses_the_current_triage_and_not_an_older_one(): void
+    {
+        $wasUrgent = $this->supportRequestWithTriage(['priority' => SupportRequestPriority::Urgent]);
+        SupportRequestTriage::factory()->for($wasUrgent)->create(['priority' => SupportRequestPriority::Low]);
+        $normal = $this->supportRequestWithTriage(['priority' => SupportRequestPriority::Normal]);
+
+        $this->assertSame([$normal->id, $wasUrgent->id], $this->ids(SupportRequest::query()->mostUrgentFirst()));
+    }
+
+    #[Test]
+    public function the_sequence_gives_each_support_request_its_own_columns(): void
+    {
+        $supportRequest = $this->supportRequestWithTriage(['priority' => SupportRequestPriority::High]);
+
+        $found = SupportRequest::query()->mostUrgentFirst()->sole();
+
+        $this->assertSame($supportRequest->id, $found->id);
+        $this->assertSame($supportRequest->body, $found->body);
+        $this->assertEquals($supportRequest->created_at, $found->created_at);
+    }
+
+    #[Test]
+    public function the_filter_uses_the_category_and_the_priority_of_the_current_triage(): void
+    {
+        $refund = $this->supportRequestWithTriage(['category' => SupportRequestCategory::Refund, 'priority' => SupportRequestPriority::Normal]);
+        $highRefund = $this->supportRequestWithTriage(['category' => SupportRequestCategory::Refund, 'priority' => SupportRequestPriority::High]);
+        $highFare = $this->supportRequestWithTriage(['category' => SupportRequestCategory::Fare, 'priority' => SupportRequestPriority::High]);
+        $wasRefund = $this->supportRequestWithTriage(['category' => SupportRequestCategory::Refund]);
+        SupportRequestTriage::factory()->for($wasRefund)->create(['category' => SupportRequestCategory::Account]);
+        SupportRequest::factory()->create();
+
+        $this->assertEqualsCanonicalizing([$refund->id, $highRefund->id], $this->idsTriagedAs(['category' => 'refund']));
+        $this->assertEqualsCanonicalizing([$highRefund->id, $highFare->id], $this->idsTriagedAs(['priority' => 'high']));
+        $this->assertSame([$highRefund->id], $this->idsTriagedAs(['category' => 'refund', 'priority' => 'high']));
+        $this->assertSame([], $this->idsTriagedAs(['category' => 'safety']));
+    }
+
+    #[Test]
+    public function a_filter_with_no_value_keeps_each_support_request(): void
+    {
+        $this->supportRequestWithTriage();
+        SupportRequest::factory()->create();
+
+        $this->assertCount(2, $this->idsTriagedAs([]));
+    }
+
+    #[Test]
+    public function the_filter_and_the_sequence_work_together(): void
+    {
+        $normal = $this->supportRequestWithTriage(['category' => SupportRequestCategory::Refund, 'priority' => SupportRequestPriority::Normal]);
+        $high = $this->supportRequestWithTriage(['category' => SupportRequestCategory::Refund, 'priority' => SupportRequestPriority::High]);
+        $this->supportRequestWithTriage(['category' => SupportRequestCategory::Fare, 'priority' => SupportRequestPriority::Urgent]);
+
+        $filter = SupportRequestFilterData::fromArray(['category' => 'refund']);
+
+        $this->assertSame(
+            [$high->id, $normal->id],
+            $this->ids(SupportRequest::query()->triagedAs($filter)->mostUrgentFirst()),
+        );
+        $this->assertSame(
+            [$high->id, $normal->id],
+            $this->ids(SupportRequest::query()->mostUrgentFirst()->triagedAs($filter)),
+        );
+    }
+
+    #[Test]
+    public function without_triage_gives_only_the_support_requests_that_have_none(): void
+    {
+        $this->supportRequestWithTriage();
+        $withoutTriage = SupportRequest::factory()->create();
+
+        $this->assertSame([$withoutTriage->id], $this->ids(SupportRequest::query()->withoutTriage()));
+    }
+
+    /**
+     * @param  array<string, mixed>  $triage
+     */
+    private function supportRequestWithTriage(array $triage = []): SupportRequest
+    {
+        $supportRequest = SupportRequest::factory()->create();
+        SupportRequestTriage::factory()->for($supportRequest)->create($triage);
+
+        return $supportRequest;
+    }
+
+    /**
+     * @param  array<string, string>  $filter
+     * @return list<int>
+     */
+    private function idsTriagedAs(array $filter): array
+    {
+        return $this->ids(SupportRequest::query()->triagedAs(SupportRequestFilterData::fromArray($filter)));
+    }
+
+    /**
+     * The ids of the support requests of the query, in its sequence.
+     *
+     * @param  Builder<SupportRequest>  $query
+     * @return list<int>
+     */
+    private function ids(Builder $query): array
+    {
+        return array_values($query->get()->map(fn (SupportRequest $supportRequest): int => $supportRequest->id)->all());
     }
 }
