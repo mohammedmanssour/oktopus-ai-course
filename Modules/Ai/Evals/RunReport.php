@@ -32,13 +32,13 @@ final class RunReport
     {
         $columns = array_map(fn (string $field): string => $this->pad($field, $field), $this->fields);
 
-        return sprintf('%-'.self::IdWidth.'s  %s  %6s  %6s', 'Case', implode('  ', $columns), 'Input', 'Output');
+        return sprintf('%-'.self::IdWidth.'s  %s  %6s  %6s  %8s', 'Case', implode('  ', $columns), 'Input', 'Output', 'Cost');
     }
 
     /**
-     * One line for one case: the id, one mark for each field, and the tokens. `ok` is a correct value, `FAIL`
-     * a wrong one, and `-` a field that the case does not score. An answer that the app refused and an error
-     * of the AI provider take the place of the marks.
+     * One line for one case: the id, one mark for each field, the tokens, and the cost. `ok` is a correct value,
+     * `FAIL` a wrong one, and `-` a field that the case does not score. An answer that the app refused and an
+     * error of the AI provider take the place of the marks.
      */
     public function caseLine(CaseResult $result): string
     {
@@ -47,8 +47,8 @@ final class RunReport
 
         return match ($output->status) {
             CaseStatus::Error => sprintf('%s  ERROR: %s', $id, $output->error),
-            CaseStatus::NotValid => sprintf('%s  NOT VALID: %-'.($this->marksWidth() - 11).'s  %6d  %6d', $id, $output->failureReason, $output->inputTokens, $output->outputTokens),
-            CaseStatus::Accepted => sprintf('%s  %s  %6d  %6d', $id, $this->marks($result), $output->inputTokens, $output->outputTokens),
+            CaseStatus::NotValid => sprintf('%s  NOT VALID: %-'.($this->marksWidth() - 11).'s  %6d  %6d  %8s', $id, $output->failureReason, $output->inputTokens, $output->outputTokens, $this->usd($result->costUsd)),
+            CaseStatus::Accepted => sprintf('%s  %s  %6d  %6d  %8s', $id, $this->marks($result), $output->inputTokens, $output->outputTokens, $this->usd($result->costUsd)),
         };
     }
 
@@ -94,7 +94,7 @@ final class RunReport
 
     public function usage(RunSummary $summary, int $durationMs): string
     {
-        return $this->tokensLine($summary->inputTokens(), $summary->outputTokens(), $durationMs);
+        return $this->tokensLine($summary->inputTokens(), $summary->outputTokens(), $durationMs, $summary->costUsd());
     }
 
     private function marks(CaseResult $result): string

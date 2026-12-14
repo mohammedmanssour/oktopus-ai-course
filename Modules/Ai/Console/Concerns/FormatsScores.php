@@ -44,16 +44,26 @@ trait FormatsScores
     }
 
     /**
-     * "Input tokens: 87,998. Output tokens: 5,121. Duration: 61.9 s."
+     * "Input tokens: 87,998. Output tokens: 5,121. Duration: 61.9 s. Cost: $0.2272." A run stored before the
+     * price table existed has no cost, and the line says so.
      */
-    private function tokensLine(int $inputTokens, int $outputTokens, int $durationMs): string
+    private function tokensLine(int $inputTokens, int $outputTokens, int $durationMs, ?float $costUsd): string
     {
         return sprintf(
-            'Input tokens: %s. Output tokens: %s. Duration: %s s.',
+            'Input tokens: %s. Output tokens: %s. Duration: %s s. Cost: %s.',
             number_format($inputTokens),
             number_format($outputTokens),
             number_format($durationMs / 1000, 1),
+            $costUsd === null ? 'unknown' : $this->usd($costUsd),
         );
+    }
+
+    /**
+     * "$0.2272": four decimals, because one case costs a fraction of a cent.
+     */
+    private function usd(float $usd): string
+    {
+        return '$'.number_format($usd, 4);
     }
 
     private function percent(int $part, int $whole): string

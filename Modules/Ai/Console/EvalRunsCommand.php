@@ -13,13 +13,14 @@ use Modules\Ai\Models\EvalRun;
 
 /**
  * Lists the stored runs of one eval, the newest first: one line for each run, with what was measured and the
- * score of each field. The table is the history of the decisions about the instructions, the schema, and
- * the model of a feature. Two lines compare only when the dataset version is the same.
+ * score of each field, the tokens, and the cost. The table is the history of the decisions about the
+ * instructions, the schema, and the model of a feature. Two lines compare only when the dataset version is
+ * the same.
  */
 #[Signature('ai:eval:runs
     {eval : The name of the eval, such as triage}
     {--last=10 : The number of runs to show, the newest first}')]
-#[Description('Show the stored runs of an eval, the newest first: the versions, the model, the score of each field, the tokens, and the note.')]
+#[Description('Show the stored runs of an eval, the newest first: the versions, the model, the score of each field, the tokens, the cost, and the note.')]
 class EvalRunsCommand extends Command
 {
     use FormatsScores;
@@ -60,9 +61,9 @@ class EvalRunsCommand extends Command
         }
 
         $fields = array_map(fn (Scorer $scorer): string => $scorer->name(), $eval->scorers());
-        $format = '%4s  %-16s  %-12s  %-8s  %-18s  %-14s  '.implode('  ', array_map(fn (string $field): string => '%-'.$this->width($field).'s', $fields)).'  %7s  %7s  %8s  %s';
+        $format = '%4s  %-16s  %-12s  %-8s  %-18s  %-14s  '.implode('  ', array_map(fn (string $field): string => '%-'.$this->width($field).'s', $fields)).'  %7s  %7s  %8s  %8s  %s';
 
-        $this->line(sprintf($format, 'Run', 'Date', 'Instructions', 'Dataset', 'Model', 'Score', ...$fields, ...['Input', 'Output', 'Duration', 'Note']));
+        $this->line(sprintf($format, 'Run', 'Date', 'Instructions', 'Dataset', 'Model', 'Score', ...$fields, ...['Input', 'Output', 'Duration', 'Cost', 'Note']));
 
         foreach ($runs as $run) {
             $this->line(sprintf(
@@ -78,6 +79,7 @@ class EvalRunsCommand extends Command
                     number_format($run->input_tokens),
                     number_format($run->output_tokens),
                     number_format($run->duration_ms / 1000, 1).' s',
+                    $run->cost_usd === null ? '-' : $this->usd($run->cost_usd),
                     $run->note ?? '',
                 ],
             ));

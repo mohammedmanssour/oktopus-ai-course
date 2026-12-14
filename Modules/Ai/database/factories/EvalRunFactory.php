@@ -41,6 +41,7 @@ class EvalRunFactory extends Factory
             ],
             'input_tokens' => 90012,
             'output_tokens' => 5201,
+            'cost_usd' => 0.232034,
             'duration_ms' => 55800,
         ];
     }
@@ -62,6 +63,7 @@ class EvalRunFactory extends Factory
             ],
             'input_tokens' => 87998,
             'output_tokens' => 5121,
+            'cost_usd' => 0.227206,
             'duration_ms' => 61900,
         ]);
     }

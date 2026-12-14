@@ -24,6 +24,7 @@ use Modules\Ai\Enums\EvalCaseStatus;
  * @property ?string $error the error of the AI provider
  * @property int $input_tokens
  * @property int $output_tokens
+ * @property ?float $cost_usd the cost of the request in USD; null for a case stored before the price table existed
  * @property int $duration_ms the time of the request to the AI provider
  * @property ?Carbon $created_at
  * @property ?Carbon $updated_at
@@ -47,6 +48,7 @@ class EvalCaseResult extends Model
         'error',
         'input_tokens',
         'output_tokens',
+        'cost_usd',
         'duration_ms',
     ];
 
@@ -59,6 +61,7 @@ class EvalCaseResult extends Model
             'status' => EvalCaseStatus::class,
             'checks' => 'array',
             'answer' => 'array',
+            'cost_usd' => 'float',
         ];
     }
 

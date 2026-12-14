@@ -31,6 +31,16 @@ class EvalCaseStatusTest extends TestCase
         $this->assertSame(0, (new CaseResult($this->evalCase(), Output::error('x')))->durationMs);
     }
 
+    #[Test]
+    public function a_result_keeps_the_cost_of_its_request_with_its_duration(): void
+    {
+        $result = new CaseResult($this->evalCase(), Output::of(['priority' => 'high'], 2300, 100), durationMs: 1500, costUsd: 0.0056);
+
+        $this->assertSame(0.0056, $result->costUsd);
+        $this->assertSame(1500, $result->durationMs);
+        $this->assertSame(0.0, (new CaseResult($this->evalCase(), Output::error('x')))->costUsd);
+    }
+
     /**
      * The result of an accepted output with this priority, for a case that expects `high`.
      */

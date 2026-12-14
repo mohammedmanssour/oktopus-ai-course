@@ -46,7 +46,7 @@ class EvalShowCommand extends Command
         $this->line(sprintf('Instructions: %s. Dataset: %s. Model: %s.', $run->instructions_version, $run->dataset_version, $run->model));
         $this->line($this->countsLine($run->cases, $run->answered, $run->passed, $run->not_valid, $run->errors));
         $this->line($this->fieldScoresLine($run->fieldScores()));
-        $this->line($this->tokensLine($run->input_tokens, $run->output_tokens, $run->duration_ms));
+        $this->line($this->tokensLine($run->input_tokens, $run->output_tokens, $run->duration_ms, $run->cost_usd));
 
         if ($run->errors > 0) {
             $this->line('A run with provider errors does not decide a change: its score covers fewer cases than the dataset has.');

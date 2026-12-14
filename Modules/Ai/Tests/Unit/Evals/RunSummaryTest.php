@@ -64,6 +64,18 @@ class RunSummaryTest extends TestCase
     }
 
     #[Test]
+    public function the_cost_of_the_run_is_the_sum_of_the_cost_of_each_case(): void
+    {
+        $summary = new RunSummary($this->scorers(), [
+            new CaseResult($this->evalCase(), Output::of(['category' => 'fare'], 2300, 100), costUsd: 0.0056),
+            new CaseResult($this->evalCase(), Output::notValid('cut', 2400, 1500), costUsd: 0.0198),
+            new CaseResult($this->evalCase(), Output::error('cURL error 28')),
+        ]);
+
+        $this->assertEqualsWithDelta(0.0254, $summary->costUsd(), 0.0000001);
+    }
+
+    #[Test]
     public function without_a_case_with_an_answer_the_run_has_no_score(): void
     {
         $summary = new RunSummary([ExactMatch::field('category')], [new CaseResult($this->evalCase(), Output::error('cURL error 28'))]);

@@ -3,9 +3,11 @@
 namespace Modules\Ai\Tests\Unit\Evals;
 
 use Modules\Ai\Enums\CaseStatus;
+use Modules\Ai\Enums\EvalRunStatus;
 use Modules\Ai\Evals\CaseResult;
 use Modules\Ai\Evals\EvalCase;
 use Modules\Ai\Evals\EvalRunner;
+use Modules\Ai\Support\Pricing;
 use Modules\Ai\Tests\Support\FixedOutputEval;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
@@ -176,9 +178,49 @@ class EvalRunnerTest extends TestCase
         $this->assertSame(array_fill(0, 4, 'claude-sonnet-5-5'), $eval->models);
     }
 
+    #[Test]
+    public function each_result_has_the_cost_of_its_tokens_at_the_prices_of_the_model_and_an_error_costs_nothing(): void
+    {
+        $run = $this->runner()->prepare($this->eval())->run();
+
+        $this->assertEqualsWithDelta(0.0003, $run->result('a')?->costUsd, 0.0000001);
+        $this->assertEqualsWithDelta(0.0032, $run->result('c')?->costUsd, 0.0000001);
+        $this->assertSame(0.0, $run->result('d')?->costUsd);
+        $this->assertEqualsWithDelta(0.0038, $run->summary()->costUsd(), 0.0000001);
+        $this->assertSame(EvalRunStatus::Completed, $run->status);
+    }
+
+    #[Test]
+    public function it_stops_before_the_next_task_when_the_cost_of_the_run_reaches_the_limit(): void
+    {
+        $eval = $this->eval();
+
+        $run = $this->runner()->prepare($eval)->maxCost(0.0006)->run();
+
+        $this->assertSame(EvalRunStatus::StoppedAtLimit, $run->status);
+        $this->assertSame(['a', 'b'], $run->results->map(fn (CaseResult $result): string => $result->case->id)->all());
+        $this->assertSame(['A', 'B'], $eval->texts);
+    }
+
+    #[Test]
+    public function a_run_below_its_cost_limit_is_completed(): void
+    {
+        $run = $this->runner()->prepare($this->eval())->maxCost(1.0)->run();
+
+        $this->assertSame(EvalRunStatus::Completed, $run->status);
+        $this->assertCount(4, $run->results);
+    }
+
+    /**
+     * A runner with the prices of one model: 2 USD for one million input tokens and 10 USD for one million output
+     * tokens. An accepted output of the test eval has 100 input tokens and 10 output tokens, so it costs 0.0003 USD.
+     */
     private function runner(): EvalRunner
     {
-        return new EvalRunner;
+        return new EvalRunner(new Pricing([
+            'claude-sonnet-5-5' => ['input' => 2.00, 'output' => 10.00, 'read_on' => '2026-12-14'],
+            'claude-haiku-5-5' => ['input' => 0.10, 'output' => 0.50, 'read_on' => '2026-12-14'],
+        ]));
     }
 
     private function eval(): FixedOutputEval

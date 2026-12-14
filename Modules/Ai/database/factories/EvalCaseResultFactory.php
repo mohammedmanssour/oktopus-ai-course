@@ -44,6 +44,7 @@ class EvalCaseResultFactory extends Factory
             'error' => null,
             'input_tokens' => 2388,
             'output_tokens' => 146,
+            'cost_usd' => 0.006236,
             'duration_ms' => 1500,
         ];
     }
@@ -73,6 +74,7 @@ class EvalCaseResultFactory extends Factory
             ],
             'input_tokens' => 2330,
             'output_tokens' => 110,
+            'cost_usd' => 0.00576,
         ]);
     }
 
@@ -89,6 +91,7 @@ class EvalCaseResultFactory extends Factory
             'failure_reason' => 'not_valid (summary)',
             'input_tokens' => 2349,
             'output_tokens' => 300,
+            'cost_usd' => 0.007698,
         ]);
     }
 
@@ -105,6 +108,7 @@ class EvalCaseResultFactory extends Factory
             'error' => 'The assistant is unavailable. Try again later.',
             'input_tokens' => 0,
             'output_tokens' => 0,
+            'cost_usd' => 0.0,
             'duration_ms' => 30000,
         ]);
     }

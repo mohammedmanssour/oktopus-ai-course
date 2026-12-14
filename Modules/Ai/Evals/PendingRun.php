@@ -15,6 +15,8 @@ final class PendingRun
 
     private ?int $limit = null;
 
+    private ?float $maxCost = null;
+
     /** @var ?Closure(EvalCase): void */
     private ?Closure $onCaseStart = null;
 
@@ -42,6 +44,17 @@ final class PendingRun
     public function limit(?int $limit): self
     {
         $this->limit = $limit;
+
+        return $this;
+    }
+
+    /**
+     * The most the run may cost, in USD. The runner stops before the next request when the cost of the run
+     * reaches it. Without it, or with null, the run has no cost limit.
+     */
+    public function maxCost(?float $usd): self
+    {
+        $this->maxCost = $usd;
 
         return $this;
     }
@@ -79,6 +92,14 @@ final class PendingRun
     public function model(): ?string
     {
         return $this->model;
+    }
+
+    /**
+     * True when the run has a cost limit and this cost reached it.
+     */
+    public function reachedMaxCost(float $costUsd): bool
+    {
+        return $this->maxCost !== null && $costUsd >= $this->maxCost;
     }
 
     /**
