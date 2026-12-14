@@ -40,18 +40,45 @@ class SupportRequestTest extends TestCase
     }
 
     #[Test]
-    public function the_most_urgent_support_request_is_first_and_one_without_a_triage_is_last(): void
+    public function the_support_requests_without_a_usable_triage_are_first_then_the_most_urgent(): void
     {
         $normal = $this->supportRequestWithTriage(['priority' => SupportRequestPriority::Normal]);
         $withoutTriage = SupportRequest::factory()->create();
         $low = $this->supportRequestWithTriage(['priority' => SupportRequestPriority::Low]);
         $urgent = $this->supportRequestWithTriage(['priority' => SupportRequestPriority::Urgent]);
+        $failed = SupportRequest::factory()->create();
+        SupportRequestTriage::factory()->for($failed)->failed()->create();
         $high = $this->supportRequestWithTriage(['priority' => SupportRequestPriority::High]);
 
         $this->assertSame(
-            [$urgent->id, $high->id, $normal->id, $low->id, $withoutTriage->id],
+            [$withoutTriage->id, $failed->id, $urgent->id, $high->id, $normal->id, $low->id],
             $this->ids(SupportRequest::query()->mostUrgentFirst()),
         );
+    }
+
+    #[Test]
+    public function the_sequence_uses_the_status_of_the_current_triage(): void
+    {
+        $failedNow = $this->supportRequestWithTriage(['priority' => SupportRequestPriority::Urgent]);
+        SupportRequestTriage::factory()->for($failedNow)->failed()->create();
+        $completedNow = SupportRequest::factory()->create();
+        SupportRequestTriage::factory()->for($completedNow)->failed()->create();
+        SupportRequestTriage::factory()->for($completedNow)->create(['priority' => SupportRequestPriority::Low]);
+        $urgent = $this->supportRequestWithTriage(['priority' => SupportRequestPriority::Urgent]);
+
+        $this->assertSame(
+            [$failedNow->id, $urgent->id, $completedNow->id],
+            $this->ids(SupportRequest::query()->mostUrgentFirst()),
+        );
+    }
+
+    #[Test]
+    public function a_filter_leaves_out_a_failed_triage(): void
+    {
+        $refund = $this->supportRequestWithTriage(['category' => SupportRequestCategory::Refund]);
+        SupportRequestTriage::factory()->failed()->create();
+
+        $this->assertSame([$refund->id], $this->idsTriagedAs(['category' => 'refund']));
     }
 
     #[Test]

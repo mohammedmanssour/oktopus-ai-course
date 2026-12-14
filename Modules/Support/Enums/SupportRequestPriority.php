@@ -20,7 +20,7 @@ enum SupportRequestPriority: string
      * command support:triage sort by it, so the sequence has one source. A new case does not pass PHPStan
      * until it has a rank here.
      *
-     * Each rank is above zero: the list gives zero to a support request without a triage.
+     * The list puts a support request that has no usable triage above each rank: the highest rank plus one.
      */
     public function rank(): int
     {

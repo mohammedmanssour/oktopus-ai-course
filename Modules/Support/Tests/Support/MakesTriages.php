@@ -2,13 +2,26 @@
 
 namespace Modules\Support\Tests\Support;
 
+use Illuminate\Support\Collection;
+use Laravel\Ai\Responses\Data\FinishReason;
+use Laravel\Ai\Responses\Data\Meta;
+use Laravel\Ai\Responses\Data\Step;
+use Laravel\Ai\Responses\Data\TextUsage;
+use Laravel\Ai\Responses\StructuredAgentResponse;
+use Modules\Support\Data\AgentResponseMetaData;
 use Modules\Support\Data\TriageData;
+use Modules\Support\Enums\TriageFailureReason;
+use Modules\Support\Exceptions\TriageNotValidException;
+use Modules\Support\Models\SupportRequest;
 
 /**
  * Builds the triage of a model for a test, so no test calls the AI provider.
  */
 trait MakesTriages
 {
+    /** The text of a support request with the two amounts of triageAnswer(). */
+    protected const string FareText = 'The app said 90.40 AED when I booked, but I paid 100.90. Why is the final fare higher than the estimate?';
+
     /**
      * The array that the model wrote for a support request about a fare. Each test changes the keys it is about.
      *
@@ -38,12 +51,59 @@ trait MakesTriages
     {
         return TriageData::fromArray([
             ...$this->triageAnswer($answer),
-            'meta' => [
-                'model' => 'claude-sonnet-5-5',
-                'input_tokens' => $inputTokens,
-                'output_tokens' => $outputTokens,
-                'is_complete' => true,
-            ],
+            'meta' => $this->triageMeta($inputTokens, $outputTokens),
         ]);
+    }
+
+    /**
+     * The exception of an answer that is not valid, with its usage.
+     *
+     * @param  list<string>  $fields
+     */
+    protected function notValid(
+        TriageFailureReason $reason = TriageFailureReason::NotValid,
+        array $fields = ['summary'],
+        int $inputTokens = 2335,
+        int $outputTokens = 146,
+    ): TriageNotValidException {
+        return new TriageNotValidException($reason, $fields, AgentResponseMetaData::fromArray($this->triageMeta($inputTokens, $outputTokens)));
+    }
+
+    /**
+     * The response of the SDK for one answer of the model, with the reason that the answer stopped. It is the
+     * object that the SDK builds from the HTTP response of the AI provider: no request is made.
+     *
+     * @param  array<mixed>  $structured  what the SDK decoded: an empty array for JSON that is cut
+     */
+    protected function structuredResponse(array $structured, FinishReason $finishReason = FinishReason::Stop, int $outputTokens = 146): StructuredAgentResponse
+    {
+        $usage = new TextUsage(2335, $outputTokens);
+        $meta = new Meta('anthropic', 'claude-sonnet-5-5');
+
+        $response = new StructuredAgentResponse('invocation-1', $structured, (string) json_encode($structured), $usage, $meta);
+        $response->steps = new Collection([new Step('', [], [], $finishReason, $usage, $meta, '', [])]);
+
+        return $response;
+    }
+
+    /**
+     * A support request whose text has the two amounts of triageAnswer().
+     */
+    protected function fareSupportRequest(): SupportRequest
+    {
+        return SupportRequest::factory()->create(['body' => self::FareText]);
+    }
+
+    /**
+     * @return array{model: string, input_tokens: int, output_tokens: int, is_complete: bool}
+     */
+    private function triageMeta(int $inputTokens, int $outputTokens): array
+    {
+        return [
+            'model' => 'claude-sonnet-5-5',
+            'input_tokens' => $inputTokens,
+            'output_tokens' => $outputTokens,
+            'is_complete' => true,
+        ];
     }
 }

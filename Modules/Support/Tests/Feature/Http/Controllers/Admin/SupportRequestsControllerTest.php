@@ -48,6 +48,8 @@ class SupportRequestsControllerTest extends TestCase
                     'triage' => ['data' => [
                         'id' => $triage->id,
                         'support_request_id' => $supportRequest->id,
+                        'status' => 'completed',
+                        'failure_reason' => null,
                         'category' => 'safety',
                         'priority' => 'urgent',
                         'language' => 'en',
@@ -55,6 +57,7 @@ class SupportRequestsControllerTest extends TestCase
                         'is_safety_report' => true,
                         'amounts' => [],
                         'model' => 'claude-sonnet-5-5',
+                        'attempts' => 1,
                         'usage' => ['input_tokens' => 2335, 'output_tokens' => 146],
                         'instructions_version' => 'a1b2c3d4',
                         'created_at' => $triage->created_at?->toIso8601String(),
@@ -72,24 +75,54 @@ class SupportRequestsControllerTest extends TestCase
     }
 
     #[Test]
-    public function the_most_urgent_support_request_is_first_and_one_without_a_triage_is_last_with_an_empty_triage(): void
+    public function the_support_requests_that_a_human_must_read_are_first_then_the_most_urgent(): void
     {
         $normal = $this->supportRequestWithTriage(['priority' => SupportRequestPriority::Normal]);
         $withoutTriage = SupportRequest::factory()->create();
         $safetyReport = SupportRequest::factory()->create();
         SupportRequestTriage::factory()->for($safetyReport)->safetyReport()->create();
+        $failed = SupportRequest::factory()->create();
+        SupportRequestTriage::factory()->for($failed)->failed()->create();
         $high = $this->supportRequestWithTriage(['priority' => SupportRequestPriority::High]);
         $low = $this->supportRequestWithTriage(['priority' => SupportRequestPriority::Low]);
 
         $response = $this->list()->assertOk();
 
         $this->assertSame(
-            [$safetyReport->id, $high->id, $normal->id, $low->id, $withoutTriage->id],
+            [$withoutTriage->id, $failed->id, $safetyReport->id, $high->id, $normal->id, $low->id],
             $response->json('data.*.id'),
         );
         $response
-            ->assertJsonPath('data.0.triage.data.is_safety_report', true)
-            ->assertJsonPath('data.4.triage.data', []);
+            ->assertJsonPath('data.0.triage.data', [])
+            ->assertJsonPath('data.1.triage.data.status', 'failed')
+            ->assertJsonPath('data.2.triage.data.is_safety_report', true);
+    }
+
+    #[Test]
+    public function a_failed_triage_has_its_reason_and_null_in_each_field_of_the_model(): void
+    {
+        $supportRequest = SupportRequest::factory()->create();
+        $triage = SupportRequestTriage::factory()->for($supportRequest)->failed()->create();
+
+        $this->list()
+            ->assertOk()
+            ->assertJsonPath('data.0.triage.data', [
+                'id' => $triage->id,
+                'support_request_id' => $supportRequest->id,
+                'status' => 'failed',
+                'failure_reason' => 'not_valid',
+                'category' => null,
+                'priority' => null,
+                'language' => null,
+                'summary' => null,
+                'is_safety_report' => null,
+                'amounts' => null,
+                'model' => 'claude-sonnet-5-5',
+                'attempts' => 2,
+                'usage' => ['input_tokens' => 4670, 'output_tokens' => 292],
+                'instructions_version' => 'a1b2c3d4',
+                'created_at' => $triage->created_at?->toIso8601String(),
+            ]);
     }
 
     #[Test]

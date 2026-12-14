@@ -8,16 +8,21 @@ use Illuminate\Console\Command;
 use Illuminate\Console\ConfirmableTrait;
 use Modules\Support\Actions\TriageSupportRequest;
 use Modules\Support\Enums\SupportRequestPriority;
+use Modules\Support\Enums\TriageStatus;
 use Modules\Support\Exceptions\AiProviderTimeoutException;
 use Modules\Support\Exceptions\AiProviderUnavailableException;
 use Modules\Support\Models\SupportRequest;
+use Modules\Support\Models\SupportRequestTriage;
 
 /**
  * Writes a triage for each support request that has none, in the sequence of their ids. Each triage is one request to
- * the AI provider, so the command states the number of requests and asks before it starts in production.
+ * the AI provider, and two after an answer that is not valid. So the command states the number of support
+ * requests and asks before it starts in production.
  *
- * A request that fails does not stop the run: its support request stays without a triage, and the next run
- * takes it again. A second run makes no request for a support request that has a triage.
+ * An error of the AI provider does not stop the run: its support request stays without a triage, the next
+ * run takes it again, and the command exits with a failure code. A failed triage is stored, and the next run
+ * does not take it again: the list of the admin shows it first, and an admin can ask for a new triage.
+ * A second run makes no request for a support request that has a triage.
  */
 #[Signature('support:triage
     {--limit= : The most support requests of this run. Without it: each support request that has no triage}
@@ -55,43 +60,81 @@ class TriageCommand extends Command
         }
 
         $priorities = [];
+        $afterARetry = 0;
         $failed = 0;
+        $errors = 0;
         $inputTokens = 0;
         $outputTokens = 0;
 
-        $this->line(sprintf('%7s  %-18s  %-8s  %-6s  %6s  %6s', 'Request', 'Category', 'Priority', 'Safety', 'Input', 'Output'));
+        $this->line(sprintf('%7s  %-18s  %-8s  %-6s  %5s  %6s  %6s', 'Request', 'Category', 'Priority', 'Safety', 'Calls', 'Input', 'Output'));
 
         foreach (SupportRequest::query()->withoutTriage()->lazyById(100)->take($count) as $supportRequest) {
             try {
                 $triage = TriageSupportRequest::make()->handle($supportRequest, $this->option('model'));
             } catch (AiProviderUnavailableException|AiProviderTimeoutException $exception) {
-                $this->line(sprintf('%7d  FAILED: %s', $supportRequest->id, $exception->getMessage()));
-                $failed++;
+                $this->line(sprintf('%7d  ERROR: %s', $supportRequest->id, $exception->getMessage()));
+                $errors++;
 
                 continue;
             }
 
             $this->line(sprintf(
-                '%7d  %-18s  %-8s  %-6s  %6d  %6d',
+                '%7d  %-36s  %5d  %6d  %6d',
                 $supportRequest->id,
-                $triage->category->value,
-                $triage->priority->value,
-                $triage->is_safety_report ? 'yes' : '',
+                $this->describe($triage),
+                $triage->attempts,
                 $triage->input_tokens,
                 $triage->output_tokens,
             ));
 
-            $priorities[] = $triage->priority;
             $inputTokens += $triage->input_tokens;
             $outputTokens += $triage->output_tokens;
+
+            if ($triage->status === TriageStatus::Failed || $triage->priority === null) {
+                $failed++;
+
+                continue;
+            }
+
+            $priorities[] = $triage->priority;
+            $afterARetry += $triage->attempts > 1 ? 1 : 0;
         }
 
         $this->newLine();
-        $this->line(sprintf('Triages: %d. Failed: %d.', count($priorities), $failed));
+        $this->line(sprintf(
+            'Triages: %d. Completed: %d (%d after a retry). Failed: %d. Provider errors: %d.',
+            count($priorities) + $failed,
+            count($priorities),
+            $afterARetry,
+            $failed,
+            $errors,
+        ));
         $this->line(sprintf('Input tokens: %s. Output tokens: %s.', number_format($inputTokens), number_format($outputTokens)));
         $this->line($this->countForEachPriority($priorities));
 
-        return $failed === 0 ? self::SUCCESS : self::FAILURE;
+        return $errors === 0 ? self::SUCCESS : self::FAILURE;
+    }
+
+    /**
+     * The category, the priority and the safety flag of a completed triage, in their columns. For a failed
+     * triage: the reason and the fields that failed.
+     */
+    private function describe(SupportRequestTriage $triage): string
+    {
+        if ($triage->status === TriageStatus::Failed) {
+            return sprintf(
+                'FAILED: %s%s',
+                $triage->failure_reason?->value,
+                $triage->failed_fields ? ' ('.implode(', ', $triage->failed_fields).')' : '',
+            );
+        }
+
+        return sprintf(
+            '%-18s  %-8s  %-6s',
+            $triage->category?->value,
+            $triage->priority?->value,
+            $triage->is_safety_report ? 'yes' : '',
+        );
     }
 
     /**

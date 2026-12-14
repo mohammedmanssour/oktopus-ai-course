@@ -41,6 +41,8 @@ class SupportRequestTriagesControllerTest extends TestCase
             ->assertExactJson(['data' => [
                 'id' => $triage->id,
                 'support_request_id' => $supportRequest->id,
+                'status' => 'completed',
+                'failure_reason' => null,
                 'category' => 'fare',
                 'priority' => 'normal',
                 'language' => 'en',
@@ -51,6 +53,7 @@ class SupportRequestTriagesControllerTest extends TestCase
                     ['value' => 10090, 'currency' => 'AED', 'label' => 'final_fare'],
                 ],
                 'model' => 'claude-sonnet-5-5',
+                'attempts' => 1,
                 'usage' => ['input_tokens' => 2335, 'output_tokens' => 146],
                 'instructions_version' => 'a1b2c3d4',
                 'created_at' => $triage->created_at?->toIso8601String(),
@@ -69,6 +72,20 @@ class SupportRequestTriagesControllerTest extends TestCase
             ->assertJsonPath('data.priority', 'urgent')
             ->assertJsonPath('data.is_safety_report', true)
             ->assertJsonPath('data.amounts', []);
+    }
+
+    #[Test]
+    public function a_triage_that_failed_two_times_gives_201_with_the_status_failed(): void
+    {
+        $triage = SupportRequestTriage::factory()->failed()->create();
+        TriageSupportRequest::mock()->shouldReceive('handle')->andReturn($triage);
+
+        $this->triage($this->userWithRole(Role::Admin), $triage->supportRequest)
+            ->assertCreated()
+            ->assertJsonPath('data.status', 'failed')
+            ->assertJsonPath('data.failure_reason', 'not_valid')
+            ->assertJsonPath('data.priority', null)
+            ->assertJsonPath('data.attempts', 2);
     }
 
     #[Test]
