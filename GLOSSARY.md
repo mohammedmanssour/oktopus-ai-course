@@ -304,6 +304,14 @@ _Avoid_: Test set, golden set, ground truth
 One stored run of an eval: the version of the instructions, the version of the dataset, the model, the scores, the tokens, the duration, a note that says why, and one result for each case. Two runs compare only when the dataset version is the same.
 _Avoid_: Experiment, trial, benchmark result
 
+**Price table**:
+The prices of the AI provider for each model that Oktopus uses, in `Modules/Ai/config/prices.php`: USD for one million input tokens and for one million output tokens, with the date the price list was read. A model that is not in the table has no price, not a price of zero.
+_Avoid_: Pricing config, rate card
+
+**Cost limit**:
+The most one eval run may cost, in USD. The command adds the cost of each case and stops before the next request when the sum reaches the limit. A run that stops is stored with the status `stopped_at_limit`, and its score covers the cases that ran.
+_Avoid_: Budget (Module 1 uses it for the daily tokens of a user), cap
+
 ## Audit
 
 **Admin action**:

@@ -8,17 +8,24 @@ use Illuminate\Console\Command;
 use Illuminate\Console\ConfirmableTrait;
 use Modules\Ai\Actions\StoreEvalRun;
 use Modules\Ai\Console\Concerns\FormatsScores;
+use Modules\Ai\Enums\EvalRunStatus;
 use Modules\Ai\Evals\AgentEval;
 use Modules\Ai\Evals\CaseResult;
+use Modules\Ai\Evals\CostEstimate;
 use Modules\Ai\Evals\EvalCase;
 use Modules\Ai\Evals\EvalRegistry;
 use Modules\Ai\Evals\RunSummary;
+use Modules\Ai\Support\Pricing;
 
 /**
  * Runs one eval: one request to the AI provider for each case of its dataset, a check of each scored field,
- * and the scores. Each request costs money, so the command states the number of requests and asks before it
- * starts, in each environment: an eval runs on the machine of a developer, where no `production` check
- * protects the budget.
+ * and the scores. Each request costs money, so the command states the number of requests and the estimated
+ * cost, and asks before it starts, in each environment: an eval runs on the machine of a developer, where no
+ * `production` check protects the budget.
+ *
+ * The estimate can be wrong. The command adds the cost of each case and stops before the next request when the
+ * sum reaches the limit of a run (evals.max_cost_per_run_usd, or --max-cost). A run that stops is stored with
+ * the status stopped_at_limit, and its score covers the cases that ran.
  *
  * An error of the AI provider does not stop the run: its case is not scored, the run continues, and the
  * command exits with a failure code. A run with errors does not decide a change.
@@ -30,9 +37,10 @@ use Modules\Ai\Evals\RunSummary;
     {eval : The name of the eval, such as triage}
     {--model= : The model that answers. Without it: the model of the feature in its configuration}
     {--limit= : The most cases of this run, from the start of the dataset. Without it: each case}
+    {--max-cost= : The most this run may cost, in USD. Without it: evals.max_cost_per_run_usd}
     {--note= : Why this run is made, for the history of runs: "without the examples of high"}
     {--force : Run without a question}')]
-#[Description('Run an eval: ask the model for each case of its dataset, score the answers, and show the score of each field and the tokens.')]
+#[Description('Run an eval: ask the model for each case of its dataset, score the answers, and show the score of each field, the tokens, and the cost.')]
 class EvalCommand extends Command
 {
     use ConfirmableTrait,
@@ -49,7 +57,7 @@ class EvalCommand extends Command
     /**
      * Execute the console command.
      */
-    public function handle(): int
+    public function handle(Pricing $pricing): int
     {
         $name = (string) $this->argument('eval');
         $eval = $this->evals->find($name);
@@ -68,60 +76,117 @@ class EvalCommand extends Command
             return self::FAILURE;
         }
 
+        $maxCost = $this->option('max-cost') ?? config('evals.max_cost_per_run_usd');
+
+        if (! is_numeric($maxCost) || (float) $maxCost <= 0) {
+            $this->error('The cost limit must be a number of USD above zero.');
+
+            return self::FAILURE;
+        }
+
+        $maxCost = (float) $maxCost;
+        $model = $eval->model($this->option('model'));
+
+        if (! $pricing->knows($model)) {
+            $this->error(sprintf('No price is known for the model %s. Add it to Modules/Ai/config/prices.php before you run an eval with it.', $model));
+
+            return self::FAILURE;
+        }
+
         $cases = $eval->dataset()->cases;
         $cases = $limit === null ? $cases : array_slice($cases, 0, (int) $limit);
+        $price = $pricing->price($model);
+        $estimate = CostEstimate::for($eval, $model, count($cases), $pricing);
+
+        $this->line(sprintf(
+            'Model: %s, at %s for one million input tokens and %s for one million output tokens (prices read on %s).',
+            $model,
+            '$'.number_format($price['input'], 2),
+            '$'.number_format($price['output'], 2),
+            $price['read_on'],
+        ));
+        $this->line(sprintf(
+            'Estimated cost: %s for %d cases, from %s (%s input and %s output tokens for each case).',
+            $this->usd($estimate->usd),
+            $estimate->cases,
+            $estimate->basis(),
+            number_format($estimate->inputTokensPerCase),
+            number_format($estimate->outputTokensPerCase),
+        ));
+        $this->line(sprintf('Cost limit of this run: %s.', $this->usd($maxCost)));
 
         if (! $this->confirmToProceed(sprintf('This makes %d requests to the AI provider.', count($cases)), fn (): bool => true)) {
             return self::FAILURE;
         }
 
-        $model = $eval->model($this->option('model'));
         $note = $this->option('note');
         $started = microtime(true);
         $results = [];
+        $costUsd = 0.0;
+        $status = EvalRunStatus::Completed;
 
         $this->line($this->header($eval));
 
         foreach ($cases as $case) {
+            if ($costUsd >= $maxCost) {
+                $status = EvalRunStatus::StoppedAtLimit;
+
+                $this->newLine();
+                $this->line(sprintf(
+                    'Stopped at the cost limit: %s after %d of %d cases. The score covers the cases that ran.',
+                    $this->usd($costUsd),
+                    count($results),
+                    count($cases),
+                ));
+
+                break;
+            }
+
             $caseStarted = microtime(true);
             $result = $eval->run($case, $model);
-            $results[] = $result = $result->withDuration($this->millisecondsSince($caseStarted));
+            $result = $result
+                ->withDuration($this->millisecondsSince($caseStarted))
+                ->withCost($pricing->cost($model, $result->inputTokens, $result->outputTokens));
+            $results[] = $result;
+            $costUsd += $result->costUsd;
 
             $this->line($this->describe($eval, $case, $result));
         }
 
         $summary = new RunSummary($eval->fields(), $results);
         $durationMs = $this->millisecondsSince($started);
-        $run = StoreEvalRun::make()->handle($eval, $model, $note === null ? null : (string) $note, $summary, $durationMs);
+        $run = StoreEvalRun::make()->handle($eval, $model, $note === null ? null : (string) $note, $summary, $durationMs, $status);
 
         $this->newLine();
         $this->failures($summary);
         $this->line($this->countsLine($summary->cases(), $summary->scored(), $summary->passed(), $summary->notValid(), $summary->errors()));
         $this->line($this->fieldScoresLine($summary->fieldScores()));
-        $this->line($this->tokensLine($summary->inputTokens(), $summary->outputTokens(), $durationMs));
+        $this->line($this->tokensLine($summary->inputTokens(), $summary->outputTokens(), $durationMs, $summary->costUsd()));
+        $this->line(sprintf('Estimated cost: %s. Real cost: %s.', $this->usd($estimate->usd), $this->usd($summary->costUsd())));
         $this->line(sprintf(
-            'Stored as run %d: instructions %s, dataset %s, model %s. Read it with ai:eval:show %d.',
+            'Stored as run %d: instructions %s, dataset %s, model %s, %s. Read it with ai:eval:show %d.',
             $run->id,
             $run->instructions_version,
             $run->dataset_version,
             $run->model,
+            $status === EvalRunStatus::Completed ? 'completed' : 'stopped at the cost limit',
             $run->id,
         ));
 
-        return $summary->errors() === 0 ? self::SUCCESS : self::FAILURE;
+        return $summary->errors() === 0 && $status === EvalRunStatus::Completed ? self::SUCCESS : self::FAILURE;
     }
 
     private function header(AgentEval $eval): string
     {
         $columns = array_map(fn (string $field): string => sprintf('%-'.$this->width($field).'s', $field), $eval->fields());
 
-        return sprintf('%-'.self::IdWidth.'s  %s  %6s  %6s', 'Case', implode('  ', $columns), 'Input', 'Output');
+        return sprintf('%-'.self::IdWidth.'s  %s  %6s  %6s  %8s', 'Case', implode('  ', $columns), 'Input', 'Output', 'Cost');
     }
 
     /**
-     * One line for one case: the id, one mark for each field, and the tokens. `ok` is a correct value, `FAIL`
-     * a wrong one, and `-` a field that the case does not score. An answer that the app refused and an error
-     * of the AI provider take the place of the marks.
+     * One line for one case: the id, one mark for each field, the tokens, and the cost. `ok` is a correct value,
+     * `FAIL` a wrong one, and `-` a field that the case does not score. An answer that the app refused and an
+     * error of the AI provider take the place of the marks.
      */
     private function describe(AgentEval $eval, EvalCase $case, CaseResult $result): string
     {
@@ -132,7 +197,7 @@ class EvalCommand extends Command
         }
 
         if ($result->failureReason !== null) {
-            return sprintf('%s  NOT VALID: %-'.($this->marksWidth($eval) - 11).'s  %6d  %6d', $id, $result->failureReason, $result->inputTokens, $result->outputTokens);
+            return sprintf('%s  NOT VALID: %-'.($this->marksWidth($eval) - 11).'s  %6d  %6d  %8s', $id, $result->failureReason, $result->inputTokens, $result->outputTokens, $this->usd($result->costUsd));
         }
 
         $marks = array_map(function (string $field) use ($result): string {
@@ -141,7 +206,7 @@ class EvalCommand extends Command
             return sprintf('%-'.$this->width($field).'s', $check === null ? '-' : ($check->passed ? 'ok' : 'FAIL'));
         }, $eval->fields());
 
-        return sprintf('%s  %s  %6d  %6d', $id, implode('  ', $marks), $result->inputTokens, $result->outputTokens);
+        return sprintf('%s  %s  %6d  %6d  %8s', $id, implode('  ', $marks), $result->inputTokens, $result->outputTokens, $this->usd($result->costUsd));
     }
 
     /**

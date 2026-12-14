@@ -84,4 +84,12 @@ final class RunSummary
     {
         return array_sum(array_map(fn (CaseResult $result): int => $result->outputTokens, $this->results));
     }
+
+    /**
+     * The cost of the run in USD: the sum of the cost of each case.
+     */
+    public function costUsd(): float
+    {
+        return array_sum(array_map(fn (CaseResult $result): float => $result->costUsd, $this->results));
+    }
 }

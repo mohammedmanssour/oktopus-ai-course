@@ -26,9 +26,9 @@ class EvalRunsCommandTest extends TestCase
         EvalRun::factory()->create(['eval' => 'drafts', 'note' => 'another eval']);
 
         $this->runs()
-            ->expectsOutputToContain(sprintf('%4s  %-16s  %-12s  %-8s  %-18s  %-14s  %-8s  %-8s  %-8s  %-16s  %-7s  %7s  %7s  %8s  %s', 'Run', 'Date', 'Instructions', 'Dataset', 'Model', 'Score', 'category', 'priority', 'language', 'is_safety_report', 'amounts', 'Input', 'Output', 'Duration', 'Note'))
-            ->expectsOutputToContain(sprintf('%4d  2026-12-14 13:05  32825585      c4d1e8f0  claude-sonnet-5-5   36/38 (94.7%%)   100.0%%    94.7%%     100.0%%    100.0%%            100.0%%    87,998    5,121    61.9 s  without the examples of high', $changed->id))
-            ->expectsOutputToContain(sprintf('%4d  2026-12-14 13:02  125e7044      c4d1e8f0  claude-sonnet-5-5   38/38 (100.0%%)  100.0%%    100.0%%    100.0%%    100.0%%            100.0%%    90,012    5,201    55.8 s  baseline', $baseline->id))
+            ->expectsOutputToContain(sprintf('%4s  %-16s  %-12s  %-8s  %-18s  %-14s  %-8s  %-8s  %-8s  %-16s  %-7s  %7s  %7s  %8s  %8s  %s', 'Run', 'Date', 'Instructions', 'Dataset', 'Model', 'Score', 'category', 'priority', 'language', 'is_safety_report', 'amounts', 'Input', 'Output', 'Duration', 'Cost', 'Note'))
+            ->expectsOutputToContain(sprintf('%4d  2026-12-14 13:05  32825585      c4d1e8f0  claude-sonnet-5-5   36/38 (94.7%%)   100.0%%    94.7%%     100.0%%    100.0%%            100.0%%    87,998    5,121    61.9 s   $0.2272  without the examples of high', $changed->id))
+            ->expectsOutputToContain(sprintf('%4d  2026-12-14 13:02  125e7044      c4d1e8f0  claude-sonnet-5-5   38/38 (100.0%%)  100.0%%    100.0%%    100.0%%    100.0%%            100.0%%    90,012    5,201    55.8 s   $0.2320  baseline', $baseline->id))
             ->doesntExpectOutputToContain('another eval')
             ->assertSuccessful();
     }
@@ -59,6 +59,16 @@ class EvalRunsCommandTest extends TestCase
         $this->runs()
             ->expectsOutputToContain('37/37 (100.0%) !')
             ->expectsOutputToContain('10/10 (100.0%) *')
+            ->assertSuccessful();
+    }
+
+    #[Test]
+    public function a_run_stored_before_the_price_table_existed_has_no_cost(): void
+    {
+        EvalRun::factory()->create(['cost_usd' => null, 'note' => 'before the price table']);
+
+        $this->runs()
+            ->expectsOutputToContain('55.8 s         -  before the price table')
             ->assertSuccessful();
     }
 

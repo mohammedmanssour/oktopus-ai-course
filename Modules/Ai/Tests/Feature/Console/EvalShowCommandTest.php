@@ -30,7 +30,7 @@ class EvalShowCommandTest extends TestCase
             ->expectsOutputToContain('Instructions: 32825585. Dataset: c4d1e8f0. Model: claude-sonnet-5-5.')
             ->expectsOutputToContain('Cases: 38. Scored: 38. Passed: 36 (94.7%). Not valid: 0. Provider errors: 0.')
             ->expectsOutputToContain('category: 38/38 (100.0%). priority: 36/38 (94.7%). language: 36/36 (100.0%). is_safety_report: 38/38 (100.0%). amounts: 35/35 (100.0%).')
-            ->expectsOutputToContain('Input tokens: 87,998. Output tokens: 5,121. Duration: 61.9 s.')
+            ->expectsOutputToContain('Input tokens: 87,998. Output tokens: 5,121. Duration: 61.9 s. Cost: $0.2272.')
             ->expectsOutputToContain('Cases that did not pass:')
             ->expectsOutputToContain(sprintf('  %-30s  priority: expected "high", got "normal"', 'demo-18'))
             ->expectsOutputToContain(sprintf('  %-30s  priority: expected "high", got "normal"', 'reserved-amount-en'))
@@ -70,10 +70,21 @@ class EvalShowCommandTest extends TestCase
     public function a_run_that_stopped_at_the_limit_says_so(): void
     {
         Carbon::setTestNow('2026-12-14 14:00:00');
-        $run = EvalRun::factory()->create(['status' => EvalRunStatus::StoppedAtLimit]);
+        $run = EvalRun::factory()->create(['status' => EvalRunStatus::StoppedAtLimit, 'cases' => 4, 'scored' => 4, 'passed' => 4, 'cost_usd' => 0.0224]);
 
         $this->show($run)
             ->expectsOutputToContain(sprintf('Run %d: triage, 2026-12-14 14:00:00, stopped at the cost limit.', $run->id))
+            ->expectsOutputToContain('Cost: $0.0224.')
+            ->assertSuccessful();
+    }
+
+    #[Test]
+    public function a_run_stored_before_the_price_table_existed_has_an_unknown_cost(): void
+    {
+        $run = EvalRun::factory()->create(['cost_usd' => null]);
+
+        $this->show($run)
+            ->expectsOutputToContain('Duration: 55.8 s. Cost: unknown.')
             ->assertSuccessful();
     }
 

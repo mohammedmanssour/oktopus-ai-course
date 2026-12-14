@@ -1,0 +1,62 @@
+<?php
+
+namespace Modules\Ai\Evals;
+
+use Modules\Ai\Enums\EvalRunStatus;
+use Modules\Ai\Models\EvalRun;
+use Modules\Ai\Support\Pricing;
+
+/**
+ * The cost in USD that a run of an eval is expected to have, before its first request: the number of cases,
+ * multiplied by the mean tokens of one case, multiplied by the prices of the model.
+ *
+ * The mean tokens come from the last completed run of the same eval. The first run of an eval uses the tokens
+ * of the configuration (evals.first_run_tokens). The estimate is information for the person who says yes; the
+ * cost limit of the run is the control, because a new model or a new dataset makes the estimate wrong.
+ */
+final class CostEstimate
+{
+    private function __construct(
+        public readonly float $usd,
+        public readonly int $cases,
+        public readonly int $inputTokensPerCase,
+        public readonly int $outputTokensPerCase,
+        public readonly ?int $fromRunId,
+    ) {}
+
+    public static function for(AgentEval $eval, string $model, int $cases, Pricing $pricing): self
+    {
+        $last = EvalRun::query()
+            ->where('eval', $eval->name())
+            ->where('status', EvalRunStatus::Completed)
+            ->where('scored', '>', 0)
+            ->latest('id')
+            ->first();
+
+        if ($last === null) {
+            $inputTokens = (int) config('evals.first_run_tokens.input');
+            $outputTokens = (int) config('evals.first_run_tokens.output');
+        } else {
+            $inputTokens = (int) round($last->input_tokens / $last->scored);
+            $outputTokens = (int) round($last->output_tokens / $last->scored);
+        }
+
+        return new self(
+            $cases * $pricing->cost($model, $inputTokens, $outputTokens),
+            $cases,
+            $inputTokens,
+            $outputTokens,
+            $last?->id,
+        );
+    }
+
+    /**
+     * Where the mean tokens come from: "the mean tokens of run 2" or "the first-run tokens of the configuration".
+     */
+    public function basis(): string
+    {
+        return $this->fromRunId === null
+            ? 'the first-run tokens of the configuration'
+            : sprintf('the mean tokens of run %d', $this->fromRunId);
+    }
+}

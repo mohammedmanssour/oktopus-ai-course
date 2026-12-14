@@ -19,6 +19,7 @@ final class CaseResult
      * @param  ?string  $failureReason  why the app refused the answer
      * @param  ?string  $error  the error of the AI provider
      * @param  int  $durationMs  the time of the request to the AI provider: the command measures it
+     * @param  float  $costUsd  the cost of the request in USD, from the tokens and the prices of the model: the command calculates it
      */
     private function __construct(
         public readonly string $caseId,
@@ -29,6 +30,7 @@ final class CaseResult
         public readonly int $inputTokens,
         public readonly int $outputTokens,
         public readonly int $durationMs = 0,
+        public readonly float $costUsd = 0.0,
     ) {}
 
     /**
@@ -58,7 +60,15 @@ final class CaseResult
      */
     public function withDuration(int $durationMs): self
     {
-        return new self($this->caseId, $this->answer, $this->checks, $this->failureReason, $this->error, $this->inputTokens, $this->outputTokens, $durationMs);
+        return new self($this->caseId, $this->answer, $this->checks, $this->failureReason, $this->error, $this->inputTokens, $this->outputTokens, $durationMs, $this->costUsd);
+    }
+
+    /**
+     * The same result, with the cost of its request in USD.
+     */
+    public function withCost(float $costUsd): self
+    {
+        return new self($this->caseId, $this->answer, $this->checks, $this->failureReason, $this->error, $this->inputTokens, $this->outputTokens, $this->durationMs, $costUsd);
     }
 
     /**

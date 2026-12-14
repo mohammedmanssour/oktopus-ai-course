@@ -7,6 +7,9 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Testing\PendingCommand;
 use Laravel\Ai\Exceptions\ProviderOverloadedException;
 use Laravel\Ai\Prompts\AgentPrompt;
+use Laravel\Ai\Responses\Data\Meta;
+use Laravel\Ai\Responses\Data\TextUsage;
+use Laravel\Ai\Responses\StructuredTextResponse;
 use Modules\Ai\Enums\EvalCaseStatus;
 use Modules\Ai\Enums\EvalRunStatus;
 use Modules\Ai\Evals\EvalCase;
@@ -33,11 +36,12 @@ class EvalCommandTest extends TestCase
         $this->agentAnswersFromTheDataset();
 
         $this->runEval()
-            ->expectsOutputToContain(sprintf('%-30s  %-8s  %-8s  %-8s  %-16s  %-7s  %6s  %6s', 'Case', 'category', 'priority', 'language', 'is_safety_report', 'amounts', 'Input', 'Output'))
-            ->expectsOutputToContain(sprintf('%-30s  %-8s  %-8s  %-8s  %-16s  %-7s  %6d  %6d', 'demo-01', 'ok', 'ok', 'ok', 'ok', 'ok', 0, 0))
+            ->expectsOutputToContain(sprintf('%-30s  %-8s  %-8s  %-8s  %-16s  %-7s  %6s  %6s  %8s', 'Case', 'category', 'priority', 'language', 'is_safety_report', 'amounts', 'Input', 'Output', 'Cost'))
+            ->expectsOutputToContain(sprintf('%-30s  %-8s  %-8s  %-8s  %-16s  %-7s  %6d  %6d  %8s', 'demo-01', 'ok', 'ok', 'ok', 'ok', 'ok', 0, 0, '$0.0000'))
             ->expectsOutputToContain("Cases: {$count}. Scored: {$count}. Passed: {$count} (100.0%). Not valid: 0. Provider errors: 0.")
             ->expectsOutputToContain("category: {$count}/{$count} (100.0%). priority: {$count}/{$count} (100.0%).")
             ->expectsOutputToContain('Input tokens: 0. Output tokens: 0. Duration: ')
+            ->expectsOutputToContain('. Real cost: $0.0000.')
             ->assertSuccessful();
 
         SupportRequestTriageAgent::assertPromptedTimes($count);
@@ -50,7 +54,7 @@ class EvalCommandTest extends TestCase
         $this->agentAnswersFromTheDataset(['demo-05' => ['priority' => 'normal']]);
 
         $this->runEval()
-            ->expectsOutputToContain(sprintf('%-30s  %-8s  %-8s  %-8s  %-16s  %-7s  %6d  %6d', 'demo-05', 'ok', 'FAIL', 'ok', 'ok', 'ok', 0, 0))
+            ->expectsOutputToContain(sprintf('%-30s  %-8s  %-8s  %-8s  %-16s  %-7s  %6d  %6d  %8s', 'demo-05', 'ok', 'FAIL', 'ok', 'ok', 'ok', 0, 0, '$0.0000'))
             ->expectsOutputToContain('Failed checks:')
             ->expectsOutputToContain('demo-05  priority: expected "high", got "normal"')
             ->expectsOutputToContain(sprintf('Cases: %d. Scored: %d. Passed: %d (%s). Not valid: 0. Provider errors: 0.', $count, $count, $count - 1, number_format(($count - 1) / $count * 100, 1).'%'))
@@ -66,7 +70,7 @@ class EvalCommandTest extends TestCase
         $this->agentAnswersFromTheDataset();
 
         $this->runEval()
-            ->expectsOutputToContain(sprintf('%-30s  %-8s  %-8s  %-8s  %-16s  %-7s  %6d  %6d', 'demo-03', 'ok', 'ok', 'ok', 'ok', '-', 0, 0))
+            ->expectsOutputToContain(sprintf('%-30s  %-8s  %-8s  %-8s  %-16s  %-7s  %6d  %6d  %8s', 'demo-03', 'ok', 'ok', 'ok', 'ok', '-', 0, 0, '$0.0000'))
             ->expectsOutputToContain(sprintf('amounts: %d/%d (100.0%%)', $withAmounts, $withAmounts))
             ->assertSuccessful();
 
@@ -109,7 +113,7 @@ class EvalCommandTest extends TestCase
         $this->agentAnswersFromTheDataset(['demo-18' => ['priority' => 'normal']]);
 
         $this->runEval(['--note' => 'without the examples of high'])
-            ->expectsOutputToContain(sprintf(': instructions %s, dataset %s, model claude-sonnet-5-5. Read it with ai:eval:show ', $eval->instructionsVersion(), $eval->dataset()->version))
+            ->expectsOutputToContain(sprintf(': instructions %s, dataset %s, model claude-sonnet-5-5, completed. Read it with ai:eval:show ', $eval->instructionsVersion(), $eval->dataset()->version))
             ->assertSuccessful();
 
         $run = EvalRun::query()->sole();
@@ -260,17 +264,131 @@ class EvalCommandTest extends TestCase
         SupportRequestTriageAgent::assertNeverPrompted();
     }
 
+    #[Test]
+    public function before_the_question_it_states_the_prices_of_the_model_and_the_estimate_from_the_configuration_for_the_first_run(): void
+    {
+        config(['evals.first_run_tokens' => ['input' => 2500, 'output' => 200], 'evals.max_cost_per_run_usd' => 1.0]);
+        $count = (new TriageEval)->dataset()->count();
+        $this->agentAnswersFromTheDataset();
+
+        $this->eval()
+            ->expectsOutputToContain('Model: claude-sonnet-5-5, at $2.00 for one million input tokens and $10.00 for one million output tokens (prices read on 2026-12-14).')
+            ->expectsOutputToContain(sprintf('Estimated cost: $%s for %d cases, from the first-run tokens of the configuration (2,500 input and 200 output tokens for each case).', number_format($count * 0.007, 4), $count))
+            ->expectsOutputToContain('Cost limit of this run: $1.0000.')
+            ->expectsConfirmation('Are you sure you want to run this command?', 'no')
+            ->assertFailed();
+
+        SupportRequestTriageAgent::assertNeverPrompted();
+    }
+
+    #[Test]
+    public function after_a_completed_run_the_estimate_uses_the_mean_tokens_of_the_last_run_and_the_option_changes_the_limit(): void
+    {
+        $last = EvalRun::factory()->create(['input_tokens' => 90012, 'output_tokens' => 5201, 'scored' => 38]);
+        $count = (new TriageEval)->dataset()->count();
+        $this->agentAnswersFromTheDataset();
+
+        $this->eval(['--max-cost' => '0.50'])
+            ->expectsOutputToContain(sprintf('Estimated cost: $%s for %d cases, from the mean tokens of run %d (2,369 input and 137 output tokens for each case).', number_format($count * (2369 * 2.00 + 137 * 10.00) / 1_000_000, 4), $count, $last->id))
+            ->expectsOutputToContain('Cost limit of this run: $0.5000.')
+            ->expectsConfirmation('Are you sure you want to run this command?', 'no')
+            ->assertFailed();
+    }
+
+    #[Test]
+    public function a_model_without_a_price_fails_before_the_question_and_makes_no_request(): void
+    {
+        $this->agentAnswersFromTheDataset();
+
+        $this->eval(['--model' => 'claude-opus-4-1'])
+            ->expectsOutputToContain('No price is known for the model claude-opus-4-1. Add it to Modules/Ai/config/prices.php before you run an eval with it.')
+            ->assertFailed();
+
+        SupportRequestTriageAgent::assertNeverPrompted();
+        $this->assertSame(0, EvalRun::query()->count());
+    }
+
+    #[Test]
+    #[TestWith(['0'])]
+    #[TestWith(['-1'])]
+    #[TestWith(['ten'])]
+    public function a_cost_limit_that_is_not_a_number_above_zero_fails_and_makes_no_request(string $maxCost): void
+    {
+        $this->agentAnswersFromTheDataset();
+
+        $this->eval(['--max-cost' => $maxCost])
+            ->expectsOutputToContain('The cost limit must be a number of USD above zero.')
+            ->assertFailed();
+
+        SupportRequestTriageAgent::assertNeverPrompted();
+    }
+
+    #[Test]
+    public function it_stores_the_cost_of_the_run_and_of_each_case_from_the_tokens_and_the_prices_of_the_model(): void
+    {
+        $count = (new TriageEval)->dataset()->count();
+        $this->agentAnswersFromTheDataset(inputTokens: 2300, outputTokens: 100);
+
+        $this->runEval()
+            ->expectsOutputToContain(sprintf('%-30s  %-8s  %-8s  %-8s  %-16s  %-7s  %6d  %6d  %8s', 'demo-01', 'ok', 'ok', 'ok', 'ok', 'ok', 2300, 100, '$0.0056'))
+            ->expectsOutputToContain(sprintf('Cost: $%s.', number_format($count * 0.0056, 4)))
+            ->expectsOutputToContain(sprintf('Real cost: $%s.', number_format($count * 0.0056, 4)))
+            ->assertSuccessful();
+
+        $run = EvalRun::query()->sole();
+        $this->assertSame(EvalRunStatus::Completed, $run->status);
+        $this->assertEqualsWithDelta($count * 0.0056, $run->cost_usd, 0.000001);
+        $this->assertEqualsWithDelta(0.0056, $run->caseResults()->where('case_id', 'demo-01')->sole()->cost_usd, 0.000001);
+    }
+
+    #[Test]
+    public function a_run_stops_before_the_next_request_when_its_cost_reaches_the_limit_and_is_stored_with_that_status(): void
+    {
+        $count = (new TriageEval)->dataset()->count();
+        $this->agentAnswersFromTheDataset(inputTokens: 2300, outputTokens: 100);
+
+        $this->runEval(['--max-cost' => '0.02'])
+            ->expectsOutputToContain(sprintf('Stopped at the cost limit: $0.0224 after 4 of %d cases. The score covers the cases that ran.', $count))
+            ->expectsOutputToContain('Cases: 4. Scored: 4. Passed: 4 (100.0%). Not valid: 0. Provider errors: 0.')
+            ->expectsOutputToContain('Cost: $0.0224.')
+            ->expectsOutputToContain('model claude-sonnet-5-5, stopped at the cost limit. Read it with ai:eval:show ')
+            ->assertFailed();
+
+        SupportRequestTriageAgent::assertPromptedTimes(4);
+
+        $run = EvalRun::query()->sole();
+        $this->assertSame(EvalRunStatus::StoppedAtLimit, $run->status);
+        $this->assertSame([4, 4, 4], [$run->cases, $run->scored, $run->passed]);
+        $this->assertEqualsWithDelta(0.0224, $run->cost_usd, 0.000001);
+        $this->assertSame(4, $run->caseResults()->count());
+    }
+
+    #[Test]
+    public function a_case_with_an_error_of_the_ai_provider_costs_nothing(): void
+    {
+        $this->agentAnswersFromTheDataset(['demo-02' => fn () => throw ProviderOverloadedException::forProvider('anthropic')], inputTokens: 2300, outputTokens: 100);
+
+        $this->runEval(['--limit' => '2'])->assertFailed();
+
+        $run = EvalRun::query()->sole();
+        $this->assertEqualsWithDelta(0.0056, $run->cost_usd, 0.000001);
+        $this->assertEqualsWithDelta(0.0, EvalCaseResult::query()->where('case_id', 'demo-02')->sole()->cost_usd, 0.000001);
+    }
+
     /**
      * Fakes the triage agent with a model that writes the expected values of each case. A change for one case
      * is an array that replaces keys of its answer, or a closure that throws the exception of the AI provider.
      *
+     * A plain array gives zero tokens. With tokens, each answer is a response of the SDK with that usage, so a
+     * test of the cost has tokens to multiply.
+     *
      * @param  array<string, array<string, mixed>|Closure>  $changes  by case id
      */
-    private function agentAnswersFromTheDataset(array $changes = []): void
+    private function agentAnswersFromTheDataset(array $changes = [], int $inputTokens = 0, int $outputTokens = 0): void
     {
         $cases = (new TriageEval)->dataset()->cases;
 
-        SupportRequestTriageAgent::fake(function (string $prompt) use ($cases, $changes): array {
+        SupportRequestTriageAgent::fake(function (string $prompt, mixed $attachments, mixed $provider, string $model) use ($cases, $changes, $inputTokens, $outputTokens): array|StructuredTextResponse {
             foreach ($cases as $case) {
                 if (! str_contains($prompt, (string) $case->input['text'])) {
                     continue;
@@ -282,7 +400,7 @@ class EvalCommandTest extends TestCase
                     return $change();
                 }
 
-                return [
+                $answer = [
                     'category' => $case->expected['category'],
                     'priority' => $case->expected['priority'],
                     'language' => $case->expected['language'] ?? 'en',
@@ -294,6 +412,12 @@ class EvalCommandTest extends TestCase
                     ),
                     ...$change,
                 ];
+
+                if ($inputTokens === 0 && $outputTokens === 0) {
+                    return $answer;
+                }
+
+                return new StructuredTextResponse($answer, (string) json_encode($answer), new TextUsage($inputTokens, $outputTokens), new Meta('anthropic', $model));
             }
 
             $this->fail('The prompt has the text of no case.');

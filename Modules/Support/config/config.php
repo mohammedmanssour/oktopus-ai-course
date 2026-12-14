@@ -39,7 +39,12 @@ return [
 
         /*
          * The model that writes the triage of a support request. Empty: the default model of config/ai.php.
-         * No measurement selected a model for the triage yet.
+         *
+         * Production uses claude-sonnet-5-5. On the triage eval (ai:eval triage), it passed 38 of 38 cases in
+         * four runs. claude-haiku-5-5 cost 17 times less, but it passed 37 of 38: it gave a cancellation fee
+         * that a driver caused the priority normal, and an admin reads it after the payment problems of the
+         * day. claude-opus-5-5 cost two times more and passed 37 of 38 also. Run ai:eval triage with the two
+         * models again, and read the stored runs with ai:eval:runs triage, before you change this value.
          */
         'model' => env('SUPPORT_TRIAGE_MODEL') ?: null,
     ],

@@ -59,6 +59,18 @@ class RunSummaryTest extends TestCase
     }
 
     #[Test]
+    public function the_cost_of_the_run_is_the_sum_of_the_cost_of_each_case(): void
+    {
+        $summary = new RunSummary(['category'], [
+            CaseResult::scored('a', ['category' => 'fare'], [Check::equal('category', 'fare', 'fare')], 2300, 100)->withCost(0.0056),
+            CaseResult::notValid('b', 'cut', 2400, 1500)->withCost(0.0198),
+            CaseResult::error('c', 'cURL error 28'),
+        ]);
+
+        $this->assertEqualsWithDelta(0.0254, $summary->costUsd(), 0.0000001);
+    }
+
+    #[Test]
     public function without_a_scored_case_the_run_has_no_score(): void
     {
         $summary = new RunSummary(['category'], [CaseResult::error('a', 'cURL error 28')]);

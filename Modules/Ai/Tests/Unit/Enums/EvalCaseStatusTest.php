@@ -29,4 +29,14 @@ class EvalCaseStatusTest extends TestCase
         $this->assertTrue($result->passed());
         $this->assertSame(0, CaseResult::error('b', 'x')->durationMs);
     }
+
+    #[Test]
+    public function a_result_keeps_the_cost_of_its_request_with_its_duration(): void
+    {
+        $result = CaseResult::scored('a', ['priority' => 'high'], [Check::equal('priority', 'high', 'high')], 2300, 100)->withDuration(1500)->withCost(0.0056);
+
+        $this->assertSame(0.0056, $result->costUsd);
+        $this->assertSame(1500, $result->durationMs);
+        $this->assertSame(0.0, CaseResult::error('b', 'x')->costUsd);
+    }
 }
