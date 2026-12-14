@@ -29,4 +29,12 @@ return [
          */
         'model' => env('SUPPORT_DRAFTS_MODEL') ?: null,
     ],
+
+    'triage' => [
+        /*
+         * The model that writes the triage of a support request. Empty: the default model of config/ai.php.
+         * No measurement selected a model for the triage yet.
+         */
+        'model' => env('SUPPORT_TRIAGE_MODEL') ?: null,
+    ],
 ];
