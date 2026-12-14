@@ -4,7 +4,6 @@ namespace Tests\Unit\Architecture;
 
 use Laravel\Ai\Attributes\MaxTokens;
 use Laravel\Ai\Attributes\Timeout;
-use Laravel\Ai\Contracts\Agent;
 use PHPUnit\Framework\Attributes\Test;
 use ReflectionClass;
 use Tests\TestCase;
@@ -17,7 +16,7 @@ use Tests\TestCase;
  */
 class AgentsHaveAnOutputLimitAndATimeoutTest extends TestCase
 {
-    use ScansPhpFiles;
+    use FindsAgents;
 
     #[Test]
     public function every_agent_has_an_output_limit_and_a_timeout_below_the_time_limit_of_a_request(): void
@@ -54,13 +53,7 @@ class AgentsHaveAnOutputLimitAndATimeoutTest extends TestCase
         $requestTimeLimit = (int) config('octane.max_execution_time');
         $violations = [];
 
-        foreach ($this->phpFiles($directory) as $path) {
-            $class = $this->classIn($path);
-
-            if ($class === null || ! is_subclass_of($class, Agent::class)) {
-                continue;
-            }
-
+        foreach ($this->agentsIn($directory) as $class) {
             $agent = new ReflectionClass($class);
 
             if ($agent->getAttributes(MaxTokens::class) === []) {
@@ -77,25 +70,5 @@ class AgentsHaveAnOutputLimitAndATimeoutTest extends TestCase
         }
 
         return $violations;
-    }
-
-    /**
-     * The name of the class a file declares, when the file names the Agent contract. Other files are not loaded.
-     *
-     * @return class-string|null
-     */
-    private function classIn(string $path): ?string
-    {
-        $code = (string) file_get_contents($path);
-
-        if (! str_contains($code, Agent::class)
-            || preg_match('/^namespace\s+([^;]+);/m', $code, $namespace) !== 1
-            || preg_match('/^(?:final\s+|abstract\s+)?class\s+(\w+)/m', $code, $class) !== 1) {
-            return null;
-        }
-
-        $name = $namespace[1].'\\'.$class[1];
-
-        return class_exists($name) ? $name : null;
     }
 }
