@@ -22,7 +22,13 @@ final class FixedOutputEval implements AgentEval
     /** @var list<?string> */
     public array $models = [];
 
-    public function __construct(private readonly string $file) {}
+    /**
+     * @param  int  $sleepMs  the time that each task takes, for a test of the durations
+     */
+    public function __construct(
+        private readonly string $file,
+        private readonly int $sleepMs = 0,
+    ) {}
 
     public static function name(): string
     {
@@ -34,10 +40,22 @@ final class FixedOutputEval implements AgentEval
         return Dataset::fromFile($this->file);
     }
 
+    public function instructionsVersion(): string
+    {
+        return 'a1b2c3d4';
+    }
+
+    public function model(?string $model): string
+    {
+        return $model ?? 'claude-sonnet-5-5';
+    }
+
     public function task(EvalCase $case, ?string $model): Output
     {
         $this->texts[] = (string) $case->input['text'];
         $this->models[] = $model;
+
+        usleep($this->sleepMs * 1000);
 
         return match ($case->id) {
             'a' => Output::of(['priority' => 'normal', 'amounts' => [1200, 500], 'summary' => 'A summary.'], 100, 10),

@@ -300,6 +300,10 @@ _Avoid_: Benchmark, evaluation, test (for this meaning)
 The cases of an eval, in a file in version control. Each case has the input of the model and the value that a human expects in each scored field. A field without an expected value is not scored.
 _Avoid_: Test set, golden set, ground truth
 
+**Eval run**:
+One stored run of an eval: the version of the instructions, the version of the dataset, the model, the scores, the tokens, the duration, a note that says why, and one result for each case. Two runs compare only when the dataset version is the same.
+_Avoid_: Experiment, trial, benchmark result
+
 ## Audit
 
 **Admin action**:

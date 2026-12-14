@@ -33,6 +33,23 @@ class TriageEvalTest extends TestCase
     }
 
     #[Test]
+    public function the_output_keeps_the_answer_of_the_model_with_each_scored_field_and_the_summary(): void
+    {
+        SupportRequestTriageAgent::fake([$this->triageAnswer(['priority' => 'high'])]);
+
+        $result = $this->runCase($this->fareCase());
+
+        $this->assertSame([
+            'category' => 'fare',
+            'priority' => 'high',
+            'language' => 'en',
+            'is_safety_report' => false,
+            'amounts' => [9040, 10090],
+            'summary' => 'Rider asks why the final fare of 100.90 AED is higher than the estimate of 90.40 AED.',
+        ], $result->output->value);
+    }
+
+    #[Test]
     public function a_wrong_value_fails_the_case_and_the_score_has_the_expected_value_and_the_output(): void
     {
         SupportRequestTriageAgent::fake([$this->triageAnswer(['priority' => 'high'])]);
@@ -143,12 +160,32 @@ class TriageEvalTest extends TestCase
         SupportRequestTriageAgent::assertPrompted(fn (AgentPrompt $prompt): bool => $prompt->model === 'claude-opus-5-5');
     }
 
+    #[Test]
+    public function the_model_of_a_run_is_the_option_then_the_configuration_then_the_default_of_the_ai_provider(): void
+    {
+        config(['support.triage.model' => 'claude-haiku-5-5', 'ai.providers.anthropic.models.text.default' => 'claude-sonnet-5-5']);
+
+        $this->assertSame('claude-opus-5-5', (new TriageEval)->model('claude-opus-5-5'));
+        $this->assertSame('claude-haiku-5-5', (new TriageEval)->model(null));
+
+        config(['support.triage.model' => null]);
+
+        $this->assertSame('claude-sonnet-5-5', (new TriageEval)->model(null));
+    }
+
+    #[Test]
+    public function the_instructions_version_is_the_version_of_the_triage_agent(): void
+    {
+        $this->assertSame((new SupportRequestTriageAgent)->instructionsVersion(), (new TriageEval)->instructionsVersion());
+        $this->assertSame(8, strlen((new TriageEval)->instructionsVersion()));
+    }
+
     /**
      * One case through the runner: the task of the eval, then its scorers.
      */
     private function runCase(EvalCase $case, ?string $model = null): CaseResult
     {
-        return $this->app->make(EvalRunner::class)->runCase(new TriageEval, $case, $model);
+        return $this->app->make(EvalRunner::class)->runCase(new TriageEval, $case, (new TriageEval)->model($model));
     }
 
     /**

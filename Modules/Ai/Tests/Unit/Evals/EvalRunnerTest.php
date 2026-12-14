@@ -114,7 +114,7 @@ class EvalRunnerTest extends TestCase
     }
 
     #[Test]
-    public function the_task_gets_the_model_of_the_run_and_null_without_one(): void
+    public function the_task_gets_the_model_of_the_run_and_without_one_the_model_that_the_eval_selects(): void
     {
         $eval = $this->eval();
         $runner = $this->runner();
@@ -122,7 +122,26 @@ class EvalRunnerTest extends TestCase
         $runner->prepare($eval)->limit(1)->run();
         $runner->prepare($eval)->limit(1)->usingModel('claude-haiku-5-5')->run();
 
-        $this->assertSame([null, 'claude-haiku-5-5'], $eval->models);
+        $this->assertSame(['claude-sonnet-5-5', 'claude-haiku-5-5'], $eval->models);
+    }
+
+    #[Test]
+    public function the_result_of_the_run_has_the_model_that_the_eval_selected(): void
+    {
+        $runner = $this->runner();
+
+        $this->assertSame('claude-sonnet-5-5', $runner->prepare($this->eval())->limit(1)->run()->model);
+        $this->assertSame('claude-haiku-5-5', $runner->prepare($this->eval())->limit(1)->usingModel('claude-haiku-5-5')->run()->model);
+    }
+
+    #[Test]
+    public function each_result_has_the_duration_of_its_task(): void
+    {
+        $run = $this->runner()->prepare(new FixedOutputEval($this->file, sleepMs: 20))->limit(2)->run();
+
+        $this->assertGreaterThanOrEqual(20, $run->results[0]->durationMs);
+        $this->assertGreaterThanOrEqual(20, $run->results[1]->durationMs);
+        $this->assertGreaterThanOrEqual(40, $run->durationMs);
     }
 
     #[Test]
@@ -154,7 +173,7 @@ class EvalRunnerTest extends TestCase
         $run = $runner->prepare($eval)->run();
 
         $this->assertCount(4, $run->results);
-        $this->assertSame([null, null, null, null], $eval->models);
+        $this->assertSame(array_fill(0, 4, 'claude-sonnet-5-5'), $eval->models);
     }
 
     private function runner(): EvalRunner

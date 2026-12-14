@@ -5,8 +5,8 @@ namespace Modules\Ai\Evals;
 use Illuminate\Support\Collection;
 
 /**
- * What one run of an eval gave: the eval, one result for each case, and the time of the run. The runner makes it
- * (EvalRunner).
+ * What one run of an eval gave: the eval, the model that answered, one result for each case, and the time of the
+ * run. The runner makes it (EvalRunner), and StoreEvalRun stores it.
  */
 final class RunResult
 {
@@ -14,11 +14,13 @@ final class RunResult
     public readonly Collection $results;
 
     /**
+     * @param  string  $model  the model that answered the cases (AgentEval::model())
      * @param  iterable<CaseResult>  $results
      * @param  int  $durationMs  the time of the run, in milliseconds
      */
     public function __construct(
         public readonly AgentEval $eval,
+        public readonly string $model,
         iterable $results,
         public readonly int $durationMs,
     ) {

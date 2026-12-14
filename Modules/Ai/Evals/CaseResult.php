@@ -6,8 +6,8 @@ use Illuminate\Support\Collection;
 use Modules\Ai\Enums\CaseStatus;
 
 /**
- * What one case gave in one run: the case, the output of the task, and one score for each scorer that scored the
- * output. The runner makes it (EvalRunner). The status of the result is the status of its output (CaseStatus),
+ * What one case gave in one run: the case, the output of the task, one score for each scorer that scored the
+ * output, and the time of the request. The runner makes it (EvalRunner). The status of the result is the status of its output (CaseStatus),
  * and only an accepted output has scores.
  */
 final class CaseResult
@@ -17,11 +17,13 @@ final class CaseResult
 
     /**
      * @param  iterable<Score>  $scores
+     * @param  int  $durationMs  the time of the request to the AI provider: the runner measures it
      */
     public function __construct(
         public readonly EvalCase $case,
         public readonly Output $output,
         iterable $scores = [],
+        public readonly int $durationMs = 0,
     ) {
         $this->scores = Collection::make($scores)->values();
     }

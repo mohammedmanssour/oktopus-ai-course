@@ -24,6 +24,19 @@ interface AgentEval
     public function dataset(): Dataset;
 
     /**
+     * The version of the instructions of the agent that the eval measures. A run stores it: a score without
+     * the version of the instructions that wrote the answers compares with nothing.
+     */
+    public function instructionsVersion(): string;
+
+    /**
+     * The model that answers the cases of a run: the model of the option, or without it the model of the
+     * feature in its configuration, or without that the default model of the AI provider. A run stores the
+     * name before the first request.
+     */
+    public function model(?string $model): string;
+
+    /**
      * Runs one case against the model, and gives the output. The method throws nothing: an answer that the app
      * cannot use and an error of the AI provider are outputs also, so the run continues.
      */

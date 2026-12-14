@@ -2,14 +2,18 @@
 
 namespace Modules\Ai\Evals;
 
+use Modules\Ai\Console\Concerns\FormatsScores;
 use Modules\Ai\Enums\CaseStatus;
 
 /**
  * The text of one run for the terminal: the lines that ai:eval writes. The report makes each line, and the
- * command writes it.
+ * command writes it. The lines of the scores come from FormatsScores, so ai:eval:show prints a stored run in
+ * the same form.
  */
 final class RunReport
 {
+    use FormatsScores;
+
     /** The width of the id column. */
     private const int IdWidth = 30;
 
@@ -77,15 +81,7 @@ final class RunReport
      */
     public function totals(RunSummary $summary): string
     {
-        return sprintf(
-            'Cases: %d. Answered: %d. Passed: %d (%s). Not valid: %d. Provider errors: %d.',
-            $summary->cases(),
-            $summary->answered(),
-            $summary->passed(),
-            $this->percent($summary->score()),
-            $summary->notValid(),
-            $summary->errors(),
-        );
+        return $this->countsLine($summary->cases(), $summary->answered(), $summary->passed(), $summary->notValid(), $summary->errors());
     }
 
     /**
@@ -93,19 +89,12 @@ final class RunReport
      */
     public function fieldScores(RunSummary $summary): string
     {
-        return $summary->fieldScores()
-            ->map(fn (FieldScore $score): string => sprintf('%s: %d/%d (%s)', $score->field, $score->correct, $score->scored, $this->percent($score->share())))
-            ->implode('. ').'.';
+        return $this->fieldScoresLine($summary->fieldScores());
     }
 
-    public function usage(RunSummary $summary, float $seconds): string
+    public function usage(RunSummary $summary, int $durationMs): string
     {
-        return sprintf(
-            'Input tokens: %s. Output tokens: %s. Duration: %s s.',
-            number_format($summary->inputTokens()),
-            number_format($summary->outputTokens()),
-            number_format($seconds, 1),
-        );
+        return $this->tokensLine($summary->inputTokens(), $summary->outputTokens(), $durationMs);
     }
 
     private function marks(CaseResult $result): string
@@ -115,11 +104,6 @@ final class RunReport
 
             return $this->pad($field, $score === null ? '-' : ($score->passed ? 'ok' : 'FAIL'));
         }, $this->fields));
-    }
-
-    private function percent(?float $share): string
-    {
-        return $share === null ? '-' : number_format($share * 100, 1).'%';
     }
 
     /**

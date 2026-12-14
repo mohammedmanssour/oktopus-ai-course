@@ -50,6 +50,16 @@ class EvalRegistryTest extends TestCase
                 return (new TriageEval)->dataset();
             }
 
+            public function instructionsVersion(): string
+            {
+                return 'a1b2c3d4';
+            }
+
+            public function model(?string $model): string
+            {
+                return $model ?? 'claude-sonnet-5-5';
+            }
+
             public function task(EvalCase $case, ?string $model): Output
             {
                 return Output::of([], 0, 0);

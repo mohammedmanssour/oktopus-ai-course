@@ -2,6 +2,7 @@
 
 namespace Modules\Support\Evals;
 
+use Laravel\Ai\Ai;
 use Modules\Ai\Evals\AgentEval;
 use Modules\Ai\Evals\Dataset;
 use Modules\Ai\Evals\EvalCase;
@@ -9,6 +10,7 @@ use Modules\Ai\Evals\Output;
 use Modules\Ai\Evals\Scorers\Equals;
 use Modules\Ai\Evals\Scorers\ExactMatch;
 use Modules\Support\Actions\WriteTriage;
+use Modules\Support\Agents\SupportRequestTriageAgent;
 use Modules\Support\Data\AmountData;
 use Modules\Support\Data\TriageData;
 use Modules\Support\Exceptions\AiProviderTimeoutException;
@@ -44,10 +46,21 @@ final class TriageEval implements AgentEval
         return Dataset::fromFile(module_path('Support', self::DatasetPath));
     }
 
+    public function instructionsVersion(): string
+    {
+        return (new SupportRequestTriageAgent)->instructionsVersion();
+    }
+
     /**
      * Without a model, the eval uses the model of the triage in the configuration, as TriageSupportRequest
-     * does: it measures what production runs.
+     * does: it measures what production runs. Without that, the agent uses the default model of the AI
+     * provider, and the run stores that name.
      */
+    public function model(?string $model): string
+    {
+        return $model ?? config('support.triage.model') ?? Ai::textProvider()->defaultTextModel();
+    }
+
     public function task(EvalCase $case, ?string $model): Output
     {
         try {
@@ -62,7 +75,7 @@ final class TriageEval implements AgentEval
             return Output::error($exception->getMessage());
         }
 
-        return Output::of($this->value($triage), $triage->meta->input_tokens, $triage->meta->output_tokens);
+        return Output::of([...$this->value($triage), 'summary' => $triage->summary], $triage->meta->input_tokens, $triage->meta->output_tokens);
     }
 
     /**
@@ -93,8 +106,9 @@ final class TriageEval implements AgentEval
     }
 
     /**
-     * The value of each field in the answer of the model, in the form of the dataset. The scorers compare them
-     * with the expected values of the case.
+     * The value of each scored field in the answer of the model, in the form of the dataset. The scorers compare
+     * them with the expected values of the case. The output has the summary also, so a run stores it, but no
+     * scorer reads it.
      *
      * @return array<string, mixed>
      */

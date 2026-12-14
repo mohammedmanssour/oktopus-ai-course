@@ -27,7 +27,7 @@ final class PendingRun
     ) {}
 
     /**
-     * The model that answers. Without it, or with null, the eval uses the model of its feature.
+     * The model that answers. Without it, or with null, the eval selects the model (AgentEval::model()).
      */
     public function usingModel(?string $model): self
     {
