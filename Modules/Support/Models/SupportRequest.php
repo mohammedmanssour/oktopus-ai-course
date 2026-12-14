@@ -5,6 +5,7 @@ namespace Modules\Support\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Carbon;
 use Modules\Support\database\factories\SupportRequestFactory;
 use Modules\Trips\Models\Trip;
@@ -23,6 +24,7 @@ use Modules\Users\Models\User;
  * @property ?Carbon $updated_at
  * @property-read User $user
  * @property-read ?Trip $trip
+ * @property-read ?SupportRequestTriage $latestTriage
  */
 class SupportRequest extends Model
 {
@@ -66,6 +68,16 @@ class SupportRequest extends Model
     public function trip(): BelongsTo
     {
         return $this->belongsTo(Trip::class);
+    }
+
+    /**
+     * The current triage: the last one that the model wrote. Null when the support request has no triage yet.
+     *
+     * @return HasOne<SupportRequestTriage, $this>
+     */
+    public function latestTriage(): HasOne
+    {
+        return $this->hasOne(SupportRequestTriage::class)->latestOfMany();
     }
 
     protected static function newFactory(): SupportRequestFactory
