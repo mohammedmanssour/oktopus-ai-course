@@ -2,12 +2,20 @@
 
 namespace Modules\Support\Models;
 
+use Illuminate\Database\Eloquent\Attributes\Scope;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Database\Query\Builder as QueryBuilder;
+use Illuminate\Database\Query\JoinClause;
 use Illuminate\Support\Carbon;
+use Modules\Support\Data\SupportRequestFilterData;
 use Modules\Support\database\factories\SupportRequestFactory;
+use Modules\Support\Enums\SupportRequestPriority;
 use Modules\Trips\Models\Trip;
 use Modules\Users\Enums\Channel;
 use Modules\Users\Models\User;
@@ -24,6 +32,7 @@ use Modules\Users\Models\User;
  * @property ?Carbon $updated_at
  * @property-read User $user
  * @property-read ?Trip $trip
+ * @property-read Collection<int, SupportRequestTriage> $triages
  * @property-read ?SupportRequestTriage $latestTriage
  */
 class SupportRequest extends Model
@@ -71,6 +80,16 @@ class SupportRequest extends Model
     }
 
     /**
+     * Each triage that the model wrote for the support request.
+     *
+     * @return HasMany<SupportRequestTriage, $this>
+     */
+    public function triages(): HasMany
+    {
+        return $this->hasMany(SupportRequestTriage::class);
+    }
+
+    /**
      * The current triage: the last one that the model wrote. Null when the support request has no triage yet.
      *
      * @return HasOne<SupportRequestTriage, $this>
@@ -78,6 +97,88 @@ class SupportRequest extends Model
     public function latestTriage(): HasOne
     {
         return $this->hasOne(SupportRequestTriage::class)->latestOfMany();
+    }
+
+    /**
+     * Only the support requests that have no triage.
+     *
+     * @param  Builder<self>  $query
+     */
+    #[Scope]
+    protected function withoutTriage(Builder $query): void
+    {
+        $query->doesntHave('triages');
+    }
+
+    /**
+     * Only the support requests whose current triage has the category and the priority of the filter. A value
+     * of the filter that is null does not filter. With a filter, a support request without a triage is not
+     * in the result.
+     *
+     * @param  Builder<self>  $query
+     */
+    #[Scope]
+    protected function triagedAs(Builder $query, SupportRequestFilterData $filter): void
+    {
+        if (! $filter->category && ! $filter->priority) {
+            return;
+        }
+
+        $this->joinLatestTriage($query);
+
+        $query
+            ->when($filter->category, fn (Builder $query) => $query->where('latest_triage.category', $filter->category))
+            ->when($filter->priority, fn (Builder $query) => $query->where('latest_triage.priority', $filter->priority));
+    }
+
+    /**
+     * The sequence of the list of an admin: the highest priority of the current triage first, by the rank of
+     * SupportRequestPriority. In one priority, the support request that Oktopus stored first is first, by its
+     * id. A support request without a triage has the rank zero, so it is last.
+     *
+     * @param  Builder<self>  $query
+     */
+    #[Scope]
+    protected function mostUrgentFirst(Builder $query): void
+    {
+        $this->joinLatestTriage($query);
+
+        $priorities = SupportRequestPriority::cases();
+
+        $query
+            ->orderByRaw(
+                'case latest_triage.priority '.str_repeat('when ? then ? ', count($priorities)).'else 0 end desc',
+                array_merge(...array_map(
+                    fn (SupportRequestPriority $priority): array => [$priority->value, $priority->rank()],
+                    $priorities,
+                )),
+            )
+            ->orderBy('support_requests.id');
+    }
+
+    /**
+     * Joins each support request to its current triage, with the name `latest_triage`: the row with the highest
+     * id. A support request without a triage stays in the result, with null in each column of the triage.
+     * The query has the join one time, also when two scopes ask for it.
+     *
+     * @param  Builder<self>  $query
+     */
+    private function joinLatestTriage(Builder $query): void
+    {
+        $table = 'support_request_triages as latest_triage';
+
+        if (collect($query->getQuery()->joins)->contains(fn (JoinClause $join): bool => $join->table === $table)) {
+            return;
+        }
+
+        $query
+            ->select('support_requests.*')
+            ->leftJoin($table, fn (JoinClause $join) => $join
+                ->on('latest_triage.support_request_id', '=', 'support_requests.id')
+                ->where('latest_triage.id', '=', fn (QueryBuilder $latest) => $latest
+                    ->selectRaw('max(id)')
+                    ->from('support_request_triages')
+                    ->whereColumn('support_request_id', 'support_requests.id')));
     }
 
     protected static function newFactory(): SupportRequestFactory

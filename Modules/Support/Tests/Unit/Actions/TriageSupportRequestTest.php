@@ -134,7 +134,7 @@ class TriageSupportRequestTest extends TestCase
         TriageSupportRequest::make()->handle($supportRequest);
         $second = TriageSupportRequest::make()->handle($supportRequest);
 
-        $this->assertSame(2, $supportRequest->hasMany(SupportRequestTriage::class)->count());
+        $this->assertSame(2, $supportRequest->triages()->count());
         $this->assertTrue($supportRequest->latestTriage?->is($second));
     }
 

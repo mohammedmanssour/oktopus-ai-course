@@ -1179,8 +1179,14 @@ parameters:
 		-
 			message: '#^Called ''env'' outside of the config directory which returns null when the config is cached, use ''config''\.$#'
 			identifier: larastan.noEnvCallsOutsideOfConfig
-			count: 5
+			count: 6
 			path: Modules/Support/config/config.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Foundation\\Http\\FormRequest\:\:toDTO\(\)\.$#'
+			identifier: method.notFound
+			count: 2
+			path: Modules/Support/Tests/Unit/Http/Requests/IndexSupportRequestsRequestTest.php
 
 		-
 			message: '#^Called ''env'' outside of the config directory which returns null when the config is cached, use ''config''\.$#'
