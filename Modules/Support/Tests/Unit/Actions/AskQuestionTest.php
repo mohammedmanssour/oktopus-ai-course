@@ -2,16 +2,19 @@
 
 namespace Modules\Support\Tests\Unit\Actions;
 
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Log;
 use Modules\Support\Actions\AnswerQuestion;
 use Modules\Support\Actions\AskQuestion;
 use Modules\Support\Actions\RecordTokenUsage;
+use Modules\Support\Data\QuestionData;
 use Modules\Support\Exceptions\AiProviderUnavailableException;
 use Modules\Support\Exceptions\TokenBudgetExceededException;
 use Modules\Support\Models\QuestionTokenUsage;
 use Modules\Support\Prompts\QuestionPrompt;
 use Modules\Support\Tests\Support\MakesAnswers;
+use Modules\Trips\Models\Trip;
 use Modules\Users\Models\User;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
@@ -34,9 +37,9 @@ class AskQuestionTest extends TestCase
     public function below_the_budget_it_returns_the_answer_and_records_the_usage(): void
     {
         $user = User::factory()->create();
-        AnswerQuestion::mock()->shouldReceive('handle')->once()->with(QuestionPrompt::for(self::QUESTION))->andReturn($this->answer(65, 596));
+        $this->expectAnswer($user, QuestionPrompt::for(self::QUESTION));
 
-        $asked = AskQuestion::make()->handle($user, self::QUESTION);
+        $asked = AskQuestion::make()->handle($user, $this->question());
 
         $this->assertSame('The final fare uses the real time of the trip.', $asked->answer->text);
         $this->assertSame(339, $asked->tokens_left_today);
@@ -44,7 +47,61 @@ class AskQuestionTest extends TestCase
     }
 
     #[Test]
-    public function it_logs_the_usage_and_not_the_question(): void
+    public function the_agent_runs_for_the_user_who_asks(): void
+    {
+        $user = User::factory()->create();
+        AnswerQuestion::mock()->shouldReceive('handle')
+            ->once()
+            ->withArgs(fn (string $prompt, ?string $model, ?User $asker): bool => $asker?->is($user) === true)
+            ->andReturn($this->answer(65, 596));
+
+        AskQuestion::make()->handle($user, $this->question());
+    }
+
+    #[Test]
+    public function a_trip_of_the_user_is_named_in_the_prompt(): void
+    {
+        $user = User::factory()->create();
+        $trip = Trip::factory()->for($user, 'rider')->paid()->create();
+        $this->expectAnswer($user, QuestionPrompt::for(self::QUESTION, $trip));
+
+        AskQuestion::make()->handle($user, $this->question($trip->id));
+    }
+
+    #[Test]
+    public function without_a_trip_the_prompt_says_that_the_user_attached_none(): void
+    {
+        $user = User::factory()->create();
+        $this->expectAnswer($user, QuestionPrompt::for(self::QUESTION, null));
+
+        AskQuestion::make()->handle($user, $this->question());
+    }
+
+    #[Test]
+    public function a_trip_of_another_user_is_not_found_before_the_budget_check_and_the_model_gets_no_request(): void
+    {
+        $user = User::factory()->create();
+        $trip = Trip::factory()->paid()->create();
+        RecordTokenUsage::make()->handle($user, $this->answer(400, 600)->meta);
+        AnswerQuestion::mock()->shouldNotReceive('handle');
+
+        $this->expectException(ModelNotFoundException::class);
+
+        AskQuestion::make()->handle($user, $this->question($trip->id));
+    }
+
+    #[Test]
+    public function a_trip_that_does_not_exist_is_not_found(): void
+    {
+        AnswerQuestion::mock()->shouldNotReceive('handle');
+
+        $this->expectException(ModelNotFoundException::class);
+
+        AskQuestion::make()->handle(User::factory()->create(), $this->question(999999));
+    }
+
+    #[Test]
+    public function it_logs_the_usage_and_the_steps_and_not_the_question(): void
     {
         $user = User::factory()->create();
         AnswerQuestion::mock()->shouldReceive('handle')->andReturn($this->answer(65, 596));
@@ -54,9 +111,11 @@ class AskQuestionTest extends TestCase
             'input_tokens' => 65,
             'output_tokens' => 596,
             'is_complete' => true,
+            'steps' => 1,
+            'tool_calls' => 0,
         ]);
 
-        AskQuestion::make()->handle($user, self::QUESTION);
+        AskQuestion::make()->handle($user, $this->question());
     }
 
     #[Test]
@@ -68,7 +127,7 @@ class AskQuestionTest extends TestCase
 
         $this->expectException(TokenBudgetExceededException::class);
 
-        AskQuestion::make()->handle($user, self::QUESTION);
+        AskQuestion::make()->handle($user, $this->question());
     }
 
     #[Test]
@@ -78,7 +137,7 @@ class AskQuestionTest extends TestCase
         RecordTokenUsage::make()->handle($user, $this->answer(400, 500)->meta);
         AnswerQuestion::mock()->shouldReceive('handle')->andReturn($this->answer(65, 596));
 
-        $asked = AskQuestion::make()->handle($user, self::QUESTION);
+        $asked = AskQuestion::make()->handle($user, $this->question());
 
         $this->assertSame(0, $asked->tokens_left_today);
         $this->assertSame(1561, QuestionTokenUsage::usedToday($user));
@@ -90,7 +149,7 @@ class AskQuestionTest extends TestCase
         RecordTokenUsage::make()->handle(User::factory()->create(), $this->answer(400, 600)->meta);
         AnswerQuestion::mock()->shouldReceive('handle')->once()->andReturn($this->answer(65, 596));
 
-        $asked = AskQuestion::make()->handle(User::factory()->create(), self::QUESTION);
+        $asked = AskQuestion::make()->handle(User::factory()->create(), $this->question());
 
         $this->assertSame(339, $asked->tokens_left_today);
     }
@@ -104,7 +163,7 @@ class AskQuestionTest extends TestCase
 
         $this->travelTo(now()->addDay());
 
-        $this->assertSame(339, AskQuestion::make()->handle($user, self::QUESTION)->tokens_left_today);
+        $this->assertSame(339, AskQuestion::make()->handle($user, $this->question())->tokens_left_today);
     }
 
     #[Test]
@@ -114,7 +173,7 @@ class AskQuestionTest extends TestCase
         AnswerQuestion::mock()->shouldReceive('handle')->andThrow(new AiProviderUnavailableException);
 
         try {
-            AskQuestion::make()->handle($user, self::QUESTION);
+            AskQuestion::make()->handle($user, $this->question());
             $this->fail('The action did not throw.');
         } catch (AiProviderUnavailableException) {
             $this->assertSame(0, QuestionTokenUsage::query()->count());
@@ -127,9 +186,25 @@ class AskQuestionTest extends TestCase
         $user = User::factory()->create();
         AnswerQuestion::mock()->shouldReceive('handle')->andReturn($this->answer(65, 500, isComplete: false));
 
-        $asked = AskQuestion::make()->handle($user, self::QUESTION);
+        $asked = AskQuestion::make()->handle($user, $this->question());
 
         $this->assertFalse($asked->answer->meta->is_complete);
         $this->assertSame(565, QuestionTokenUsage::usedToday($user));
+    }
+
+    private function question(?int $tripId = null): QuestionData
+    {
+        return QuestionData::fromArray(['question' => self::QUESTION, 'trip_id' => $tripId]);
+    }
+
+    /**
+     * AnswerQuestion gets this prompt, no model, and the user, and returns the answer of the helpers.
+     */
+    private function expectAnswer(User $user, string $prompt): void
+    {
+        AnswerQuestion::mock()->shouldReceive('handle')
+            ->once()
+            ->withArgs(fn (string $given, ?string $model, ?User $asker): bool => $given === $prompt && $model === null && $asker?->is($user) === true)
+            ->andReturn($this->answer(65, 596));
     }
 }

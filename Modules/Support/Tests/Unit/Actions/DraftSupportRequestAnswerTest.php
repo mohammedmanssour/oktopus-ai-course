@@ -119,6 +119,8 @@ class DraftSupportRequestAnswerTest extends TestCase
             'input_tokens' => 2664,
             'output_tokens' => 590,
             'is_complete' => true,
+            'steps' => 1,
+            'tool_calls' => 0,
         ]);
 
         DraftSupportRequestAnswer::make()->handle($admin, $supportRequest);

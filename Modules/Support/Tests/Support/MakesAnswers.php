@@ -8,6 +8,8 @@ use Laravel\Ai\Responses\Data\FinishReason;
 use Laravel\Ai\Responses\Data\Meta;
 use Laravel\Ai\Responses\Data\Step;
 use Laravel\Ai\Responses\Data\TextUsage;
+use Laravel\Ai\Responses\Data\ToolCall;
+use Laravel\Ai\Responses\Data\ToolResult;
 use Laravel\Ai\Responses\TextResponse;
 use Modules\Support\Data\AnswerData;
 
@@ -21,6 +23,7 @@ trait MakesAnswers
 
     /**
      * The answer that AnswerQuestion returns, with its meta. A test of the action above it uses this one.
+     * An answer without tools has one step and no tool call.
      */
     protected function answer(int $inputTokens = 65, int $outputTokens = 596, bool $isComplete = true): AnswerData
     {
@@ -31,6 +34,8 @@ trait MakesAnswers
                 'input_tokens' => $inputTokens,
                 'output_tokens' => $outputTokens,
                 'is_complete' => $isComplete,
+                'steps' => 1,
+                'tool_calls' => 0,
             ],
         ]);
     }
@@ -56,6 +61,28 @@ trait MakesAnswers
 
         $response = new AgentResponse('invocation-1', $text, $usage, $meta);
         $response->steps = new Collection([new Step($text, [], [], $finishReason, $usage, $meta, '', [])]);
+
+        return $response;
+    }
+
+    /**
+     * The response of the SDK for an answer with one tool call: a first step that asked for the tool, and a
+     * second step that wrote the text. The usage of the response is the sum of the two steps, as the SDK adds it.
+     *
+     * @param  array<string, mixed>  $arguments
+     */
+    protected function agentResponseWithToolCall(string $tool, array $arguments, string $result, string $text = self::AnswerText): AgentResponse
+    {
+        $meta = new Meta('anthropic', 'claude-sonnet-5-5');
+        $toolCall = new ToolCall('call-1', $tool, $arguments);
+        $toolResult = new ToolResult('call-1', $tool, $arguments, $result);
+        $firstStep = new Step('', [$toolCall], [$toolResult], FinishReason::ToolCalls, new TextUsage(2500, 60), $meta, '', []);
+        $secondStep = new Step($text, [], [], FinishReason::Stop, new TextUsage(3200, 150), $meta, '', []);
+
+        $response = new AgentResponse('invocation-1', $text, new TextUsage(5700, 210), $meta);
+        $response->steps = new Collection([$firstStep, $secondStep]);
+
+        $response->withToolCallsAndResults(new Collection([$toolCall]), new Collection([$toolResult]));
 
         return $response;
     }

@@ -33,4 +33,20 @@ class AnswerDataTest extends TestCase
         $this->assertFalse($answer->meta->is_complete);
         $this->assertSame(2000, $answer->meta->output_tokens);
     }
+
+    #[Test]
+    public function an_answer_with_a_tool_call_keeps_the_call_and_counts_the_steps_and_the_tokens_of_each_step(): void
+    {
+        $answer = AnswerData::fromAgentResponse($this->agentResponseWithToolCall('LookupTrip', ['trip_id' => 236], '{"data":{"id":236}}'));
+
+        $this->assertSame(self::AnswerText, $answer->text);
+        $this->assertCount(1, $answer->tool_calls);
+        $this->assertSame('LookupTrip', $answer->tool_calls[0]->name);
+        $this->assertSame(['trip_id' => 236], $answer->tool_calls[0]->arguments);
+        $this->assertSame(2, $answer->meta->steps);
+        $this->assertSame(1, $answer->meta->tool_calls);
+        $this->assertSame(5700, $answer->meta->input_tokens);
+        $this->assertSame(210, $answer->meta->output_tokens);
+        $this->assertTrue($answer->meta->is_complete);
+    }
 }

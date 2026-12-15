@@ -4,6 +4,8 @@ namespace Modules\Support\Tests\Unit\Agents;
 
 use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Prompts\UserText;
+use Modules\Support\Tools\LookupTrip;
+use Modules\Users\Models\User;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
@@ -28,11 +30,36 @@ class SupportAgentTest extends TestCase
     }
 
     #[Test]
+    public function its_instructions_name_each_of_its_tools(): void
+    {
+        $instructions = (new SupportAgent)->instructions();
+
+        foreach ((new SupportAgent(User::factory()->make()))->tools() as $tool) {
+            $this->assertStringContainsString(class_basename($tool), $instructions);
+        }
+    }
+
+    #[Test]
     public function the_version_of_its_instructions_is_eight_characters_of_their_hash(): void
     {
         $agent = new SupportAgent;
 
         $this->assertMatchesRegularExpression('/^[0-9a-f]{8}$/', $agent->instructionsVersion());
         $this->assertSame(substr(hash('sha256', $agent->instructions()), 0, 8), $agent->instructionsVersion());
+    }
+
+    #[Test]
+    public function with_a_user_it_has_the_tool_that_reads_a_trip_of_that_user(): void
+    {
+        $tools = [...(new SupportAgent(User::factory()->make()))->tools()];
+
+        $this->assertCount(1, $tools);
+        $this->assertInstanceOf(LookupTrip::class, $tools[0]);
+    }
+
+    #[Test]
+    public function without_a_user_it_has_no_tool(): void
+    {
+        $this->assertSame([], [...(new SupportAgent)->tools()]);
     }
 }
