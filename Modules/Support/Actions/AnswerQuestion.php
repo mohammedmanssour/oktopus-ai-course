@@ -11,13 +11,16 @@ use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Data\AnswerData;
 use Modules\Support\Exceptions\AiProviderTimeoutException;
 use Modules\Support\Exceptions\AiProviderUnavailableException;
+use Modules\Users\Models\User;
 
 /**
  * Sends one prompt to SupportAgent and returns its answer with the token usage. The caller builds the prompt:
  * a question of a user (QuestionPrompt) or a support request (SupportRequestPrompt).
  *
- * Each call is one request to the AI provider, and each request costs money. The call has no memory:
- * the model gets the instructions of SupportAgent and this prompt, and nothing from an earlier call.
+ * With a user, the agent gets the tools that read the data of that user, and the caller decides who that is.
+ * Without a user, the agent has no tools. Each call is one run of the agent: one request to the AI provider,
+ * plus one for each round of tool calls, and each request costs money. The call has no memory: the model gets
+ * the instructions of SupportAgent and this prompt, and nothing from an earlier call.
  * Without a model, the call uses the default model of config/ai.php. A model changes it for this call only.
  * An error of the AI provider becomes an exception of the app, with the error of the provider behind it.
  * The setters change one call: make() gives a new action each time.
@@ -29,6 +32,8 @@ class AnswerQuestion
 
     private ?string $model = null;
 
+    private ?User $user = null;
+
     /** The model of this call. Null: the default model of config/ai.php. */
     public function usingModel(?string $model): static
     {
@@ -37,10 +42,18 @@ class AnswerQuestion
         return $this;
     }
 
+    /** The user whose data the tools read. Null: the agent has no tools. */
+    public function actingFor(?User $user): static
+    {
+        $this->user = $user;
+
+        return $this;
+    }
+
     public function handle(string $prompt): AnswerData
     {
         try {
-            $response = (new SupportAgent)->prompt($prompt, model: $this->model);
+            $response = (new SupportAgent($this->user))->prompt($prompt, model: $this->model);
         } catch (ProviderConnectionException $exception) {
             throw new AiProviderTimeoutException($exception);
         } catch (AiException|RequestException $exception) {

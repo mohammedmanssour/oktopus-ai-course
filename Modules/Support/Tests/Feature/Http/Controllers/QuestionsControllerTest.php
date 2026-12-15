@@ -3,15 +3,18 @@
 namespace Modules\Support\Tests\Feature\Http\Controllers;
 
 use Exception;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Testing\TestResponse;
 use Modules\Support\Actions\AskQuestion;
 use Modules\Support\Data\AskedQuestionData;
+use Modules\Support\Data\QuestionData;
 use Modules\Support\Exceptions\AiProviderTimeoutException;
 use Modules\Support\Exceptions\AiProviderUnavailableException;
 use Modules\Support\Exceptions\TokenBudgetExceededException;
 use Modules\Support\Http\Requests\StoreQuestionRequest;
 use Modules\Support\Tests\Support\MakesAnswers;
+use Modules\Trips\Models\Trip;
 use Modules\Users\Enums\Channel;
 use Modules\Users\Enums\Role;
 use Modules\Users\Models\User;
@@ -35,7 +38,7 @@ class QuestionsControllerTest extends TestCase
         $user = User::factory()->create();
         AskQuestion::mock()->shouldReceive('handle')
             ->once()
-            ->withArgs(fn (User $asker, string $question): bool => $asker->is($user) && $question === self::QUESTION)
+            ->withArgs(fn (User $asker, QuestionData $question): bool => $asker->is($user) && $question->question === self::QUESTION && $question->trip_id === null)
             ->andReturn($this->asked(tokensLeft: 19339));
 
         $this->ask($user)
@@ -46,6 +49,36 @@ class QuestionsControllerTest extends TestCase
                 'usage' => ['input_tokens' => 65, 'output_tokens' => 596],
                 'tokens_left_today' => 19339,
             ]]);
+    }
+
+    #[Test]
+    public function a_user_sends_a_question_about_a_trip_and_the_action_gets_the_trip(): void
+    {
+        $user = User::factory()->create();
+        AskQuestion::mock()->shouldReceive('handle')
+            ->once()
+            ->withArgs(fn (User $asker, QuestionData $question): bool => $asker->is($user) && $question->trip_id === 236)
+            ->andReturn($this->asked());
+
+        $this->ask($user, tripId: 236)->assertCreated();
+    }
+
+    #[Test]
+    public function a_trip_of_another_user_or_a_missing_trip_gives_404_and_the_model_gets_no_request(): void
+    {
+        AskQuestion::mock()->shouldReceive('handle')->andThrow((new ModelNotFoundException)->setModel(Trip::class, [236]));
+
+        $this->ask(User::factory()->create(), tripId: 236)->assertNotFound();
+    }
+
+    #[Test]
+    public function a_trip_id_that_is_not_a_number_gives_422_and_the_model_gets_no_request(): void
+    {
+        AskQuestion::mock()->shouldNotReceive('handle');
+
+        $this->ask(User::factory()->create(), tripId: 'abc')
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['trip_id']);
     }
 
     #[Test]
@@ -129,12 +162,12 @@ class QuestionsControllerTest extends TestCase
     /**
      * @return TestResponse<Response>
      */
-    private function ask(User $user, string $question = self::QUESTION, Channel $channel = Channel::UserApp): TestResponse
+    private function ask(User $user, string $question = self::QUESTION, Channel $channel = Channel::UserApp, int|string|null $tripId = null): TestResponse
     {
         $this->app['auth']->forgetGuards();
 
         return $this->withToken($this->tokenFor($user, $channel))
-            ->postJson(route('support.questions.store'), ['question' => $question]);
+            ->postJson(route('support.questions.store'), array_filter(['question' => $question, 'trip_id' => $tripId], fn (mixed $value): bool => $value !== null));
     }
 
     private function asked(int $tokensLeft = 19339): AskedQuestionData

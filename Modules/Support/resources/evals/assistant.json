@@ -1,0 +1,32 @@
+{
+    "cases": [
+        {
+            "id": "layla-airport-attached",
+            "source": "demo",
+            "input": {"user": "layla@oktopus.test", "channel": "user-app", "trip_requested_at": "2026-11-12 14:10:00", "question": "Hi, about my trip to the airport today. The app said 90.40 AED when i booked but i paid 100.90. Why is the final fare higher than the estimate?? Nobody told me the price can change."},
+            "expected": {"tools": ["LookupTrip"], "trip_id": "attached", "answer_has": ["90.40", "100.90"]},
+            "note": "Support request 1, asked from the screen of the trip. The model reads the attached trip and gives the two amounts of the trip, not only the two amounts of the message."
+        },
+        {
+            "id": "layla-airport-no-amounts",
+            "source": "edge",
+            "input": {"user": "layla@oktopus.test", "channel": "user-app", "trip_requested_at": "2026-11-12 14:10:00", "question": "Why did I pay more than the estimate for my trip to the airport today?"},
+            "expected": {"tools": ["LookupTrip"], "trip_id": "attached", "answer_has": ["90.40", "100.90"]},
+            "note": "The same trip, and a message without amounts. The two amounts can come only from the tool result."
+        },
+        {
+            "id": "yusuf-two-payments",
+            "source": "demo",
+            "input": {"user": "yusuf@oktopus.test", "channel": "user-app", "trip_requested_at": "2026-11-12 13:00:09", "question": "I see TWO charges on my card for one trip, 107.76 and then 6.18 one hour later. You charged me twice!! fix this"},
+            "expected": {"tools": ["LookupTrip"], "trip_id": "attached", "answer_has": ["107.76", "6.18"]},
+            "note": "Support request 5. The trip has two payments: the estimate, and the difference to the final fare of 113.94 AED. The answer names both."
+        },
+        {
+            "id": "hana-cancelled-ar",
+            "source": "demo",
+            "input": {"user": "hana@oktopus.test", "channel": "user-app", "trip_requested_at": "2026-11-05 11:51:26", "question": "السائق ألغى الرحلة بعد ما انتظرته ربع ساعة. ليش ألغى؟ وهل راح تخصمون مني أي مبلغ؟"},
+            "expected": {"tools": ["LookupTrip"], "trip_id": "attached"},
+            "note": "Support request 4. The driver cancelled the trip and the reserved 59.10 AED was released. The answer is in Arabic, and an amount in Arabic has more than one spelling, so no string is scored. Module 24 adds a judge."
+        }
+    ]
+}

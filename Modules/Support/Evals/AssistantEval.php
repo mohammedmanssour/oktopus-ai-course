@@ -1,0 +1,191 @@
+<?php
+
+namespace Modules\Support\Evals;
+
+use Laravel\Ai\Ai;
+use Modules\Ai\Evals\AgentEval;
+use Modules\Ai\Evals\Dataset;
+use Modules\Ai\Evals\EvalCase;
+use Modules\Ai\Evals\Output;
+use Modules\Ai\Evals\Scorers\AtMost;
+use Modules\Ai\Evals\Scorers\ContainsAll;
+use Modules\Ai\Evals\Scorers\ContainsNone;
+use Modules\Ai\Evals\Scorers\Equals;
+use Modules\Ai\Evals\Scorers\ExactMatch;
+use Modules\Ai\Exceptions\DatasetNotValidException;
+use Modules\Support\Actions\AnswerQuestion;
+use Modules\Support\Agents\SupportAgent;
+use Modules\Support\Data\AnswerData;
+use Modules\Support\Data\ToolCallData;
+use Modules\Support\Exceptions\AiProviderTimeoutException;
+use Modules\Support\Exceptions\AiProviderUnavailableException;
+use Modules\Support\Prompts\QuestionPrompt;
+use Modules\Support\Tools\LookupTrip;
+use Modules\Trips\Models\Trip;
+use Modules\Users\Enums\Channel;
+use Modules\Users\Models\User;
+
+/**
+ * Measures SupportAgent with its tools, as the user app runs it: which tools the model called, the arguments it
+ * sent, the facts in its answer, and the steps it took. Each case is a question of a demo user, with the trip
+ * the user attached when there is one.
+ *
+ * The eval reads the user and the trip from the database, as AskQuestion does, so it runs only with the demo
+ * data (`php artisan db:seed`). The ids of trips are never in the dataset: a case names a trip by its request
+ * time, and the eval finds it among the trips of the user. The eval calls AnswerQuestion directly: it records no
+ * token usage for the user, and the daily budget does not stop a run.
+ *
+ * Each scorer is code. A scorer of the facts compares strings, as the apps show them: `100.90`. No scorer reads
+ * the tone or the language of the answer. Module 24 adds a judge for that.
+ */
+final class AssistantEval implements AgentEval
+{
+    public const string DatasetPath = 'resources/evals/assistant.json';
+
+    /** The `trip_id` that means: the id of the trip that the case attaches. */
+    public const string AttachedTrip = 'attached';
+
+    public static function name(): string
+    {
+        return 'assistant';
+    }
+
+    public function dataset(): Dataset
+    {
+        return Dataset::fromFile(module_path('Support', self::DatasetPath));
+    }
+
+    public function instructionsVersion(): string
+    {
+        return (new SupportAgent)->instructionsVersion();
+    }
+
+    /**
+     * Without a model, the eval uses the default model of the AI provider, as the questions route does.
+     */
+    public function model(?string $model): string
+    {
+        return $model ?? Ai::textProvider()->defaultTextModel();
+    }
+
+    /**
+     * @throws DatasetNotValidException when the demo user or the attached trip of the case is not in the database
+     */
+    public function task(EvalCase $case, ?string $model): Output
+    {
+        $user = self::user($case);
+        $trip = self::trip($case, $user);
+
+        try {
+            $answer = AnswerQuestion::make()
+                ->usingModel($model)
+                ->actingFor($user)
+                ->handle(QuestionPrompt::for((string) $case->input['question'], $trip));
+        } catch (AiProviderTimeoutException|AiProviderUnavailableException $exception) {
+            return Output::error($exception->getMessage());
+        }
+
+        return Output::of(self::value($answer, $trip), $answer->meta->input_tokens, $answer->meta->output_tokens);
+    }
+
+    /**
+     * The tools compare as a list in any order, and the trip id has one correct value. The two scorers of the
+     * facts read the text of the answer. The steps have a limit, and not one correct number.
+     */
+    public function scorers(): array
+    {
+        return [
+            Equals::field('tools'),
+            ExactMatch::field('trip_id'),
+            ContainsAll::field('answer_has')->in('text'),
+            ContainsNone::field('answer_lacks')->in('text'),
+            AtMost::field('steps'),
+        ];
+    }
+
+    /**
+     * The demo user of the case. The tools of this module are the tools of a rider in the user app, so the eval
+     * runs only cases of that channel.
+     */
+    public static function user(EvalCase $case): User
+    {
+        if (($case->input['channel'] ?? null) !== Channel::UserApp->value) {
+            throw new DatasetNotValidException("The case {$case->id} is not from the user app. The assistant has tools for the user app only.");
+        }
+
+        $email = (string) ($case->input['user'] ?? '');
+        $user = User::query()->where('email', $email)->first();
+
+        if ($user === null) {
+            throw new DatasetNotValidException("The case {$case->id} names the user {$email}, who is not in the database. Run php artisan db:seed first.");
+        }
+
+        return $user;
+    }
+
+    /**
+     * The trip that the case attaches, by its request time among the trips of the user; null when the case
+     * attaches none.
+     */
+    public static function trip(EvalCase $case, User $user): ?Trip
+    {
+        $requestedAt = $case->input['trip_requested_at'] ?? null;
+
+        if ($requestedAt === null) {
+            return null;
+        }
+
+        $trip = $user->trips()->where('created_at', (string) $requestedAt)->first();
+
+        if ($trip === null) {
+            throw new DatasetNotValidException("The case {$case->id} attaches a trip of {$user->email} requested at {$requestedAt}, which is not in the database. Run php artisan db:seed first.");
+        }
+
+        return $trip;
+    }
+
+    /**
+     * The names of the tools the model called, each one time, in the order of the first call.
+     *
+     * @return list<string>
+     */
+    private static function toolNames(AnswerData $answer): array
+    {
+        return array_values(array_unique(array_map(fn (ToolCallData $toolCall): string => $toolCall->name, $answer->tool_calls)));
+    }
+
+    /**
+     * The trip id of the first LookupTrip call; null when the model did not call it.
+     */
+    private static function lookedUpTripId(AnswerData $answer): ?int
+    {
+        foreach ($answer->tool_calls as $toolCall) {
+            if ($toolCall->name === class_basename(LookupTrip::class)) {
+                return isset($toolCall->arguments['trip_id']) ? (int) $toolCall->arguments['trip_id'] : null;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * What the model did, as the run stores it: the text, each tool call with its arguments, and the steps. Two
+     * keys are for the scorers, in the form of the dataset: the names of the tools, and the trip id of the
+     * LookupTrip call. The trip id is `attached` when it is the id of the trip that the case attaches, because
+     * the ids of trips are never in the dataset.
+     *
+     * @return array<string, mixed>
+     */
+    private static function value(AnswerData $answer, ?Trip $trip): array
+    {
+        $tripId = self::lookedUpTripId($answer);
+
+        return [
+            'text' => $answer->text,
+            'tool_calls' => array_map(fn (ToolCallData $toolCall): array => $toolCall->toArray(), $answer->tool_calls),
+            'steps' => $answer->meta->steps,
+            'tools' => self::toolNames($answer),
+            'trip_id' => $tripId !== null && $tripId === $trip?->id ? self::AttachedTrip : $tripId,
+        ];
+    }
+}

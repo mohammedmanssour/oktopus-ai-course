@@ -258,7 +258,7 @@ class EvalCommandTest extends TestCase
     public function an_unknown_eval_fails_and_names_the_evals(): void
     {
         $this->eval(['eval' => 'drafts'])
-            ->expectsOutputToContain('No eval has the name drafts. The evals: triage.')
+            ->expectsOutputToContain('No eval has the name drafts. The evals: triage, assistant.')
             ->assertFailed();
 
         SupportRequestTriageAgent::assertNeverPrompted();

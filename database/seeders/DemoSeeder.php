@@ -119,6 +119,17 @@ class DemoSeeder extends Seeder
 
     private Tariff $currentTariff;
 
+    /**
+     * The emails of the riders and the drivers of the demo data. An eval that needs a user in the database
+     * names one of them.
+     *
+     * @return list<string>
+     */
+    public static function emails(): array
+    {
+        return array_map(fn (string $name): string => "{$name}@oktopus.test", array_keys([...self::Riders, ...self::Drivers]));
+    }
+
     public function run(): void
     {
         if (User::query()->where('email', self::AdminEmail)->exists()) {

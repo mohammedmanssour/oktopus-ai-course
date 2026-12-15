@@ -9,6 +9,7 @@ use Illuminate\Support\ServiceProvider;
 use Modules\Ai\Evals\EvalRegistry;
 use Modules\Support\Console\DraftSetCommand;
 use Modules\Support\Console\TriageCommand;
+use Modules\Support\Evals\AssistantEval;
 use Modules\Support\Evals\TriageEval;
 
 /**
@@ -32,6 +33,7 @@ class SupportServiceProvider extends ServiceProvider
         if ($this->app->runningInConsole()) {
             $this->commands([DraftSetCommand::class, TriageCommand::class]);
             $this->app->make(EvalRegistry::class)->register(TriageEval::class);
+            $this->app->make(EvalRegistry::class)->register(AssistantEval::class);
         }
     }
 

@@ -6,12 +6,19 @@ namespace Modules\Ai\Evals;
  * Scores one field of the output of the model against the expected value of a case. Code makes the decision,
  * without a model. An eval has one scorer for each field that it scores (AgentEval::scorers()).
  *
- * A scorer class writes one method, compare(), which decides if a value is correct: ExactMatch and Equals are
- * the two scorers of the Ai module. The name of a scorer is the name of its field, so it is also the name of a
- * column of ai:eval.
+ * A scorer class writes one method, compare(), which decides if a value is correct. The scorers of the Ai module
+ * are in the Scorers folder: ExactMatch and Equals compare with the expected value, ContainsAll and ContainsNone
+ * look for strings in a text, and AtMost compares two numbers. The name of a scorer is the name of its field, so
+ * it is also the name of a column of ai:eval.
+ *
+ * A scorer reads the key of the output that has the name of its field. in() names a different key: two scorers
+ * can then read one key, such as the text of an answer.
  */
 abstract class Scorer
 {
+    /** The key of the output that the scorer reads. Null for the key with the name of the field. */
+    private ?string $key = null;
+
     final public function __construct(private readonly string $field) {}
 
     /**
@@ -22,6 +29,16 @@ abstract class Scorer
         return new static($field);
     }
 
+    /**
+     * Reads a different key of the output than the name of the field: `ContainsAll::field('answer_has')->in('text')`.
+     */
+    public function in(string $key): static
+    {
+        $this->key = $key;
+
+        return $this;
+    }
+
     public function name(): string
     {
         return $this->field;
@@ -29,22 +46,24 @@ abstract class Scorer
 
     /**
      * Scores the field of one case. Null when the case has no expected value for the field, or when the output
-     * does not have the field: the case does not score it.
+     * does not have the key that the scorer reads: the case does not score it.
      *
      * @param  array<string, mixed>  $output  the value of each field in the output of the model
      * @param  array<string, mixed>  $expected  the expected value of each scored field of the case
      */
     final public function score(array $output, array $expected): ?Score
     {
-        if (! array_key_exists($this->field, $expected) || ! array_key_exists($this->field, $output)) {
+        $key = $this->key ?? $this->field;
+
+        if (! array_key_exists($this->field, $expected) || ! array_key_exists($key, $output)) {
             return null;
         }
 
         return new Score(
             $this->field,
             $expected[$this->field],
-            $output[$this->field],
-            $this->compare($expected[$this->field], $output[$this->field]),
+            $this->recorded($expected[$this->field], $output[$key]),
+            $this->compare($expected[$this->field], $output[$key]),
         );
     }
 
@@ -52,4 +71,13 @@ abstract class Scorer
      * True when the value of the output is correct for the expected value.
      */
     abstract protected function compare(mixed $expected, mixed $output): bool;
+
+    /**
+     * What the score keeps as its output: the value of the output. A scorer changes it when a different value
+     * says more about a failure. ContainsAll keeps the strings that it found, and not the whole text.
+     */
+    protected function recorded(mixed $expected, mixed $output): mixed
+    {
+        return $output;
+    }
 }

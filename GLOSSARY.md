@@ -312,6 +312,26 @@ _Avoid_: Pricing config, rate card
 The most one eval run may cost, in USD. The runner adds the cost of each case and stops before the next request when the sum reaches the limit. A run that stops is stored with the status `stopped_at_limit`, and its score covers the cases that ran.
 _Avoid_: Budget (Module 1 uses it for the daily tokens of a user), cap
 
+**Tool**:
+A function of Oktopus that the model can ask an agent to run: a class with a name, a description, and a schema of its arguments. The model reads the description and the schema as text, and the application runs the code. A tool of an agent starts at the user whose data it reads.
+_Avoid_: Function (for this meaning), plugin, action (Oktopus uses it for a class in `Actions/`)
+
+**Tool call**:
+One request of the model to run one tool with arguments, in one step. The SDK runs the tool and gives the model the result in the next step.
+_Avoid_: Function call, invocation
+
+**Tool result**:
+What the application returns to the model for one tool call: the text of the tool, a validation message, or "The tool call failed". The model reads it as data from Oktopus.
+_Avoid_: Tool output, function response
+
+**Step**:
+One request to the AI provider inside one answer. An answer without tools has one step. Each round of tool calls adds a step, and each step sends the whole conversation again.
+_Avoid_: Turn (a message of the user in a conversation), iteration, round
+
+**Harness**:
+All the code around the model: the loop and its limits, the tools, the context, the memory, the approvals, the output checks, the evals and traces, and the budgets. An agent is a model plus a harness. The SDK supplies the loop, and Oktopus builds the other parts.
+_Avoid_: Scaffolding, wrapper, framework
+
 ## Audit
 
 **Admin action**:
