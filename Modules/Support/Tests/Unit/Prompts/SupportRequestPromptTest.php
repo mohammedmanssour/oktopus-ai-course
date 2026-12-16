@@ -36,13 +36,27 @@ class SupportRequestPromptTest extends TestCase
     public function it_says_if_the_writer_attached_a_trip(): void
     {
         $this->assertStringContainsString(
-            'attached no trip',
+            'The writer attached no trip to it.',
             SupportRequestPrompt::for($this->supportRequest('Hello')),
         );
-        $this->assertStringContainsString(
-            'attached one trip',
-            SupportRequestPrompt::for($this->supportRequest('Hello', tripId: 7)),
-        );
+    }
+
+    #[Test]
+    public function for_a_rider_it_names_the_attached_trip_and_tells_the_model_to_read_it(): void
+    {
+        $prompt = SupportRequestPrompt::for($this->supportRequest('Hello', Channel::UserApp, tripId: 7));
+
+        $this->assertStringContainsString('The writer attached trip 7 to it. Read it with the LookupTrip tool before you write the draft.', $prompt);
+        $this->assertStringNotContainsString('cannot see', $prompt);
+    }
+
+    #[Test]
+    public function for_a_driver_it_says_that_the_model_cannot_see_the_attached_trip(): void
+    {
+        $prompt = SupportRequestPrompt::for($this->supportRequest('Hello', Channel::DriverApp, tripId: 7));
+
+        $this->assertStringContainsString('The writer attached one trip to it. You cannot see that trip.', $prompt);
+        $this->assertStringNotContainsString('trip 7', $prompt);
     }
 
     #[Test]

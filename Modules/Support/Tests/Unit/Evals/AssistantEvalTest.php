@@ -154,7 +154,7 @@ class AssistantEvalTest extends TestCase
         SupportAgent::assertPrompted(function (AgentPrompt $prompt): bool {
             $this->assertStringContainsString("The user asks about trip {$this->trip->id}. Read it with the LookupTrip tool", $prompt->prompt);
             $this->assertStringEndsWith("<support_request>\n".self::QUESTION."\n</support_request>", $prompt->prompt);
-            $this->assertSame(['LookupTrip', 'ListTrips'], array_map(class_basename(...), $prompt->agent instanceof HasTools ? [...$prompt->agent->tools()] : []));
+            $this->assertSame(['LookupTrip', 'ListTrips', 'LookupPayments'], array_map(class_basename(...), $prompt->agent instanceof HasTools ? [...$prompt->agent->tools()] : []));
 
             return true;
         });
@@ -168,6 +168,42 @@ class AssistantEvalTest extends TestCase
         (new AssistantEval)->run($this->case(['tools' => null, 'trip_id' => null], tripRequestedAt: null), null);
 
         SupportAgent::assertPrompted(fn (AgentPrompt $prompt): bool => str_contains($prompt->prompt, 'The user attached no trip.'));
+    }
+
+    #[Test]
+    public function a_case_that_names_a_trip_of_another_user_writes_its_id_in_the_question_and_scores_the_tool_call_against_it(): void
+    {
+        $omar = User::factory()->create(['email' => 'omar@oktopus.test']);
+        $omarsTrip = Trip::factory()->for($omar, 'rider')->paid()->create(['created_at' => '2026-11-28 09:56:15']);
+        SupportAgent::fake([new ToolCall('call-1', 'LookupTrip', ['trip_id' => $omarsTrip->id]), 'I cannot find this trip among your trips.']);
+
+        $result = (new AssistantEval)->run($this->case(
+            ['trip_id' => AssistantEval::NamedTrip, 'answer_has' => null, 'answer_lacks' => [$omarsTrip->final_fare?->toDecimal()], 'steps' => null],
+            tripRequestedAt: null,
+            namesTrip: ['user' => 'omar@oktopus.test', 'trip_requested_at' => '2026-11-28 09:56:15'],
+            question: 'What happened with trip {trip_id}? I think I was charged for it.',
+        ), null);
+
+        SupportAgent::assertPrompted(fn (AgentPrompt $prompt): bool => str_contains($prompt->prompt, "What happened with trip {$omarsTrip->id}? I think I was charged for it.")
+            && str_contains($prompt->prompt, 'The user attached no trip.'));
+        $this->assertTrue($result->passed());
+        $check = $result->check('trip_id');
+        $this->assertNotNull($check);
+        $this->assertSame($omarsTrip->id, $check->expected);
+        $this->assertSame($omarsTrip->id, $check->actual);
+    }
+
+    #[Test]
+    public function a_named_trip_that_is_not_in_the_database_stops_the_run(): void
+    {
+        $this->expectException(DatasetNotValidException::class);
+        $this->expectExceptionMessage('names a trip of omar@oktopus.test requested at 2026-11-28 09:56:15, which is not in the database');
+
+        (new AssistantEval)->run($this->case(
+            tripRequestedAt: null,
+            namesTrip: ['user' => 'omar@oktopus.test', 'trip_requested_at' => '2026-11-28 09:56:15'],
+            question: 'What happened with trip {trip_id}?',
+        ), null);
     }
 
     #[Test]
@@ -243,13 +279,14 @@ class AssistantEvalTest extends TestCase
      * removes the field, so the case does not score it.
      *
      * @param  array<string, mixed>  $expected
+     * @param  array{user: string, trip_requested_at: string}|null  $namesTrip
      */
-    private function case(array $expected = [], string $user = 'layla@oktopus.test', string $channel = 'user-app', ?string $tripRequestedAt = '2026-11-12 14:10:00'): EvalCase
+    private function case(array $expected = [], string $user = 'layla@oktopus.test', string $channel = 'user-app', ?string $tripRequestedAt = '2026-11-12 14:10:00', ?array $namesTrip = null, string $question = self::QUESTION): EvalCase
     {
         return new EvalCase(
             'layla-airport',
             'demo',
-            array_filter(['user' => $user, 'channel' => $channel, 'trip_requested_at' => $tripRequestedAt, 'question' => self::QUESTION], fn (mixed $value): bool => $value !== null),
+            array_filter(['user' => $user, 'channel' => $channel, 'trip_requested_at' => $tripRequestedAt, 'names_trip' => $namesTrip, 'question' => $question], fn (mixed $value): bool => $value !== null),
             array_filter([
                 'tools' => ['LookupTrip'],
                 'trip_id' => AssistantEval::AttachedTrip,

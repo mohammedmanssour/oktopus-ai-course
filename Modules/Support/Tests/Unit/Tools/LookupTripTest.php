@@ -90,6 +90,17 @@ class LookupTripTest extends TestCase
     }
 
     #[Test]
+    public function a_user_who_is_a_driver_and_a_rider_reads_only_the_trips_they_requested(): void
+    {
+        $user = User::factory()->create();
+        $driven = Trip::factory()->paid()->create(['driver_id' => $user->id]);
+
+        $result = (new LookupTrip($user))->handle(new Request(['trip_id' => $driven->id]));
+
+        $this->assertSame("No trip with the id {$driven->id} belongs to this user.", $result);
+    }
+
+    #[Test]
     public function a_trip_that_does_not_exist_gives_the_same_sentence(): void
     {
         $result = (new LookupTrip(User::factory()->create()))->handle(new Request(['trip_id' => 999999]));

@@ -47,7 +47,8 @@ final class ListTrips implements Tool
             .'the distance in metres, the predicted time in seconds, the estimate, the times of the request, the pickup and the '
             .'completion, the final fare, and the cancellation. Amounts are in "decimal" with their "currency". Times are in UTC. '
             .'Call it when the user asks about a trip and the task names no trip id, or asks about more than one trip. '
-            .'Then call LookupTrip with the id of the trip the user means: it has the payments.';
+            .'Then call LookupTrip with the id of the trip the user means: it has the payments. '
+            .'When the user asks about a charge, a reserved amount, or a card, and names no trip, call LookupPayments instead.';
     }
 
     /**

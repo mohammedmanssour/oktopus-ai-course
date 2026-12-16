@@ -5,6 +5,10 @@ namespace Modules\Support\Tests\Unit\Actions;
 use Exception;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Log;
+use Laravel\Ai\Contracts\HasTools;
+use Laravel\Ai\Prompts\AgentPrompt;
+use Laravel\Ai\Responses\Data\ToolCall;
+use Laravel\Ai\Tools\Request;
 use Modules\Support\Actions\AnswerQuestion;
 use Modules\Support\Actions\DraftSupportRequestAnswer;
 use Modules\Support\Agents\SupportAgent;
@@ -13,6 +17,8 @@ use Modules\Support\Models\SupportRequest;
 use Modules\Support\Models\SupportRequestDraft;
 use Modules\Support\Prompts\SupportRequestPrompt;
 use Modules\Support\Tests\Support\MakesAnswers;
+use Modules\Support\Tools\LookupTrip;
+use Modules\Trips\Models\Trip;
 use Modules\Users\Models\User;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
@@ -30,7 +36,7 @@ class DraftSupportRequestAnswerTest extends TestCase
         $supportRequest = SupportRequest::factory()->create();
         AnswerQuestion::mock()->shouldReceive('handle')
             ->once()
-            ->with(SupportRequestPrompt::for($supportRequest), null)
+            ->with(SupportRequestPrompt::for($supportRequest), null, $supportRequest->user)
             ->andReturn($this->answer(2664, 590));
 
         $draft = DraftSupportRequestAnswer::make()->handle($admin, $supportRequest);
@@ -70,13 +76,77 @@ class DraftSupportRequestAnswerTest extends TestCase
     }
 
     #[Test]
+    public function for_a_support_request_from_the_user_app_the_agent_runs_for_the_writer_with_the_tools_of_the_writer(): void
+    {
+        $writer = User::factory()->create();
+        $trip = Trip::factory()->for($writer, 'rider')->paid()->create();
+        $supportRequest = SupportRequest::factory()->for($writer)->create(['trip_id' => $trip->id]);
+        SupportAgent::fake([
+            new ToolCall('call-1', 'LookupTrip', ['trip_id' => $trip->id]),
+            $this->textResponse('The final fare is '.$trip->final_fare?->toDecimal().' AED.', 5400, 180),
+        ]);
+
+        $draft = DraftSupportRequestAnswer::make()->handle(User::factory()->create(), $supportRequest);
+
+        SupportAgent::assertPrompted(function (AgentPrompt $prompt) use ($trip): bool {
+            $this->assertStringContainsString("The writer attached trip {$trip->id} to it. Read it with the LookupTrip tool", $prompt->prompt);
+            $tools = $prompt->agent instanceof HasTools ? [...$prompt->agent->tools()] : [];
+            $this->assertSame(['LookupTrip', 'ListTrips', 'LookupPayments'], array_map(class_basename(...), $tools));
+            $this->assertInstanceOf(LookupTrip::class, $tools[0]);
+            $this->assertSame($trip->id, json_decode($tools[0]->handle(new Request(['trip_id' => $trip->id])), true)['data']['id']);
+
+            return true;
+        });
+        $this->assertSame('The final fare is '.$trip->final_fare?->toDecimal().' AED.', $draft->text);
+        $this->assertSame(5400, $draft->input_tokens);
+    }
+
+    #[Test]
+    public function the_tools_of_the_draft_flow_read_the_trips_of_the_writer_and_not_the_trips_of_the_admin(): void
+    {
+        $admin = User::factory()->create();
+        $adminsTrip = Trip::factory()->for($admin, 'rider')->paid()->create();
+        $supportRequest = SupportRequest::factory()->create(['trip_id' => null]);
+        SupportAgent::fake([
+            new ToolCall('call-1', 'LookupTrip', ['trip_id' => $adminsTrip->id]),
+            self::AnswerText,
+        ]);
+
+        DraftSupportRequestAnswer::make()->handle($admin, $supportRequest);
+
+        SupportAgent::assertPrompted(function (AgentPrompt $prompt) use ($adminsTrip): bool {
+            $tools = $prompt->agent instanceof HasTools ? [...$prompt->agent->tools()] : [];
+            $this->assertInstanceOf(LookupTrip::class, $tools[0]);
+            $this->assertSame("No trip with the id {$adminsTrip->id} belongs to this user.", $tools[0]->handle(new Request(['trip_id' => $adminsTrip->id])));
+
+            return true;
+        });
+    }
+
+    #[Test]
+    public function for_a_support_request_from_the_driver_app_the_agent_has_no_tools(): void
+    {
+        $supportRequest = SupportRequest::factory()->fromDriverApp()->create(['trip_id' => Trip::factory()->paid()->create()->id]);
+        SupportAgent::fake([self::AnswerText]);
+
+        DraftSupportRequestAnswer::make()->handle(User::factory()->create(), $supportRequest);
+
+        SupportAgent::assertPrompted(function (AgentPrompt $prompt): bool {
+            $this->assertStringContainsString('You cannot see that trip.', $prompt->prompt);
+            $this->assertSame([], $prompt->agent instanceof HasTools ? [...$prompt->agent->tools()] : null);
+
+            return true;
+        });
+    }
+
+    #[Test]
     public function it_asks_for_the_model_of_the_draft_answers_in_the_configuration(): void
     {
         config(['support.drafts.model' => 'claude-haiku-5-5']);
         $supportRequest = SupportRequest::factory()->create();
         AnswerQuestion::mock()->shouldReceive('handle')
             ->once()
-            ->with(SupportRequestPrompt::for($supportRequest), 'claude-haiku-5-5')
+            ->with(SupportRequestPrompt::for($supportRequest), 'claude-haiku-5-5', $supportRequest->user)
             ->andReturn($this->answer());
 
         DraftSupportRequestAnswer::make()->handle(User::factory()->create(), $supportRequest);
@@ -89,7 +159,7 @@ class DraftSupportRequestAnswerTest extends TestCase
         $supportRequest = SupportRequest::factory()->create();
         AnswerQuestion::mock()->shouldReceive('handle')
             ->once()
-            ->with(SupportRequestPrompt::for($supportRequest), 'claude-sonnet-5-5')
+            ->with(SupportRequestPrompt::for($supportRequest), 'claude-sonnet-5-5', $supportRequest->user)
             ->andReturn($this->answer());
 
         DraftSupportRequestAnswer::make()->handle(User::factory()->create(), $supportRequest, 'claude-sonnet-5-5');
