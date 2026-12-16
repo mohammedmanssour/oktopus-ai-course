@@ -117,6 +117,18 @@ class ListTripsTest extends TestCase
     }
 
     #[Test]
+    public function a_user_who_is_a_driver_and_a_rider_sees_only_the_trips_they_requested(): void
+    {
+        $user = User::factory()->create();
+        $requested = Trip::factory()->for($user, 'rider')->paid()->create();
+        Trip::factory()->paid()->count(2)->create(['driver_id' => $user->id]);
+
+        $data = json_decode((new ListTrips($user))->handle(new Request(['limit' => 20])), true)['data'];
+
+        $this->assertSame([$requested->id], array_column($data, 'id'));
+    }
+
+    #[Test]
     public function no_trip_that_matches_gives_a_sentence_and_not_an_empty_list(): void
     {
         $user = User::factory()->create();

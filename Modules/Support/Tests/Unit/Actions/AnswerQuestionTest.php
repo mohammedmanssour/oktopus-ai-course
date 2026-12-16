@@ -14,6 +14,7 @@ use Modules\Support\Exceptions\AiProviderTimeoutException;
 use Modules\Support\Exceptions\AiProviderUnavailableException;
 use Modules\Support\Tests\Support\MakesAnswers;
 use Modules\Support\Tools\ListTrips;
+use Modules\Support\Tools\LookupPayments;
 use Modules\Support\Tools\LookupTrip;
 use Modules\Trips\Models\Trip;
 use Modules\Users\Models\User;
@@ -62,7 +63,7 @@ class AnswerQuestionTest extends TestCase
     }
 
     #[Test]
-    public function with_a_user_the_agent_has_the_tools_that_read_the_trips_of_that_user(): void
+    public function with_a_user_the_agent_has_the_tools_that_read_the_trips_and_the_payments_of_that_user(): void
     {
         $user = User::factory()->create();
         SupportAgent::fake([self::AnswerText]);
@@ -72,9 +73,10 @@ class AnswerQuestionTest extends TestCase
         SupportAgent::assertPrompted(function (AgentPrompt $prompt): bool {
             $tools = $prompt->agent instanceof HasTools ? [...$prompt->agent->tools()] : [];
 
-            $this->assertCount(2, $tools);
+            $this->assertCount(3, $tools);
             $this->assertInstanceOf(LookupTrip::class, $tools[0]);
             $this->assertInstanceOf(ListTrips::class, $tools[1]);
+            $this->assertInstanceOf(LookupPayments::class, $tools[2]);
 
             return true;
         });

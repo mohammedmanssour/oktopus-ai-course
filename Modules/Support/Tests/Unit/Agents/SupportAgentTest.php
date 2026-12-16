@@ -5,6 +5,7 @@ namespace Modules\Support\Tests\Unit\Agents;
 use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Prompts\UserText;
 use Modules\Support\Tools\ListTrips;
+use Modules\Support\Tools\LookupPayments;
 use Modules\Support\Tools\LookupTrip;
 use Modules\Users\Models\User;
 use PHPUnit\Framework\Attributes\Test;
@@ -50,17 +51,18 @@ class SupportAgentTest extends TestCase
     }
 
     #[Test]
-    public function with_a_user_it_has_the_tools_that_read_the_trips_of_that_user(): void
+    public function with_a_user_it_has_the_tools_that_read_the_trips_and_the_payments_of_that_user(): void
     {
         $tools = [...(new SupportAgent(User::factory()->make()))->tools()];
 
-        $this->assertCount(2, $tools);
+        $this->assertCount(3, $tools);
         $this->assertInstanceOf(LookupTrip::class, $tools[0]);
         $this->assertInstanceOf(ListTrips::class, $tools[1]);
+        $this->assertInstanceOf(LookupPayments::class, $tools[2]);
     }
 
     #[Test]
-    public function the_description_of_each_tool_names_the_other_tool(): void
+    public function the_description_of_each_tool_names_the_other_tools(): void
     {
         $tools = [...(new SupportAgent(User::factory()->make()))->tools()];
         $names = array_map(class_basename(...), $tools);

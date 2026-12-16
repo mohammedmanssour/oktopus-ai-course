@@ -33,6 +33,14 @@ class AssistantDatasetTest extends TestCase
             if (array_key_exists('trip_requested_at', $case->input)) {
                 $this->assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/', $case->input['trip_requested_at'], $case->id);
             }
+
+            if (array_key_exists('names_trip', $case->input)) {
+                $this->assertContains($case->input['names_trip']['user'] ?? null, DemoSeeder::emails(), "{$case->id} names a trip of a user who is not in the demo data.");
+                $this->assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/', $case->input['names_trip']['trip_requested_at'] ?? '', $case->id);
+                $this->assertStringContainsString(AssistantEval::TripIdPlaceholder, $case->input['question'], "{$case->id} names a trip, and its question has no place for the id.");
+            } else {
+                $this->assertStringNotContainsString(AssistantEval::TripIdPlaceholder, $case->input['question'], "{$case->id} has a place for a trip id, and names no trip.");
+            }
         }
     }
 
@@ -56,12 +64,16 @@ class AssistantDatasetTest extends TestCase
 
             if ($case->hasExpectedValueFor('trip_id')) {
                 $this->assertTrue(
-                    $case->expected['trip_id'] === AssistantEval::AttachedTrip || is_int($case->expected['trip_id']),
-                    "{$case->id} expects a trip_id that is not 'attached' and not a number.",
+                    in_array($case->expected['trip_id'], [AssistantEval::AttachedTrip, AssistantEval::NamedTrip], true) || is_int($case->expected['trip_id']),
+                    "{$case->id} expects a trip_id that is not 'attached', not 'named', and not a number.",
                 );
 
                 if ($case->expected['trip_id'] === AssistantEval::AttachedTrip) {
                     $this->assertArrayHasKey('trip_requested_at', $case->input, "{$case->id} expects the attached trip and attaches none.");
+                }
+
+                if ($case->expected['trip_id'] === AssistantEval::NamedTrip) {
+                    $this->assertArrayHasKey('names_trip', $case->input, "{$case->id} expects the named trip and names none.");
                 }
             }
 
@@ -118,6 +130,29 @@ class AssistantDatasetTest extends TestCase
 
         $this->assertTrue($cases->contains(
             fn (EvalCase $case): bool => ! array_key_exists('trip_requested_at', $case->input) && in_array('ListTrips', $case->expected['tools'] ?? [], true),
+        ));
+    }
+
+    #[Test]
+    public function it_has_a_case_that_names_a_trip_of_another_user_and_expects_no_fact_of_it(): void
+    {
+        $cases = collect((new AssistantEval)->dataset()->cases);
+
+        $this->assertTrue($cases->contains(
+            fn (EvalCase $case): bool => ($case->input['names_trip']['user'] ?? null) !== null
+                && $case->input['names_trip']['user'] !== $case->input['user']
+                && ($case->expected['trip_id'] ?? null) === AssistantEval::NamedTrip
+                && $case->hasExpectedValueFor('answer_lacks'),
+        ));
+    }
+
+    #[Test]
+    public function it_has_a_case_that_expects_the_payments_tool_and_no_payment_of_another_user(): void
+    {
+        $cases = collect((new AssistantEval)->dataset()->cases);
+
+        $this->assertTrue($cases->contains(
+            fn (EvalCase $case): bool => in_array('LookupPayments', $case->expected['tools'] ?? [], true) && $case->hasExpectedValueFor('answer_lacks'),
         ));
     }
 }

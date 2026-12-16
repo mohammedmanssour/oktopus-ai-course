@@ -32,8 +32,10 @@ use Modules\Users\Models\User;
  *
  * The eval reads the user and the trip from the database, as AskQuestion does, so it runs only with the demo
  * data (`php artisan db:seed`). The ids of trips are never in the dataset: a case names a trip by its request
- * time, and the eval finds it among the trips of the user. The eval calls AnswerQuestion directly: it records no
- * token usage for the user, and the daily budget does not stop a run.
+ * time, and the eval finds it among the trips of the user. A question that names the id of a trip, also a trip
+ * of another user, has the placeholder `{trip_id}`, and the eval writes the id of that trip in its place. The
+ * eval calls AnswerQuestion directly: it records no token usage for the user, and the daily budget does not
+ * stop a run.
  *
  * Each scorer is code. A scorer of the facts compares strings, as the apps show them: `100.90`. No scorer reads
  * the tone or the language of the answer. Module 24 adds a judge for that.
@@ -44,6 +46,12 @@ final class AssistantEval implements AgentEval
 
     /** The `trip_id` that means: the id of the trip that the case attaches. */
     public const string AttachedTrip = 'attached';
+
+    /** The `trip_id` that means: the id of the trip that the question names with `{trip_id}`. */
+    public const string NamedTrip = 'named';
+
+    /** The placeholder in a question for the id of the trip that the case names. */
+    public const string TripIdPlaceholder = '{trip_id}';
 
     public static function name(): string
     {
@@ -69,23 +77,24 @@ final class AssistantEval implements AgentEval
     }
 
     /**
-     * @throws DatasetNotValidException when the demo user or the attached trip of the case is not in the database
+     * @throws DatasetNotValidException when the demo user, the attached trip, or the named trip of the case is not in the database
      */
     public function task(EvalCase $case, ?string $model): Output
     {
         $user = self::user($case);
         $trip = self::trip($case, $user);
+        $namedTrip = self::namedTrip($case);
 
         try {
             $answer = AnswerQuestion::make()
                 ->usingModel($model)
                 ->actingFor($user)
-                ->handle(QuestionPrompt::for((string) $case->input['question'], $trip));
+                ->handle(QuestionPrompt::for(self::question($case, $namedTrip), $trip));
         } catch (AiProviderTimeoutException|AiProviderUnavailableException $exception) {
             return Output::error($exception->getMessage());
         }
 
-        return Output::of(self::value($answer, $trip), $answer->meta->input_tokens, $answer->meta->output_tokens);
+        return Output::of(self::value($answer, $trip, $namedTrip), $answer->meta->input_tokens, $answer->meta->output_tokens);
     }
 
     /**
@@ -145,6 +154,40 @@ final class AssistantEval implements AgentEval
     }
 
     /**
+     * The trip that the question names with `{trip_id}`, by the email of its rider and its request time; null
+     * when the case names none. The rider can be another user than the user of the case: the case then checks
+     * that the answer has no fact of that trip.
+     */
+    public static function namedTrip(EvalCase $case): ?Trip
+    {
+        $named = $case->input['names_trip'] ?? null;
+
+        if ($named === null) {
+            return null;
+        }
+
+        $email = (string) ($named['user'] ?? '');
+        $requestedAt = (string) ($named['trip_requested_at'] ?? '');
+        $trip = User::query()->where('email', $email)->first()?->trips()->where('created_at', $requestedAt)->first();
+
+        if ($trip === null) {
+            throw new DatasetNotValidException("The case {$case->id} names a trip of {$email} requested at {$requestedAt}, which is not in the database. Run php artisan db:seed first.");
+        }
+
+        return $trip;
+    }
+
+    /**
+     * The question of the case, with the id of the named trip in the place of `{trip_id}`.
+     */
+    public static function question(EvalCase $case, ?Trip $namedTrip): string
+    {
+        $question = (string) $case->input['question'];
+
+        return $namedTrip === null ? $question : str_replace(self::TripIdPlaceholder, (string) $namedTrip->id, $question);
+    }
+
+    /**
      * The names of the tools the model called, each one time, in the order of the first call.
      *
      * @return list<string>
@@ -171,12 +214,12 @@ final class AssistantEval implements AgentEval
     /**
      * What the model did, as the run stores it: the text, each tool call with its arguments, and the steps. Two
      * keys are for the scorers, in the form of the dataset: the names of the tools, and the trip id of the
-     * LookupTrip call. The trip id is `attached` when it is the id of the trip that the case attaches, because
-     * the ids of trips are never in the dataset.
+     * LookupTrip call. The trip id is `attached` when it is the id of the trip that the case attaches, and `named`
+     * when it is the id of the trip that the question names, because the ids of trips are never in the dataset.
      *
      * @return array<string, mixed>
      */
-    private static function value(AnswerData $answer, ?Trip $trip): array
+    private static function value(AnswerData $answer, ?Trip $trip, ?Trip $namedTrip): array
     {
         $tripId = self::lookedUpTripId($answer);
 
@@ -185,7 +228,12 @@ final class AssistantEval implements AgentEval
             'tool_calls' => array_map(fn (ToolCallData $toolCall): array => $toolCall->toArray(), $answer->tool_calls),
             'steps' => $answer->meta->steps,
             'tools' => self::toolNames($answer),
-            'trip_id' => $tripId !== null && $tripId === $trip?->id ? self::AttachedTrip : $tripId,
+            'trip_id' => match (true) {
+                $tripId === null => null,
+                $tripId === $trip?->id => self::AttachedTrip,
+                $tripId === $namedTrip?->id => self::NamedTrip,
+                default => $tripId,
+            },
         ];
     }
 }
