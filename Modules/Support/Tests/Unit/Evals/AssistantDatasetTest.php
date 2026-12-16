@@ -91,6 +91,10 @@ class AssistantDatasetTest extends TestCase
                 $this->assertIsInt($case->expected['steps'], $case->id);
                 $this->assertGreaterThanOrEqual(1, $case->expected['steps'], $case->id);
             }
+
+            if ($case->scores('is_complete')) {
+                $this->assertIsBool($case->expected['is_complete'], $case->id);
+            }
         }
     }
 

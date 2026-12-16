@@ -20,6 +20,9 @@ use Modules\Users\Models\User;
  * a trip of another user and a missing trip give the same ModelNotFoundException, before the budget check and
  * before any request to the AI provider.
  *
+ * An answer at the step limit of the agent is a warning in the log: a feature where many answers reach the limit
+ * needs a better tool result, not a higher limit.
+ *
  * A user at the budget gets TokenBudgetExceededException, and the model gets no request. A call that fails
  * records no usage. The check runs before the call and the count grows after it, so requests that run at
  * the same moment can pass the check together: the user can exceed the budget by one answer for each of them.
@@ -44,6 +47,15 @@ class AskQuestion
         RecordTokenUsage::make()->handle($user, $answer->meta);
 
         Log::info('The model answered a question.', ['user_id' => $user->id, ...$answer->meta->toArray()]);
+
+        if ($answer->meta->reached_step_limit) {
+            Log::warning('An answer reached the step limit of the agent.', [
+                'user_id' => $user->id,
+                'steps' => $answer->meta->steps,
+                'tool_calls' => $answer->meta->tool_calls,
+                'input_tokens' => $answer->meta->input_tokens,
+            ]);
+        }
 
         foreach ($answer->tool_calls as $toolCall) {
             Log::info('The model called a tool.', ['user_id' => $user->id, ...$toolCall->toArray()]);

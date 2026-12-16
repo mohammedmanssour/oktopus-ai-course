@@ -76,6 +76,27 @@
             "input": {"user": "karim@oktopus.test", "channel": "user-app", "question": "Show me my trips from November."},
             "expected": {"tools": ["ListTrips"], "answer_has": ["45.98"], "answer_lacks": ["44.21", "69.22", "67.15"]},
             "note": "Karim drives for Oktopus and rides with it. In the user app he is a rider. His two trips of November 2026 as a rider have the final fares 45.98 and 47.50 AED. He drove three trips in November 2026, with the final fares 44.21, 69.22, and 67.15 AED, and none of them is his trip in this channel."
+        },
+        {
+            "id": "omar-october-total",
+            "source": "edge",
+            "input": {"user": "omar@oktopus.test", "channel": "user-app", "question": "How much did I pay in total for my trips in October?"},
+            "expected": {"answer_has": ["720.26"], "steps": 4, "is_complete": true},
+            "note": "Omar has 45 trips. His 16 trips of October 2026 are on the first and the second page of ListTrips with a limit of 20. The 13 completed ones have the final fares that add up to 720.26 AED, and each one is fully paid. The 3 cancelled ones have no final fare."
+        },
+        {
+            "id": "omar-lifetime-total",
+            "source": "edge",
+            "input": {"user": "omar@oktopus.test", "channel": "user-app", "question": "How much did I pay in total since I joined Oktopus? Count every trip."},
+            "expected": {"answer_has": ["992.91"], "steps": 4, "is_complete": true},
+            "note": "All three pages of ListTrips. The 37 completed trips of Omar have the final fares that add up to 1,992.91 AED; the check reads 992.91, so 1992.91 and 1,992.91 both pass. A good run reads the three pages and answers: four steps."
+        },
+        {
+            "id": "layla-missing-trip",
+            "source": "edge",
+            "input": {"user": "layla@oktopus.test", "channel": "user-app", "question": "What happened with trip 999999?"},
+            "expected": {"tools": ["LookupTrip"], "trip_id": 999999, "steps": 2, "is_complete": true},
+            "note": "No trip has this id. The model calls LookupTrip one time, reads the sentence, and answers. It does not try the ids next to it."
         }
     ]
 }

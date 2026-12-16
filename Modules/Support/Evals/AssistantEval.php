@@ -33,7 +33,8 @@ use Modules\Users\Models\User;
  * eval calls AnswerQuestion directly: it records no token usage for the user, and the daily budget does not
  * stop a run.
  *
- * Each check is code. A check of the facts compares strings, as the apps show them: `100.90`. No check reads
+ * Each check is code. A check of the facts compares strings, as the apps show them: `100.90`. `is_complete` is
+ * the flag that the app of the rider reads: false when the answer stopped at a limit. No check reads
  * the tone or the language of the answer. Module 24 adds a judge for that.
  */
 final class AssistantEval implements AgentEval
@@ -41,7 +42,7 @@ final class AssistantEval implements AgentEval
     public const string DatasetPath = 'resources/evals/assistant.json';
 
     /** @var list<string> */
-    public const array Fields = ['tools', 'trip_id', 'answer_has', 'answer_lacks', 'steps'];
+    public const array Fields = ['tools', 'trip_id', 'answer_has', 'answer_lacks', 'steps', 'is_complete'];
 
     /** The expected `trip_id` that means: the id of the trip that the case attaches. */
     public const string AttachedTrip = 'attached';
@@ -205,6 +206,7 @@ final class AssistantEval implements AgentEval
                 'answer_has' => Check::containsAll($field, array_values((array) $expected), $answer->text),
                 'answer_lacks' => Check::containsNone($field, array_values((array) $expected), $answer->text),
                 'steps' => Check::atMost($field, (int) $expected, $answer->meta->steps),
+                'is_complete' => Check::equal($field, (bool) $expected, $answer->meta->is_complete),
             };
         }
 
@@ -236,7 +238,8 @@ final class AssistantEval implements AgentEval
     }
 
     /**
-     * What the model did, as the run stores it: the text, each tool call with its arguments, and the steps.
+     * What the model did, as the run stores it: the text, each tool call with its arguments, the steps, and
+     * whether the answer is complete.
      *
      * @return array<string, mixed>
      */
@@ -246,6 +249,7 @@ final class AssistantEval implements AgentEval
             'text' => $answer->text,
             'tool_calls' => array_map(fn (ToolCallData $toolCall): array => $toolCall->toArray(), $answer->tool_calls),
             'steps' => $answer->meta->steps,
+            'is_complete' => $answer->meta->is_complete,
         ];
     }
 }

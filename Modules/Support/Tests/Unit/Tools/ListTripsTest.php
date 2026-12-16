@@ -34,19 +34,22 @@ class ListTripsTest extends TestCase
         $this->assertStringContainsString('trips of the user, newest first', $description);
         $this->assertStringContainsString('names no trip id', $description);
         $this->assertStringContainsString('Then call LookupTrip', $description);
+        $this->assertStringContainsString('The list has pages', $description);
     }
 
     #[Test]
-    public function its_schema_names_each_trip_status_and_the_bound_of_the_limit(): void
+    public function its_schema_names_each_trip_status_the_bound_of_the_limit_and_the_page(): void
     {
         $schema = (new ObjectSchema((new ListTrips(User::factory()->make()))->schema(new JsonSchemaTypeFactory)))->toSchema();
 
-        $this->assertSame(['status', 'limit'], array_keys($schema['properties']));
+        $this->assertSame(['status', 'limit', 'page'], array_keys($schema['properties']));
         $this->assertSame('string', $schema['properties']['status']['type']);
         $this->assertSame(array_column(TripStatus::cases(), 'value'), $schema['properties']['status']['enum']);
         $this->assertSame('integer', $schema['properties']['limit']['type']);
         $this->assertSame(1, $schema['properties']['limit']['minimum']);
         $this->assertSame(ListTrips::MaxLimit, $schema['properties']['limit']['maximum']);
+        $this->assertSame('integer', $schema['properties']['page']['type']);
+        $this->assertSame(1, $schema['properties']['page']['minimum']);
         $this->assertArrayNotHasKey('required', $schema);
     }
 
@@ -105,6 +108,30 @@ class ListTripsTest extends TestCase
     }
 
     #[Test]
+    public function a_page_returns_the_trips_after_the_trips_of_the_pages_before_it(): void
+    {
+        $user = User::factory()->create();
+        $trips = Trip::factory()->for($user, 'rider')->paid()->count(5)->create()->sortByDesc('id')->pluck('id')->values();
+
+        $first = json_decode((new ListTrips($user))->handle(new Request(['limit' => 2])), true)['data'];
+        $second = json_decode((new ListTrips($user))->handle(new Request(['limit' => 2, 'page' => 2])), true)['data'];
+        $third = json_decode((new ListTrips($user))->handle(new Request(['limit' => 2, 'page' => 3])), true)['data'];
+
+        $this->assertSame($trips->slice(0, 2)->values()->all(), array_column($first, 'id'));
+        $this->assertSame($trips->slice(2, 2)->values()->all(), array_column($second, 'id'));
+        $this->assertSame($trips->slice(4, 1)->values()->all(), array_column($third, 'id'));
+    }
+
+    #[Test]
+    public function a_page_after_the_last_trip_gives_the_sentence(): void
+    {
+        $user = User::factory()->create();
+        Trip::factory()->for($user, 'rider')->paid()->count(2)->create();
+
+        $this->assertSame('The user has no trip that matches.', (new ListTrips($user))->handle(new Request(['limit' => 2, 'page' => 2])));
+    }
+
+    #[Test]
     public function it_returns_only_the_trips_of_the_user(): void
     {
         $user = User::factory()->create();
@@ -160,7 +187,7 @@ class ListTripsTest extends TestCase
      */
     #[Test]
     #[DataProvider('invalidLimitProvider')]
-    public function a_limit_outside_the_bound_or_not_a_number_is_refused(array $arguments, string $message): void
+    public function a_limit_or_a_page_outside_the_bound_or_not_a_number_is_refused(array $arguments, string $message): void
     {
         try {
             (new ListTrips(User::factory()->create()))->handle(new Request($arguments));
@@ -180,6 +207,7 @@ class ListTripsTest extends TestCase
             'Above the page size' => [['limit' => 21], 'The limit field must be between 1 and 20.'],
             'The limit of the failure' => [['limit' => 50], 'The limit field must be between 1 and 20.'],
             'Not a number' => [['limit' => 'ten'], 'The limit field must be an integer.'],
+            'Page zero' => [['page' => 0], 'The page field must be at least 1.'],
         ];
     }
 

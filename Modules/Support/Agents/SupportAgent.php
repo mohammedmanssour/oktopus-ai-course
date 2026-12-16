@@ -2,12 +2,16 @@
 
 namespace Modules\Support\Agents;
 
+use Laravel\Ai\Attributes\MaxSteps;
 use Laravel\Ai\Attributes\MaxTokens;
+use Laravel\Ai\Attributes\RepairToolCalls;
 use Laravel\Ai\Attributes\Timeout;
 use Laravel\Ai\Contracts\Agent;
+use Laravel\Ai\Contracts\HasMiddleware;
 use Laravel\Ai\Contracts\HasTools;
 use Laravel\Ai\Contracts\Tool;
 use Laravel\Ai\Promptable;
+use Modules\Ai\Middleware\AnswerOnTheLastStep;
 use Modules\Support\Agents\Concerns\ReadsInstructionsFile;
 use Modules\Support\Tools\ListTrips;
 use Modules\Support\Tools\LookupPayments;
@@ -30,15 +34,35 @@ use Modules\Users\Models\User;
  * MaxTokens is the most the model may write in one answer; without it the SDK lets Anthropic write 64,000 tokens.
  * Timeout is the seconds the app waits for the AI provider, for each step. It must stay below the time limit of a
  * request (`max_execution_time` in config/octane.php, 30 seconds): above it, PHP stops the request with a 500 first.
+ *
+ * MaxSteps is the most requests to the AI provider in one answer (ADR 0015). Without it, the SDK takes 1.5 times
+ * the count of tools: 5 with three tools, 6 with four. The reason for 5:
+ * - The longest good answer that we measured took 4 steps: three pages of ListTrips, then the answer. The fifth
+ *   step is the answer of a run that wanted more.
+ * - One step took 3 to 5 seconds, so 5 steps take approximately 20 seconds, below the 30 seconds of Octane. The
+ *   worst case is 5 times the timeout, 100 seconds: Module 6 moves the long runs out of the request.
+ * - Each step sends the whole context again: 4 steps took 67,000 input tokens, more than the daily budget of a
+ *   user. The budget stops the next question, not this one. Module 7 makes the tool results smaller.
+ * AnswerOnTheLastStep gives the model no tool on the fifth step, so a run at the limit ends with an answer and not
+ * with an empty text. AnswerData marks that answer as not complete.
+ *
+ * RepairToolCalls: a tool call with a name that no tool has gives the model the names of the tools as its result,
+ * and the run continues. Without it, the SDK throws, and the user gets a 503 for a typing error of the model. The
+ * corrected call uses one of the 5 steps: with an explicit MaxSteps, the SDK adds no step for the repair.
  */
 #[MaxTokens(2000)]
 #[Timeout(20)]
-class SupportAgent implements Agent, HasTools
+#[MaxSteps(self::MaxSteps)]
+#[RepairToolCalls]
+class SupportAgent implements Agent, HasMiddleware, HasTools
 {
     use Promptable,
         ReadsInstructionsFile;
 
     public const string InstructionsPath = 'resources/prompts/support-agent.md';
+
+    /** The most steps of one answer. The reason is in the comment of the class. */
+    public const int MaxSteps = 5;
 
     public function __construct(private readonly ?User $user = null) {}
 
@@ -54,5 +78,15 @@ class SupportAgent implements Agent, HasTools
         }
 
         return [new LookupTrip($this->user), new ListTrips($this->user), new LookupPayments($this->user)];
+    }
+
+    /**
+     * The middleware of each step: on the last step, the model answers and calls no tool.
+     *
+     * @return list<object>
+     */
+    public function middleware(): array
+    {
+        return [new AnswerOnTheLastStep];
     }
 }

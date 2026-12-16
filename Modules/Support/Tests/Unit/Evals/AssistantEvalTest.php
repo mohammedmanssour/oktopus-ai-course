@@ -52,13 +52,13 @@ class AssistantEvalTest extends TestCase
         $result = (new AssistantEval)->run($this->case(), null);
 
         $this->assertTrue($result->passed());
-        $this->assertSame(['tools', 'trip_id', 'answer_has', 'answer_lacks', 'steps'], array_column($result->checks, 'field'));
+        $this->assertSame(['tools', 'trip_id', 'answer_has', 'answer_lacks', 'steps', 'is_complete'], array_column($result->checks, 'field'));
         $this->assertSame(5400, $result->inputTokens);
         $this->assertSame(180, $result->outputTokens);
     }
 
     #[Test]
-    public function the_result_keeps_the_text_the_tool_calls_and_the_steps(): void
+    public function the_result_keeps_the_text_the_tool_calls_the_steps_and_the_completeness(): void
     {
         SupportAgent::fake([$this->lookupTrip(), self::ANSWER]);
 
@@ -68,6 +68,7 @@ class AssistantEvalTest extends TestCase
             'text' => self::ANSWER,
             'tool_calls' => [['name' => 'LookupTrip', 'arguments' => ['trip_id' => $this->trip->id]]],
             'steps' => 2,
+            'is_complete' => true,
         ], $result->answer);
     }
 
@@ -137,7 +138,7 @@ class AssistantEvalTest extends TestCase
     {
         SupportAgent::fake([self::ANSWER]);
 
-        $result = (new AssistantEval)->run($this->case(['tools' => null, 'trip_id' => null, 'steps' => null]), null);
+        $result = (new AssistantEval)->run($this->case(['tools' => null, 'trip_id' => null, 'steps' => null, 'is_complete' => null]), null);
 
         $this->assertTrue($result->passed());
         $this->assertSame(['answer_has', 'answer_lacks'], array_column($result->checks, 'field'));
@@ -293,6 +294,7 @@ class AssistantEvalTest extends TestCase
                 'answer_has' => ['90.40', '100.90'],
                 'answer_lacks' => ['Omar'],
                 'steps' => 2,
+                'is_complete' => true,
                 ...$expected,
             ], fn (mixed $value): bool => $value !== null),
         );

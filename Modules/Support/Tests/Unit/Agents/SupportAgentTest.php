@@ -2,6 +2,9 @@
 
 namespace Modules\Support\Tests\Unit\Agents;
 
+use Laravel\Ai\Attributes\MaxSteps;
+use Laravel\Ai\Attributes\RepairToolCalls;
+use Modules\Ai\Middleware\AnswerOnTheLastStep;
 use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Prompts\UserText;
 use Modules\Support\Tools\ListTrips;
@@ -9,6 +12,7 @@ use Modules\Support\Tools\LookupPayments;
 use Modules\Support\Tools\LookupTrip;
 use Modules\Users\Models\User;
 use PHPUnit\Framework\Attributes\Test;
+use ReflectionClass;
 use Tests\TestCase;
 
 class SupportAgentTest extends TestCase
@@ -72,6 +76,31 @@ class SupportAgentTest extends TestCase
                 $this->assertStringContainsString($other, $tool->description(), class_basename($tool).' does not name '.$other);
             }
         }
+    }
+
+    #[Test]
+    public function its_step_limit_is_five_steps(): void
+    {
+        $attributes = (new ReflectionClass(SupportAgent::class))->getAttributes(MaxSteps::class);
+
+        $this->assertCount(1, $attributes);
+        $this->assertSame(5, SupportAgent::MaxSteps);
+        $this->assertSame(SupportAgent::MaxSteps, $attributes[0]->newInstance()->value);
+    }
+
+    #[Test]
+    public function it_repairs_a_tool_call_with_a_name_that_no_tool_has(): void
+    {
+        $this->assertTrue(RepairToolCalls::isAppliedTo(new SupportAgent));
+    }
+
+    #[Test]
+    public function on_the_last_step_it_answers_and_calls_no_tool(): void
+    {
+        $middleware = (new SupportAgent)->middleware();
+
+        $this->assertCount(1, $middleware);
+        $this->assertInstanceOf(AnswerOnTheLastStep::class, $middleware[0]);
     }
 
     #[Test]
