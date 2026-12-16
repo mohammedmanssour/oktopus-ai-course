@@ -5,10 +5,12 @@ namespace Modules\Support\Tests\Unit\Actions;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Log;
+use Mockery;
 use Modules\Support\Actions\AnswerQuestion;
 use Modules\Support\Actions\AskQuestion;
 use Modules\Support\Actions\RecordTokenUsage;
 use Modules\Support\Data\QuestionData;
+use Modules\Support\Data\ToolCallData;
 use Modules\Support\Exceptions\AiProviderUnavailableException;
 use Modules\Support\Exceptions\TokenBudgetExceededException;
 use Modules\Support\Models\QuestionTokenUsage;
@@ -113,6 +115,25 @@ class AskQuestionTest extends TestCase
             'steps' => 1,
             'tool_calls' => 0,
         ]);
+
+        AskQuestion::make()->handle($user, $this->question());
+    }
+
+    #[Test]
+    public function it_logs_each_tool_call_with_its_arguments(): void
+    {
+        $user = User::factory()->create();
+        $answer = $this->answer(9100, 420);
+        $answer->meta->steps = 3;
+        $answer->meta->tool_calls = 2;
+        $answer->tool_calls = [
+            ToolCallData::fromArray(['name' => 'ListTrips', 'arguments' => ['status' => 'cancelled', 'limit' => 50]]),
+            ToolCallData::fromArray(['name' => 'ListTrips', 'arguments' => ['status' => 'cancelled', 'limit' => 20]]),
+        ];
+        AnswerQuestion::partialMock()->shouldReceive('handle')->andReturn($answer);
+        Log::shouldReceive('info')->once()->with('The model answered a question.', Mockery::type('array'));
+        Log::shouldReceive('info')->once()->with('The model called a tool.', ['user_id' => $user->id, 'name' => 'ListTrips', 'arguments' => ['status' => 'cancelled', 'limit' => 50]]);
+        Log::shouldReceive('info')->once()->with('The model called a tool.', ['user_id' => $user->id, 'name' => 'ListTrips', 'arguments' => ['status' => 'cancelled', 'limit' => 20]]);
 
         AskQuestion::make()->handle($user, $this->question());
     }

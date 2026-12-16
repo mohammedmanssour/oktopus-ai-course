@@ -4,12 +4,14 @@ namespace Modules\Support\Tests\Unit\Tools;
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\JsonSchema\JsonSchemaTypeFactory;
+use Illuminate\Validation\ValidationException;
 use Laravel\Ai\ObjectSchema;
 use Laravel\Ai\Tools\Request;
 use Laravel\Ai\Tools\ToolNameResolver;
 use Modules\Support\Tools\LookupTrip;
 use Modules\Trips\Models\Trip;
 use Modules\Users\Models\User;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
@@ -54,9 +56,9 @@ class LookupTripTest extends TestCase
         $data = json_decode($result, true)['data'];
         $this->assertSame($trip->id, $data['id']);
         $this->assertSame('completed', $data['status']);
-        $this->assertSame($trip->final_fare?->toDecimal(), $data['final_fare']['decimal']);
+        $this->assertSame($trip->final_fare?->toDecimal(), (float) $data['final_fare']['decimal']);
         $this->assertCount(1, $data['payments']['data']);
-        $this->assertSame($trip->final_fare?->toDecimal(), $data['payments']['data'][0]['amount']['decimal']);
+        $this->assertSame($trip->final_fare?->toDecimal(), (float) $data['payments']['data'][0]['amount']['decimal']);
         $this->assertSame(
             fractal()->item($trip->fresh(['city', 'payments']))->transformWith(Trip::transformer())->parseIncludes('payments')->toJson(),
             $result,
@@ -93,5 +95,32 @@ class LookupTripTest extends TestCase
         $result = (new LookupTrip(User::factory()->create()))->handle(new Request(['trip_id' => 999999]));
 
         $this->assertSame('No trip with the id 999999 belongs to this user.', $result);
+    }
+
+    /**
+     * @param  array<string, mixed>  $arguments
+     */
+    #[Test]
+    #[DataProvider('invalidArgumentsProvider')]
+    public function a_trip_id_that_is_missing_not_a_number_or_below_one_is_refused_before_any_query(array $arguments, string $message): void
+    {
+        try {
+            (new LookupTrip(User::factory()->create()))->handle(new Request($arguments));
+            $this->fail('The tool did not throw.');
+        } catch (ValidationException $exception) {
+            $this->assertSame([$message], $exception->validator->errors()->all());
+        }
+    }
+
+    /**
+     * @return array<string, array{array<string, mixed>, string}>
+     */
+    public static function invalidArgumentsProvider(): array
+    {
+        return [
+            'No trip id' => [[], 'The trip id field is required.'],
+            'A trip id that is text' => [['trip_id' => 'the airport trip'], 'The trip id field must be an integer.'],
+            'A trip id of zero' => [['trip_id' => 0], 'The trip id field must be at least 1.'],
+        ];
     }
 }
