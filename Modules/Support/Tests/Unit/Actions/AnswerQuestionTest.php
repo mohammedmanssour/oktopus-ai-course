@@ -20,6 +20,7 @@ use Modules\Support\Tools\LookupTrip;
 use Modules\Trips\Models\Trip;
 use Modules\Users\Models\User;
 use PHPUnit\Framework\Attributes\Test;
+use RuntimeException;
 use Tests\TestCase;
 
 class AnswerQuestionTest extends TestCase
@@ -276,5 +277,14 @@ class AnswerQuestionTest extends TestCase
         } catch (AiProviderUnavailableException $exception) {
             $this->assertInstanceOf(RateLimitedException::class, $exception->getPrevious());
         }
+    }
+
+    #[Test]
+    public function an_exception_that_is_not_an_error_of_the_ai_provider_comes_back_unchanged(): void
+    {
+        $exception = new RuntimeException('The database is not available.');
+
+        $this->assertSame($exception, AnswerQuestion::providerError($exception));
+        $this->assertInstanceOf(AiProviderTimeoutException::class, AnswerQuestion::providerError(ProviderConnectionException::forProvider('anthropic')));
     }
 }

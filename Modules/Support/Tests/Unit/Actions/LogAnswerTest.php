@@ -1,0 +1,74 @@
+<?php
+
+namespace Modules\Support\Tests\Unit\Actions;
+
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Log;
+use Mockery;
+use Modules\Support\Actions\LogAnswer;
+use Modules\Support\Data\ToolCallData;
+use Modules\Support\Tests\Support\MakesAnswers;
+use Modules\Users\Models\User;
+use PHPUnit\Framework\Attributes\Test;
+use Tests\TestCase;
+
+class LogAnswerTest extends TestCase
+{
+    use MakesAnswers,
+        RefreshDatabase;
+
+    #[Test]
+    public function it_logs_the_usage_and_the_steps_and_not_the_text(): void
+    {
+        $user = User::factory()->create();
+        Log::shouldReceive('info')->once()->with('The model answered a question.', [
+            'user_id' => $user->id,
+            'model' => 'claude-sonnet-5-5',
+            'input_tokens' => 65,
+            'output_tokens' => 596,
+            'is_complete' => true,
+            'steps' => 1,
+            'tool_calls' => 0,
+            'reached_step_limit' => false,
+        ]);
+        Log::shouldReceive('warning')->never();
+
+        LogAnswer::make()->handle($user, $this->answer(65, 596));
+    }
+
+    #[Test]
+    public function an_answer_at_the_step_limit_is_a_warning(): void
+    {
+        $user = User::factory()->create();
+        $answer = $this->answer(77527, 1001, isComplete: false, reachedStepLimit: true);
+        $answer->meta->steps = 5;
+        $answer->meta->tool_calls = 6;
+        Log::shouldReceive('info')->once()->with('The model answered a question.', Mockery::type('array'));
+        Log::shouldReceive('warning')->once()->with('An answer reached the step limit of the agent.', [
+            'user_id' => $user->id,
+            'steps' => 5,
+            'tool_calls' => 6,
+            'input_tokens' => 77527,
+        ]);
+
+        LogAnswer::make()->handle($user, $answer);
+    }
+
+    #[Test]
+    public function it_logs_each_tool_call_with_its_arguments(): void
+    {
+        $user = User::factory()->create();
+        $answer = $this->answer(9100, 420);
+        $answer->meta->steps = 3;
+        $answer->meta->tool_calls = 2;
+        $answer->tool_calls = [
+            ToolCallData::fromArray(['name' => 'ListTrips', 'arguments' => ['status' => 'cancelled', 'limit' => 50]]),
+            ToolCallData::fromArray(['name' => 'ListTrips', 'arguments' => ['status' => 'cancelled', 'limit' => 20]]),
+        ];
+        Log::shouldReceive('info')->once()->with('The model answered a question.', Mockery::type('array'));
+        Log::shouldReceive('info')->once()->with('The model called a tool.', ['user_id' => $user->id, 'name' => 'ListTrips', 'arguments' => ['status' => 'cancelled', 'limit' => 50]]);
+        Log::shouldReceive('info')->once()->with('The model called a tool.', ['user_id' => $user->id, 'name' => 'ListTrips', 'arguments' => ['status' => 'cancelled', 'limit' => 20]]);
+
+        LogAnswer::make()->handle($user, $answer);
+    }
+}

@@ -140,6 +140,17 @@ class EvalCommandTest extends TestCase
         $this->assertSame(EvalCaseStatus::Passed, $passed->status);
         $this->assertSame(5, count($passed->checks ?? []));
         $this->assertSame([9040, 10090], $passed->answer['amounts'] ?? null);
+        $this->assertNull($passed->first_text_ms);
+    }
+
+    #[Test]
+    public function a_run_of_an_eval_that_reads_no_stream_has_no_line_of_the_times(): void
+    {
+        $this->agentAnswersFromTheDataset();
+
+        $this->runEval()
+            ->doesntExpectOutputToContain('Time to the first text')
+            ->assertSuccessful();
     }
 
     #[Test]

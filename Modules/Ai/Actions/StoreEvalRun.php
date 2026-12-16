@@ -76,6 +76,7 @@ class StoreEvalRun
             'output_tokens' => $result->output->outputTokens,
             'cost_usd' => round($result->costUsd, 6),
             'duration_ms' => $result->durationMs,
+            'first_text_ms' => $result->output->firstTextMs,
         ];
     }
 }

@@ -1,0 +1,217 @@
+<?php
+
+namespace Modules\Support\Tests\Feature\Http\Controllers;
+
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Testing\TestResponse;
+use Laravel\Ai\Exceptions\ProviderConnectionException;
+use Laravel\Ai\Responses\Data\ToolCall;
+use Modules\Support\Actions\RecordTokenUsage;
+use Modules\Support\Agents\SupportAgent;
+use Modules\Support\Models\QuestionTokenUsage;
+use Modules\Support\Tests\Support\MakesAnswers;
+use Modules\Trips\Models\Trip;
+use Modules\Users\Enums\Channel;
+use Modules\Users\Enums\Role;
+use Modules\Users\Models\User;
+use Modules\Users\Tests\Support\CreatesUsersWithRoles;
+use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
+use Symfony\Component\HttpFoundation\Response;
+use Tests\TestCase;
+
+class ChatControllerTest extends TestCase
+{
+    use CreatesUsersWithRoles,
+        MakesAnswers,
+        RefreshDatabase;
+
+    private const string QUESTION = 'Why is my final fare higher than the estimate?';
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        config(['support.questions.daily_token_budget' => 10000]);
+    }
+
+    #[Test]
+    public function a_user_gets_the_answer_as_a_stream_in_the_protocol_of_the_vercel_ai_sdk(): void
+    {
+        SupportAgent::fake([$this->textResponse(self::AnswerText, 5400, 180)]);
+
+        $response = $this->chat(User::factory()->create())
+            ->assertOk()
+            ->assertHeader('Content-Type', 'text/event-stream; charset=utf-8')
+            ->assertHeader('x-vercel-ai-ui-message-stream', 'v1')
+            ->assertHeader('X-Accel-Buffering', 'no');
+
+        $parts = $this->parts($response);
+        $this->assertSame(['start', 'start-step', 'text-start'], array_column(array_slice($parts, 0, 3), 'type'));
+        $this->assertSame(self::AnswerText, implode('', array_column(array_filter($parts, fn (mixed $part): bool => ($part['type'] ?? null) === 'text-delta'), 'delta')));
+        [$finishStep, $finish, $done] = array_slice($parts, -3);
+        $this->assertSame(['type' => 'finish-step'], $finishStep);
+        $this->assertIsArray($finish);
+        $this->assertSame('finish', $finish['type']);
+        $this->assertSame(['inputTokens' => 5400, 'outputTokens' => 180], array_intersect_key($finish['messageMetadata']['usage'], ['inputTokens' => 0, 'outputTokens' => 0]));
+        $this->assertSame('[DONE]', $done);
+    }
+
+    #[Test]
+    public function no_part_names_the_model_or_the_ai_provider(): void
+    {
+        SupportAgent::fake([$this->textResponse()]);
+
+        $body = $this->chat(User::factory()->create())->assertOk()->streamedContent();
+
+        $this->assertStringNotContainsString('claude', $body);
+        $this->assertStringNotContainsString('anthropic', $body);
+    }
+
+    #[Test]
+    public function the_stream_has_each_tool_call_with_its_arguments_and_its_result_for_the_user(): void
+    {
+        $user = User::factory()->create();
+        $trip = Trip::factory()->for($user, 'rider')->paid()->create();
+        SupportAgent::fake([new ToolCall('call-1', 'LookupTrip', ['trip_id' => $trip->id]), $this->textResponse()]);
+
+        $parts = $this->parts($this->chat($user, tripId: $trip->id)->assertOk());
+
+        $this->assertContains(['type' => 'tool-input-available', 'toolCallId' => 'call-1', 'toolName' => 'LookupTrip', 'input' => ['trip_id' => $trip->id]], $parts);
+        $output = array_values(array_filter($parts, fn (mixed $part): bool => ($part['type'] ?? null) === 'tool-output-available'));
+        $this->assertCount(1, $output);
+        $this->assertSame($trip->id, json_decode($output[0]['output'], true)['data']['id']);
+        $this->assertCount(2, array_filter($parts, fn (mixed $part): bool => ($part['type'] ?? null) === 'start-step'));
+    }
+
+    #[Test]
+    public function the_usage_of_the_stream_counts_in_the_daily_budget(): void
+    {
+        $user = User::factory()->create();
+        SupportAgent::fake([$this->textResponse(self::AnswerText, 5400, 180)]);
+
+        $this->chat($user)->assertOk()->streamedContent();
+
+        $this->assertSame(5580, QuestionTokenUsage::usedToday($user));
+    }
+
+    #[Test]
+    public function a_trip_of_another_user_gives_404_before_the_stream_and_the_model_gets_no_request(): void
+    {
+        SupportAgent::fake([$this->textResponse()]);
+
+        $this->chat(User::factory()->create(), tripId: Trip::factory()->paid()->create()->id)
+            ->assertNotFound()
+            ->assertHeader('Content-Type', 'application/json');
+
+        SupportAgent::assertNeverPrompted();
+    }
+
+    #[Test]
+    public function a_user_at_the_daily_token_budget_gets_429_before_the_stream_and_the_model_gets_no_request(): void
+    {
+        $this->travelTo('2026-12-11 18:00:00');
+        SupportAgent::fake([$this->textResponse()]);
+        $user = User::factory()->create();
+        RecordTokenUsage::make()->handle($user, $this->answer(9000, 1000)->meta);
+
+        $this->chat($user)
+            ->assertTooManyRequests()
+            ->assertHeader('Retry-After', 21600)
+            ->assertJsonPath('message', 'You reached the limit of questions for today. Try again after 2026-12-12T00:00:00+00:00.');
+
+        SupportAgent::assertNeverPrompted();
+    }
+
+    #[Test]
+    public function a_request_without_a_question_gives_422_and_the_model_gets_no_request(): void
+    {
+        SupportAgent::fake([$this->textResponse()]);
+
+        $this->chat(User::factory()->create(), question: '')
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['question']);
+
+        SupportAgent::assertNeverPrompted();
+    }
+
+    #[Test]
+    public function a_guest_is_unauthenticated(): void
+    {
+        SupportAgent::fake([$this->textResponse()]);
+
+        $this->postJson(route('support.chat'), ['question' => self::QUESTION])->assertUnauthorized();
+
+        SupportAgent::assertNeverPrompted();
+    }
+
+    #[Test]
+    #[TestWith([Channel::DriverApp, Role::Driver])]
+    #[TestWith([Channel::AdminPanel, Role::Admin])]
+    public function a_driver_app_or_admin_panel_token_is_forbidden(Channel $channel, Role $role): void
+    {
+        SupportAgent::fake([$this->textResponse()]);
+
+        $this->chat($this->userWithRole($role), channel: $channel)->assertForbidden();
+
+        SupportAgent::assertNeverPrompted();
+    }
+
+    #[Test]
+    public function an_error_of_the_ai_provider_after_the_start_is_one_error_part_with_a_masked_text(): void
+    {
+        $user = User::factory()->create();
+        SupportAgent::fake(fn () => throw new ProviderConnectionException('Rate limit of org-123 exceeded.'));
+
+        $response = $this->chat($user)->assertOk();
+        $parts = $this->parts($response);
+
+        $this->assertContains(['type' => 'error', 'errorText' => 'An error occurred.'], $parts);
+        $this->assertStringNotContainsString('org-123', $response->streamedContent());
+        $this->assertSame('[DONE]', $parts[count($parts) - 1]);
+        $this->assertSame(0, QuestionTokenUsage::usedToday($user));
+    }
+
+    #[Test]
+    public function the_chat_and_the_questions_route_share_the_rate_limit(): void
+    {
+        config(['support.questions.rate_limit_per_hour' => 2]);
+        SupportAgent::fake([$this->textResponse(), $this->textResponse()]);
+        $user = User::factory()->create();
+
+        $this->chat($user)->assertOk()->assertHeader('X-RateLimit-Remaining', 1);
+        $this->app['auth']->forgetGuards();
+        $this->withToken($this->tokenFor($user, Channel::UserApp))
+            ->postJson(route('support.questions.store'), ['question' => self::QUESTION])
+            ->assertCreated()
+            ->assertHeader('X-RateLimit-Remaining', 0);
+
+        $this->chat($user)->assertTooManyRequests();
+    }
+
+    /**
+     * @return TestResponse<Response>
+     */
+    private function chat(User $user, string $question = self::QUESTION, Channel $channel = Channel::UserApp, ?int $tripId = null): TestResponse
+    {
+        $this->app['auth']->forgetGuards();
+
+        return $this->withToken($this->tokenFor($user, $channel))
+            ->postJson(route('support.chat'), array_filter(['question' => $question, 'trip_id' => $tripId], fn (mixed $value): bool => $value !== null));
+    }
+
+    /**
+     * The parts of the stream, in order: each `data:` line as an array, and the last one as the string `[DONE]`.
+     *
+     * @param  TestResponse<Response>  $response
+     * @return list<array<string, mixed>|string>
+     */
+    private function parts(TestResponse $response): array
+    {
+        return array_map(function (string $frame): array|string {
+            $data = substr($frame, strlen('data: '));
+
+            return $data === '[DONE]' ? $data : json_decode($data, true);
+        }, explode("\n\n", trim($response->streamedContent())));
+    }
+}

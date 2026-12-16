@@ -26,6 +26,7 @@ use Modules\Ai\Enums\EvalCaseStatus;
  * @property int $output_tokens
  * @property ?float $cost_usd the cost of the request in USD; null for a case stored before the price table existed
  * @property int $duration_ms the time of the request to the AI provider
+ * @property ?int $first_text_ms the time to the first text of the answer, for an eval that reads a stream; null for another eval
  * @property ?Carbon $created_at
  * @property ?Carbon $updated_at
  * @property-read EvalRun $run
@@ -50,6 +51,7 @@ class EvalCaseResult extends Model
         'output_tokens',
         'cost_usd',
         'duration_ms',
+        'first_text_ms',
     ];
 
     /**

@@ -21,6 +21,7 @@ final class Output
      * @param  ?array<string, mixed>  $value  the value of each field in the answer of the model, in the form of the dataset; null when there is no answer to score
      * @param  ?string  $failureReason  why the app refused the answer, for the status NotValid
      * @param  ?string  $error  the error of the AI provider, for the status Error
+     * @param  ?int  $firstTextMs  the time to the first text of the answer, for an eval that reads a stream: the task measures it
      */
     private function __construct(
         public readonly CaseStatus $status,
@@ -29,16 +30,18 @@ final class Output
         public readonly ?string $error,
         public readonly int $inputTokens,
         public readonly int $outputTokens,
+        public readonly ?int $firstTextMs = null,
     ) {}
 
     /**
-     * The model answered, and the app accepted the answer.
+     * The model answered, and the app accepted the answer. A task that reads the answer as a stream gives the time
+     * to its first text. Null when the answer has no text.
      *
      * @param  array<string, mixed>  $value  the value of each field in the answer of the model, in the form of the dataset
      */
-    public static function of(array $value, int $inputTokens, int $outputTokens): self
+    public static function of(array $value, int $inputTokens, int $outputTokens, ?int $firstTextMs = null): self
     {
-        return new self(CaseStatus::Accepted, $value, null, null, $inputTokens, $outputTokens);
+        return new self(CaseStatus::Accepted, $value, null, null, $inputTokens, $outputTokens, $firstTextMs);
     }
 
     /**

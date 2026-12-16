@@ -97,6 +97,17 @@ final class RunReport
         return $this->tokensLine($summary->inputTokens(), $summary->outputTokens(), $durationMs, $summary->costUsd());
     }
 
+    /**
+     * The times of a run of an eval that reads a stream. Null for a run with no time to the first text.
+     */
+    public function times(RunSummary $summary): ?string
+    {
+        return $this->timesLine(
+            array_values($summary->results->map(fn (CaseResult $result): ?int => $result->output->firstTextMs)->all()),
+            array_values($summary->results->map(fn (CaseResult $result): int => $result->durationMs)->all()),
+        );
+    }
+
     private function marks(CaseResult $result): string
     {
         return implode('  ', array_map(function (string $field) use ($result): string {

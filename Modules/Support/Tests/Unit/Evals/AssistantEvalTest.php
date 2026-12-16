@@ -14,6 +14,7 @@ use Modules\Ai\Exceptions\DatasetNotValidException;
 use Modules\Shared\Support\Money;
 use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Evals\AssistantEval;
+use Modules\Support\Models\QuestionTokenUsage;
 use Modules\Support\Tests\Support\MakesAnswers;
 use Modules\Trips\Models\Trip;
 use Modules\Users\Models\User;
@@ -248,6 +249,41 @@ class AssistantEvalTest extends TestCase
 
         $this->assertFalse($result->hasAnswer());
         $this->assertSame('The assistant did not answer in time. Try again.', $result->output->error);
+    }
+
+    #[Test]
+    public function the_eval_reads_the_answer_as_a_stream_and_keeps_the_time_to_the_first_text(): void
+    {
+        SupportAgent::fake([$this->lookupTrip(), self::ANSWER]);
+
+        $result = $this->runCase($this->case());
+
+        $this->assertTrue($result->passed());
+        $this->assertIsInt($result->output->firstTextMs);
+        $this->assertGreaterThanOrEqual(0, $result->output->firstTextMs);
+    }
+
+    #[Test]
+    public function an_answer_without_text_has_no_time_to_the_first_text(): void
+    {
+        SupportAgent::fake(['']);
+
+        $result = $this->runCase($this->case(['tools' => null, 'trip_id' => null, 'answer_has' => null, 'answer_lacks' => null, 'steps' => 1]));
+
+        $this->assertTrue($result->passed());
+        $this->assertNull($result->output->firstTextMs);
+    }
+
+    #[Test]
+    public function the_eval_records_no_token_usage_for_the_user(): void
+    {
+        config(['support.questions.daily_token_budget' => 1]);
+        SupportAgent::fake([$this->lookupTrip(), $this->textResponse(self::ANSWER, 5400, 180)]);
+
+        $result = $this->runCase($this->case());
+
+        $this->assertSame(5400, $result->output->inputTokens);
+        $this->assertSame(0, QuestionTokenUsage::query()->count());
     }
 
     #[Test]

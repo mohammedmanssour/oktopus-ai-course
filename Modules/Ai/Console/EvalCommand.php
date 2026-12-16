@@ -154,6 +154,13 @@ class EvalCommand extends Command
         $this->line($report->totals($summary));
         $this->line($report->fieldScores($summary));
         $this->line($report->usage($summary, $run->durationMs));
+
+        $times = $report->times($summary);
+
+        if ($times !== null) {
+            $this->line($times);
+        }
+
         $this->line(sprintf('Estimated cost: %s. Real cost: %s.', $this->usd($estimate->usd), $this->usd($summary->costUsd())));
         $this->line(sprintf(
             'Stored as run %d: instructions %s, dataset %s, model %s, %s. Read it with ai:eval:show %d.',
