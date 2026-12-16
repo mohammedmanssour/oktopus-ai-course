@@ -24,7 +24,10 @@ class AgentResponseMetaData
     /** The tokens the model wrote, in all steps. */
     public int $output_tokens;
 
-    /** False when the answer stopped at the output limit, in the middle of the text. */
+    /**
+     * False when the answer stopped at a limit: the output limit, in the middle of the text, or the step limit,
+     * before the model read everything it asked for. The app shows such an answer as partial.
+     */
     public bool $is_complete;
 
     /** The requests to the AI provider that the answer took: one, plus one for each round of tool calls. */
@@ -33,15 +36,28 @@ class AgentResponseMetaData
     /** The tool calls of the model, in all steps. */
     public int $tool_calls = 0;
 
-    public static function fromAgentResponse(SdkAgentResponse $response): static
+    /** True when the run used the last step that the agent permits: the model had no tool on that step. */
+    public bool $reached_step_limit = false;
+
+    /**
+     * The step limit of the agent tells this object where the limit is: the response of the SDK does not say it.
+     * Without it, only a last step that ended with tool calls counts as the limit: the SDK refused those calls.
+     */
+    public static function fromAgentResponse(SdkAgentResponse $response, ?int $maxSteps = null): static
     {
+        $steps = max(1, $response->steps->count());
+        $reachedStepLimit = $response->steps->last()?->finishReason === FinishReason::ToolCalls
+            || ($maxSteps !== null && $steps >= $maxSteps);
+
         return static::fromArray([
             'model' => $response->meta->model,
             'input_tokens' => $response->usage->inputTokens,
             'output_tokens' => $response->usage->outputTokens,
-            'is_complete' => $response->steps->doesntContain(fn (Step $step): bool => $step->finishReason === FinishReason::Length),
-            'steps' => max(1, $response->steps->count()),
+            'is_complete' => ! $reachedStepLimit
+                && $response->steps->doesntContain(fn (Step $step): bool => $step->finishReason === FinishReason::Length),
+            'steps' => $steps,
             'tool_calls' => $response->toolCalls->count(),
+            'reached_step_limit' => $reachedStepLimit,
         ]);
     }
 }

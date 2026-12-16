@@ -114,9 +114,32 @@ class AskQuestionTest extends TestCase
             'is_complete' => true,
             'steps' => 1,
             'tool_calls' => 0,
+            'reached_step_limit' => false,
         ]);
 
         AskQuestion::make()->handle($user, $this->question());
+    }
+
+    #[Test]
+    public function an_answer_at_the_step_limit_is_a_warning_in_the_log_and_its_usage_is_recorded(): void
+    {
+        $user = User::factory()->create();
+        $answer = $this->answer(77527, 1001, isComplete: false, reachedStepLimit: true);
+        $answer->meta->steps = 5;
+        $answer->meta->tool_calls = 6;
+        AnswerQuestion::partialMock()->shouldReceive('handle')->andReturn($answer);
+        Log::shouldReceive('info')->once()->with('The model answered a question.', Mockery::type('array'));
+        Log::shouldReceive('warning')->once()->with('An answer reached the step limit of the agent.', [
+            'user_id' => $user->id,
+            'steps' => 5,
+            'tool_calls' => 6,
+            'input_tokens' => 77527,
+        ]);
+
+        $asked = AskQuestion::make()->handle($user, $this->question());
+
+        $this->assertFalse($asked->answer->meta->is_complete);
+        $this->assertSame(77527 + 1001, QuestionTokenUsage::usedToday($user));
     }
 
     #[Test]

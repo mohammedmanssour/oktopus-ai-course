@@ -37,7 +37,8 @@ use Modules\Users\Models\User;
  * eval calls AnswerQuestion directly: it records no token usage for the user, and the daily budget does not
  * stop a run.
  *
- * Each scorer is code. A scorer of the facts compares strings, as the apps show them: `100.90`. No scorer reads
+ * Each scorer is code. A scorer of the facts compares strings, as the apps show them: `100.90`. `is_complete` is
+ * the flag that the app of the rider reads: false when the answer stopped at a limit. No scorer reads
  * the tone or the language of the answer. Module 24 adds a judge for that.
  */
 final class AssistantEval implements AgentEval
@@ -99,7 +100,8 @@ final class AssistantEval implements AgentEval
 
     /**
      * The tools compare as a list in any order, and the trip id has one correct value. The two scorers of the
-     * facts read the text of the answer. The steps have a limit, and not one correct number.
+     * facts read the text of the answer. The steps have a limit, and not one correct number. The flag of a
+     * complete answer has one correct value.
      */
     public function scorers(): array
     {
@@ -109,6 +111,7 @@ final class AssistantEval implements AgentEval
             ContainsAll::field('answer_has')->in('text'),
             ContainsNone::field('answer_lacks')->in('text'),
             AtMost::field('steps'),
+            ExactMatch::field('is_complete'),
         ];
     }
 
@@ -212,10 +215,11 @@ final class AssistantEval implements AgentEval
     }
 
     /**
-     * What the model did, as the run stores it: the text, each tool call with its arguments, and the steps. Two
-     * keys are for the scorers, in the form of the dataset: the names of the tools, and the trip id of the
-     * LookupTrip call. The trip id is `attached` when it is the id of the trip that the case attaches, and `named`
-     * when it is the id of the trip that the question names, because the ids of trips are never in the dataset.
+     * What the model did, as the run stores it: the text, each tool call with its arguments, the steps, and
+     * whether the answer is complete. Two keys are for the scorers, in the form of the dataset: the names of the
+     * tools, and the trip id of the LookupTrip call. The trip id is `attached` when it is the id of the trip that
+     * the case attaches, and `named` when it is the id of the trip that the question names, because the ids of
+     * trips are never in the dataset.
      *
      * @return array<string, mixed>
      */
@@ -227,6 +231,7 @@ final class AssistantEval implements AgentEval
             'text' => $answer->text,
             'tool_calls' => array_map(fn (ToolCallData $toolCall): array => $toolCall->toArray(), $answer->tool_calls),
             'steps' => $answer->meta->steps,
+            'is_complete' => $answer->meta->is_complete,
             'tools' => self::toolNames($answer),
             'trip_id' => match (true) {
                 $tripId === null => null,

@@ -16,11 +16,11 @@ class AgentResponse
     public AgentResponseMetaData $meta;
 
     /**
-     * Sets the meta from the response of the SDK.
+     * Sets the meta from the response of the SDK, with the step limit of the agent when it has tools.
      */
-    public function enrichWithMetaData(SdkAgentResponse $response): static
+    public function enrichWithMetaData(SdkAgentResponse $response, ?int $maxSteps = null): static
     {
-        $this->meta = AgentResponseMetaData::fromAgentResponse($response);
+        $this->meta = AgentResponseMetaData::fromAgentResponse($response, $maxSteps);
 
         return $this;
     }

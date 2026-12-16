@@ -35,6 +35,35 @@ class AnswerDataTest extends TestCase
     }
 
     #[Test]
+    public function an_answer_whose_last_step_ended_with_tool_calls_reached_the_step_limit_and_is_not_complete(): void
+    {
+        $answer = AnswerData::fromAgentResponse($this->agentResponse('', FinishReason::ToolCalls, 14601, 120));
+
+        $this->assertSame('', $answer->text);
+        $this->assertTrue($answer->meta->reached_step_limit);
+        $this->assertFalse($answer->meta->is_complete);
+    }
+
+    #[Test]
+    public function an_answer_that_used_each_step_of_the_limit_reached_it_and_is_not_complete(): void
+    {
+        $answer = AnswerData::fromAgentResponse($this->agentResponseWithToolCall('ListTrips', ['limit' => 20], '{"data":[]}'), maxSteps: 2);
+
+        $this->assertSame(self::AnswerText, $answer->text);
+        $this->assertTrue($answer->meta->reached_step_limit);
+        $this->assertFalse($answer->meta->is_complete);
+    }
+
+    #[Test]
+    public function an_answer_below_the_step_limit_is_complete(): void
+    {
+        $answer = AnswerData::fromAgentResponse($this->agentResponseWithToolCall('ListTrips', ['limit' => 20], '{"data":[]}'), maxSteps: 3);
+
+        $this->assertFalse($answer->meta->reached_step_limit);
+        $this->assertTrue($answer->meta->is_complete);
+    }
+
+    #[Test]
     public function an_answer_with_a_tool_call_keeps_the_call_and_counts_the_steps_and_the_tokens_of_each_step(): void
     {
         $answer = AnswerData::fromAgentResponse($this->agentResponseWithToolCall('LookupTrip', ['trip_id' => 236], '{"data":{"id":236}}'));

@@ -25,7 +25,7 @@ trait MakesAnswers
      * The answer that AnswerQuestion returns, with its meta. A test of the action above it uses this one.
      * An answer without tools has one step and no tool call.
      */
-    protected function answer(int $inputTokens = 65, int $outputTokens = 596, bool $isComplete = true): AnswerData
+    protected function answer(int $inputTokens = 65, int $outputTokens = 596, bool $isComplete = true, bool $reachedStepLimit = false): AnswerData
     {
         return AnswerData::fromArray([
             'text' => self::AnswerText,
@@ -36,6 +36,7 @@ trait MakesAnswers
                 'is_complete' => $isComplete,
                 'steps' => 1,
                 'tool_calls' => 0,
+                'reached_step_limit' => $reachedStepLimit,
             ],
         ]);
     }

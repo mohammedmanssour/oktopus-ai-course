@@ -19,8 +19,9 @@ use Modules\Users\Models\User;
  *
  * With a user, the agent gets the tools that read the data of that user, and the caller decides who that is.
  * Without a user, the agent has no tools. Each call is one run of the agent: one request to the AI provider,
- * plus one for each round of tool calls, and each request costs money. The call has no memory: the model gets
- * the instructions of SupportAgent and this prompt, and nothing from an earlier call.
+ * plus one for each round of tool calls, at most SupportAgent::MaxSteps, and each request costs money. An answer
+ * at the step limit has `is_complete` false and `reached_step_limit` true in its meta. The call has no memory:
+ * the model gets the instructions of SupportAgent and this prompt, and nothing from an earlier call.
  * Without a model, the call uses the default model of config/ai.php. A model changes it for this call only.
  * An error of the AI provider becomes an exception of the app, with the error of the provider behind it.
  * The setters change one call: make() gives a new action each time.
@@ -60,6 +61,6 @@ class AnswerQuestion
             throw new AiProviderUnavailableException($exception);
         }
 
-        return AnswerData::fromAgentResponse($response);
+        return AnswerData::fromAgentResponse($response, SupportAgent::MaxSteps);
     }
 }

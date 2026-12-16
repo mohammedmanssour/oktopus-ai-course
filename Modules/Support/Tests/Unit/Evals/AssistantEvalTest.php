@@ -54,13 +54,13 @@ class AssistantEvalTest extends TestCase
         $result = $this->runCase($this->case());
 
         $this->assertTrue($result->passed());
-        $this->assertSame(['tools', 'trip_id', 'answer_has', 'answer_lacks', 'steps'], $result->scores->pluck('name')->all());
+        $this->assertSame(['tools', 'trip_id', 'answer_has', 'answer_lacks', 'steps', 'is_complete'], $result->scores->pluck('name')->all());
         $this->assertSame(5400, $result->output->inputTokens);
         $this->assertSame(180, $result->output->outputTokens);
     }
 
     #[Test]
-    public function the_result_keeps_the_text_the_tool_calls_and_the_steps(): void
+    public function the_result_keeps_the_text_the_tool_calls_the_steps_and_the_completeness(): void
     {
         SupportAgent::fake([$this->lookupTrip(), self::ANSWER]);
 
@@ -70,6 +70,7 @@ class AssistantEvalTest extends TestCase
             'text' => self::ANSWER,
             'tool_calls' => [['name' => 'LookupTrip', 'arguments' => ['trip_id' => $this->trip->id]]],
             'steps' => 2,
+            'is_complete' => true,
             'tools' => ['LookupTrip'],
             'trip_id' => AssistantEval::AttachedTrip,
         ], $result->output->value);
@@ -141,7 +142,7 @@ class AssistantEvalTest extends TestCase
     {
         SupportAgent::fake([self::ANSWER]);
 
-        $result = $this->runCase($this->case(['tools' => null, 'trip_id' => null, 'steps' => null]));
+        $result = $this->runCase($this->case(['tools' => null, 'trip_id' => null, 'steps' => null, 'is_complete' => null]));
 
         $this->assertTrue($result->passed());
         $this->assertSame(['answer_has', 'answer_lacks'], $result->scores->pluck('name')->all());
@@ -306,6 +307,7 @@ class AssistantEvalTest extends TestCase
                 'answer_has' => ['90.40', '100.90'],
                 'answer_lacks' => ['Omar'],
                 'steps' => 2,
+                'is_complete' => true,
                 ...$expected,
             ], fn (mixed $value): bool => $value !== null),
         );

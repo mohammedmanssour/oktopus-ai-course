@@ -21,13 +21,16 @@ class AnswerData extends AgentResponse
     #[MapInto(ToolCallData::class)]
     public array $tool_calls = [];
 
-    public static function fromAgentResponse(SdkAgentResponse $response): static
+    /**
+     * The step limit of the agent marks an answer at that limit as not complete.
+     */
+    public static function fromAgentResponse(SdkAgentResponse $response, ?int $maxSteps = null): static
     {
         return static::fromArray([
             'text' => $response->text,
             'tool_calls' => $response->toolCalls
                 ->map(fn (ToolCall $toolCall): array => ['name' => $toolCall->name, 'arguments' => $toolCall->arguments])
                 ->all(),
-        ])->enrichWithMetaData($response);
+        ])->enrichWithMetaData($response, $maxSteps);
     }
 }

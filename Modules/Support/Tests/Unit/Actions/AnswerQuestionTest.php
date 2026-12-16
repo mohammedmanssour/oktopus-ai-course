@@ -10,6 +10,7 @@ use Laravel\Ai\Prompts\AgentPrompt;
 use Laravel\Ai\Responses\Data\ToolCall;
 use Modules\Support\Actions\AnswerQuestion;
 use Modules\Support\Agents\SupportAgent;
+use Modules\Support\Data\AnswerData;
 use Modules\Support\Exceptions\AiProviderTimeoutException;
 use Modules\Support\Exceptions\AiProviderUnavailableException;
 use Modules\Support\Tests\Support\MakesAnswers;
@@ -144,6 +145,72 @@ class AnswerQuestionTest extends TestCase
         );
         $this->assertFalse($response->toolResults[0]->failed);
         $this->assertSame($trip->id, json_decode((string) $response->toolResults[1]->result, true)['data'][0]['id']);
+    }
+
+    #[Test]
+    public function a_run_that_uses_each_step_ends_with_the_text_of_the_last_step_and_is_not_complete(): void
+    {
+        $user = User::factory()->create();
+        Trip::factory()->for($user, 'rider')->paid()->count(3)->create();
+        SupportAgent::fake([
+            new ToolCall('call-1', 'ListTrips', ['limit' => 1]),
+            new ToolCall('call-2', 'ListTrips', ['limit' => 1, 'page' => 2]),
+            new ToolCall('call-3', 'ListTrips', ['limit' => 1, 'page' => 3]),
+            new ToolCall('call-4', 'ListTrips', ['limit' => 1, 'page' => 4]),
+            $this->textResponse('You have three trips. I could not check older pages.', 20000, 150),
+        ]);
+
+        $answer = AnswerQuestion::make()->actingFor($user)->handle('How much did I pay in total?');
+
+        $this->assertSame('You have three trips. I could not check older pages.', $answer->text);
+        $this->assertSame(SupportAgent::MaxSteps, $answer->meta->steps);
+        $this->assertSame(4, $answer->meta->tool_calls);
+        $this->assertTrue($answer->meta->reached_step_limit);
+        $this->assertFalse($answer->meta->is_complete);
+    }
+
+    #[Test]
+    public function a_tool_call_on_the_last_step_is_not_run_and_the_answer_is_not_complete(): void
+    {
+        $user = User::factory()->create();
+        Trip::factory()->for($user, 'rider')->paid()->count(3)->create();
+        SupportAgent::fake([
+            new ToolCall('call-1', 'ListTrips', ['limit' => 1]),
+            new ToolCall('call-2', 'ListTrips', ['limit' => 1, 'page' => 2]),
+            new ToolCall('call-3', 'ListTrips', ['limit' => 1, 'page' => 3]),
+            new ToolCall('call-4', 'ListTrips', ['limit' => 1, 'page' => 4]),
+            new ToolCall('call-5', 'ListTrips', ['limit' => 1, 'page' => 5]),
+        ]);
+
+        $response = (new SupportAgent($user))->prompt('How much did I pay in total?');
+        $answer = AnswerData::fromAgentResponse($response, SupportAgent::MaxSteps);
+
+        $this->assertCount(SupportAgent::MaxSteps, $response->steps);
+        $this->assertSame('The agent reached its maximum number of steps without running this tool call.', $response->toolResults[4]->result);
+        $this->assertTrue($response->toolResults[4]->failed);
+        $this->assertSame('', $answer->text);
+        $this->assertTrue($answer->meta->reached_step_limit);
+        $this->assertFalse($answer->meta->is_complete);
+    }
+
+    #[Test]
+    public function a_tool_call_with_a_name_that_no_tool_has_gets_the_names_of_the_tools_and_the_run_continues(): void
+    {
+        $user = User::factory()->create();
+        $trip = Trip::factory()->for($user, 'rider')->paid()->create();
+        SupportAgent::fake([
+            new ToolCall('call-1', 'LookupTrips', ['trip_id' => $trip->id]),
+            new ToolCall('call-2', 'LookupTrip', ['trip_id' => $trip->id]),
+            self::AnswerText,
+        ]);
+
+        $response = (new SupportAgent($user))->prompt('Why is my fare higher?');
+
+        $this->assertSame("Tool 'LookupTrips' does not exist. Available tools: LookupTrip, ListTrips, LookupPayments.", $response->toolResults[0]->result);
+        $this->assertTrue($response->toolResults[0]->failed);
+        $this->assertSame($trip->id, json_decode((string) $response->toolResults[1]->result, true)['data']['id']);
+        $this->assertSame(self::AnswerText, $response->text);
+        $this->assertCount(3, $response->steps);
     }
 
     #[Test]

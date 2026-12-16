@@ -328,6 +328,10 @@ _Avoid_: Tool output, function response
 One request to the AI provider inside one answer. An answer without tools has one step. Each round of tool calls adds a step, and each step sends the whole conversation again.
 _Avoid_: Turn (a message of the user in a conversation), iteration, round
 
+**Step limit**:
+The most steps of one answer of an agent, named with `#[MaxSteps]` and a reason in the comment of the agent. On the last step the model gets no tool and writes the answer, and an answer at the limit is not complete.
+_Avoid_: Max iterations, recursion limit
+
 **Harness**:
 All the code around the model: the loop and its limits, the tools, the context, the memory, the approvals, the output checks, the evals and traces, and the budgets. An agent is a model plus a harness. The SDK supplies the loop, and Oktopus builds the other parts.
 _Avoid_: Scaffolding, wrapper, framework

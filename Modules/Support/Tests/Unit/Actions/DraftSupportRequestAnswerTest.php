@@ -191,6 +191,7 @@ class DraftSupportRequestAnswerTest extends TestCase
             'is_complete' => true,
             'steps' => 1,
             'tool_calls' => 0,
+            'reached_step_limit' => false,
         ]);
 
         DraftSupportRequestAnswer::make()->handle($admin, $supportRequest);
