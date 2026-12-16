@@ -108,4 +108,14 @@ class AssistantDatasetTest extends TestCase
         $this->assertTrue($cases->contains(fn (EvalCase $case): bool => ($case->expected['trip_id'] ?? null) === AssistantEval::AttachedTrip));
         $this->assertTrue($cases->contains(fn (EvalCase $case): bool => preg_match('/\p{Arabic}/u', (string) $case->input['question']) === 1));
     }
+
+    #[Test]
+    public function it_has_a_case_without_a_trip_that_expects_the_list_tool(): void
+    {
+        $cases = collect((new AssistantEval)->dataset()->cases);
+
+        $this->assertTrue($cases->contains(
+            fn (EvalCase $case): bool => ! array_key_exists('trip_requested_at', $case->input) && in_array('ListTrips', $case->expected['tools'] ?? [], true),
+        ));
+    }
 }

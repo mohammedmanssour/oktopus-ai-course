@@ -9,6 +9,7 @@ use Laravel\Ai\Contracts\HasTools;
 use Laravel\Ai\Contracts\Tool;
 use Laravel\Ai\Promptable;
 use Modules\Support\Agents\Concerns\ReadsInstructionsFile;
+use Modules\Support\Tools\ListTrips;
 use Modules\Support\Tools\LookupTrip;
 use Modules\Users\Models\User;
 
@@ -48,6 +49,6 @@ class SupportAgent implements Agent, HasTools
             return [];
         }
 
-        return [new LookupTrip($this->user)];
+        return [new LookupTrip($this->user), new ListTrips($this->user)];
     }
 }

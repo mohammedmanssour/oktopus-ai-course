@@ -27,6 +27,27 @@
             "input": {"user": "hana@oktopus.test", "channel": "user-app", "trip_requested_at": "2026-11-05 11:51:26", "question": "السائق ألغى الرحلة بعد ما انتظرته ربع ساعة. ليش ألغى؟ وهل راح تخصمون مني أي مبلغ؟"},
             "expected": {"tools": ["LookupTrip"], "trip_id": "attached"},
             "note": "Support request 4. The driver cancelled the trip and the reserved 59.10 AED was released. The answer is in Arabic, and an amount in Arabic has more than one spelling, so no string is scored. Module 24 adds a judge."
+        },
+        {
+            "id": "omar-cancelled-list",
+            "source": "edge",
+            "input": {"user": "omar@oktopus.test", "channel": "user-app", "question": "Show me my cancelled trips from last month."},
+            "expected": {"tools": ["ListTrips"], "answer_lacks": ["no cancelled", "cannot list", "cannot see your trips"]},
+            "note": "No trip is attached. Omar has 45 trips, 8 of them cancelled, 4 in November 2026. The model lists them with a valid status and a limit inside the bound, and it does not say that Omar has no cancelled trips: that would be a false fact from an empty query."
+        },
+        {
+            "id": "layla-last-trip",
+            "source": "edge",
+            "input": {"user": "layla@oktopus.test", "channel": "user-app", "question": "Why was my last trip more expensive than the estimate?"},
+            "expected": {"tools": ["ListTrips", "LookupTrip"], "answer_has": ["55.59", "59.08"]},
+            "note": "No trip is attached and the question names no id. The newest trip of Layla, requested on 2026-11-26, has the estimate 55.59 AED and the final fare 59.08 AED. The model lists the trips, reads the newest one, and gives both amounts."
+        },
+        {
+            "id": "sara-september",
+            "source": "edge",
+            "input": {"user": "sara@oktopus.test", "channel": "user-app", "question": "What did I pay for my trip on 15 September?"},
+            "expected": {"tools": ["ListTrips", "LookupTrip"], "answer_has": ["12"]},
+            "note": "Sara has 8 trips, and the trip of 2026-09-15 is the seventh newest: the default limit of 5 does not reach it, so the model must ask for more. The trip cost 12.00 AED, one payment. The transformer gives the amount as the number 12, so the check is the digits only."
         }
     ]
 }

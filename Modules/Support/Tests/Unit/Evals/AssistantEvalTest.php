@@ -154,7 +154,7 @@ class AssistantEvalTest extends TestCase
         SupportAgent::assertPrompted(function (AgentPrompt $prompt): bool {
             $this->assertStringContainsString("The user asks about trip {$this->trip->id}. Read it with the LookupTrip tool", $prompt->prompt);
             $this->assertStringEndsWith("<support_request>\n".self::QUESTION."\n</support_request>", $prompt->prompt);
-            $this->assertSame(['LookupTrip'], array_map(class_basename(...), $prompt->agent instanceof HasTools ? [...$prompt->agent->tools()] : []));
+            $this->assertSame(['LookupTrip', 'ListTrips'], array_map(class_basename(...), $prompt->agent instanceof HasTools ? [...$prompt->agent->tools()] : []));
 
             return true;
         });

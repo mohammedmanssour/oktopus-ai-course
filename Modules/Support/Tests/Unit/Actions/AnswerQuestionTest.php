@@ -13,6 +13,7 @@ use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Exceptions\AiProviderTimeoutException;
 use Modules\Support\Exceptions\AiProviderUnavailableException;
 use Modules\Support\Tests\Support\MakesAnswers;
+use Modules\Support\Tools\ListTrips;
 use Modules\Support\Tools\LookupTrip;
 use Modules\Trips\Models\Trip;
 use Modules\Users\Models\User;
@@ -61,7 +62,7 @@ class AnswerQuestionTest extends TestCase
     }
 
     #[Test]
-    public function with_a_user_the_agent_has_the_tool_that_reads_a_trip_of_that_user(): void
+    public function with_a_user_the_agent_has_the_tools_that_read_the_trips_of_that_user(): void
     {
         $user = User::factory()->create();
         SupportAgent::fake([self::AnswerText]);
@@ -71,8 +72,9 @@ class AnswerQuestionTest extends TestCase
         SupportAgent::assertPrompted(function (AgentPrompt $prompt): bool {
             $tools = $prompt->agent instanceof HasTools ? [...$prompt->agent->tools()] : [];
 
-            $this->assertCount(1, $tools);
+            $this->assertCount(2, $tools);
             $this->assertInstanceOf(LookupTrip::class, $tools[0]);
+            $this->assertInstanceOf(ListTrips::class, $tools[1]);
 
             return true;
         });
@@ -98,6 +100,48 @@ class AnswerQuestionTest extends TestCase
         $this->assertSame(1, $answer->meta->tool_calls);
         $this->assertSame(5400, $answer->meta->input_tokens);
         $this->assertTrue($answer->meta->is_complete);
+    }
+
+    #[Test]
+    public function a_wrong_argument_comes_back_to_the_model_as_a_tool_result_and_the_run_continues(): void
+    {
+        $user = User::factory()->create();
+        Trip::factory()->for($user, 'rider')->cancelled()->create();
+        SupportAgent::fake([
+            new ToolCall('call-1', 'ListTrips', ['status' => 'canceled']),
+            new ToolCall('call-2', 'ListTrips', ['status' => 'cancelled']),
+            $this->textResponse('You have one cancelled trip.', 9100, 120),
+        ]);
+
+        $answer = AnswerQuestion::make()->handle('Show me my cancelled trips.', null, $user);
+
+        $this->assertSame('You have one cancelled trip.', $answer->text);
+        $this->assertSame(3, $answer->meta->steps);
+        $this->assertSame(2, $answer->meta->tool_calls);
+        $this->assertSame(['status' => 'canceled'], $answer->tool_calls[0]->arguments);
+        $this->assertSame(['status' => 'cancelled'], $answer->tool_calls[1]->arguments);
+    }
+
+    #[Test]
+    public function the_sdk_gives_the_validation_message_to_the_model_as_a_result_that_did_not_fail(): void
+    {
+        $user = User::factory()->create();
+        $trip = Trip::factory()->for($user, 'rider')->cancelled()->create();
+        SupportAgent::fake([
+            new ToolCall('call-1', 'ListTrips', ['status' => 'canceled', 'limit' => 50]),
+            new ToolCall('call-2', 'ListTrips', ['status' => 'cancelled', 'limit' => 20]),
+            self::AnswerText,
+        ]);
+
+        $response = (new SupportAgent($user))->prompt('Show me my cancelled trips.');
+
+        $this->assertCount(2, $response->toolResults);
+        $this->assertSame(
+            'The status must be one of: requested, matched, en_route, in_progress, completed, cancelled. The limit field must be between 1 and 20.',
+            $response->toolResults[0]->result,
+        );
+        $this->assertFalse($response->toolResults[0]->failed);
+        $this->assertSame($trip->id, json_decode((string) $response->toolResults[1]->result, true)['data'][0]['id']);
     }
 
     #[Test]

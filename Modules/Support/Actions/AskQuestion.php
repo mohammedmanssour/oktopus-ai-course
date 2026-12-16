@@ -45,6 +45,10 @@ class AskQuestion
 
         Log::info('The model answered a question.', ['user_id' => $user->id, ...$answer->meta->toArray()]);
 
+        foreach ($answer->tool_calls as $toolCall) {
+            Log::info('The model called a tool.', ['user_id' => $user->id, ...$toolCall->toArray()]);
+        }
+
         return AskedQuestionData::fromArray([
             'answer' => $answer,
             'tokens_left_today' => max(0, $budget - QuestionTokenUsage::usedToday($user)),
