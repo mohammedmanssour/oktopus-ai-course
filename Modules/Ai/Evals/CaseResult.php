@@ -20,6 +20,7 @@ final class CaseResult
      * @param  ?string  $error  the error of the AI provider
      * @param  int  $durationMs  the time of the request to the AI provider: the command measures it
      * @param  float  $costUsd  the cost of the request in USD, from the tokens and the prices of the model: the command calculates it
+     * @param  ?int  $firstTextMs  the time to the first text of the answer, for an eval that reads a stream: the eval measures it
      */
     private function __construct(
         public readonly string $caseId,
@@ -31,15 +32,18 @@ final class CaseResult
         public readonly int $outputTokens,
         public readonly int $durationMs = 0,
         public readonly float $costUsd = 0.0,
+        public readonly ?int $firstTextMs = null,
     ) {}
 
     /**
+     * An eval that reads the answer as a stream gives the time to its first text. Null when the answer has no text.
+     *
      * @param  array<string, mixed>  $answer
      * @param  list<Check>  $checks
      */
-    public static function scored(string $caseId, array $answer, array $checks, int $inputTokens, int $outputTokens): self
+    public static function scored(string $caseId, array $answer, array $checks, int $inputTokens, int $outputTokens, ?int $firstTextMs = null): self
     {
-        return new self($caseId, $answer, $checks, null, null, $inputTokens, $outputTokens);
+        return new self($caseId, $answer, $checks, null, null, $inputTokens, $outputTokens, firstTextMs: $firstTextMs);
     }
 
     /**
@@ -60,7 +64,7 @@ final class CaseResult
      */
     public function withDuration(int $durationMs): self
     {
-        return new self($this->caseId, $this->answer, $this->checks, $this->failureReason, $this->error, $this->inputTokens, $this->outputTokens, $durationMs, $this->costUsd);
+        return new self($this->caseId, $this->answer, $this->checks, $this->failureReason, $this->error, $this->inputTokens, $this->outputTokens, $durationMs, $this->costUsd, $this->firstTextMs);
     }
 
     /**
@@ -68,7 +72,7 @@ final class CaseResult
      */
     public function withCost(float $costUsd): self
     {
-        return new self($this->caseId, $this->answer, $this->checks, $this->failureReason, $this->error, $this->inputTokens, $this->outputTokens, $this->durationMs, $costUsd);
+        return new self($this->caseId, $this->answer, $this->checks, $this->failureReason, $this->error, $this->inputTokens, $this->outputTokens, $this->durationMs, $costUsd, $this->firstTextMs);
     }
 
     /**

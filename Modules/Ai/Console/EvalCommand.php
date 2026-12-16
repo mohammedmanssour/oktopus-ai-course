@@ -162,6 +162,16 @@ class EvalCommand extends Command
         $this->line($this->countsLine($summary->cases(), $summary->scored(), $summary->passed(), $summary->notValid(), $summary->errors()));
         $this->line($this->fieldScoresLine($summary->fieldScores()));
         $this->line($this->tokensLine($summary->inputTokens(), $summary->outputTokens(), $durationMs, $summary->costUsd()));
+
+        $times = $this->timesLine(
+            array_map(fn (CaseResult $result): ?int => $result->firstTextMs, $summary->results),
+            array_map(fn (CaseResult $result): int => $result->durationMs, $summary->results),
+        );
+
+        if ($times !== null) {
+            $this->line($times);
+        }
+
         $this->line(sprintf('Estimated cost: %s. Real cost: %s.', $this->usd($estimate->usd), $this->usd($summary->costUsd())));
         $this->line(sprintf(
             'Stored as run %d: instructions %s, dataset %s, model %s, %s. Read it with ai:eval:show %d.',

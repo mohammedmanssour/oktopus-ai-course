@@ -332,6 +332,18 @@ _Avoid_: Turn (a message of the user in a conversation), iteration, round
 The most steps of one answer of an agent, named with `#[MaxSteps]` and a reason in the comment of the agent. On the last step the model gets no tool and writes the answer, and an answer at the limit is not complete.
 _Avoid_: Max iterations, recursion limit
 
+**Stream**:
+A response that the server sends in parts while the run of the model continues. The status and the headers go first, then each part when it exists. The run is as long as without a stream; the user sees its progress.
+_Avoid_: Live response, push (Oktopus uses broadcast for a message that the server starts)
+
+**Time to first token**:
+The time from the request to the first text of the answer at the client. With tools, it includes each step that called a tool. Oktopus measures it as the time to the first text, next to the total time of the run.
+_Avoid_: Latency (for this meaning), TTFB (the first byte of the response, which comes earlier)
+
+**Stream protocol**:
+The agreed format of the parts of a stream, so that a client can read them: the names of the parts and the fields of each. The chat of Oktopus uses the UI message stream of the Vercel AI SDK. The protocol is the contract of a stream, as a transformer is the contract of a JSON response.
+_Avoid_: Stream format, event schema
+
 **Harness**:
 All the code around the model: the loop and its limits, the tools, the context, the memory, the approvals, the output checks, the evals and traces, and the budgets. An agent is a model plus a harness. The SDK supplies the loop, and Oktopus builds the other parts.
 _Avoid_: Scaffolding, wrapper, framework

@@ -56,6 +56,44 @@ trait FormatsScores
     }
 
     /**
+     * "Time to the first text: median 3.9 s, longest 14.1 s. Time of a case: median 6.2 s, longest 14.2 s." Only for
+     * a run of an eval that reads a stream: null when no case has a time to the first text. A case without text
+     * (an error of the AI provider, an answer that the app refused) is not in the first part.
+     *
+     * @param  list<?int>  $firstTextMs  one for each case
+     * @param  list<int>  $durationMs  one for each case
+     */
+    private function timesLine(array $firstTextMs, array $durationMs): ?string
+    {
+        $firstText = array_values(array_filter($firstTextMs, fn (?int $ms): bool => $ms !== null));
+
+        if ($firstText === [] || $durationMs === []) {
+            return null;
+        }
+
+        return sprintf(
+            'Time to the first text: median %s s, longest %s s. Time of a case: median %s s, longest %s s.',
+            number_format($this->median($firstText) / 1000, 1),
+            number_format(max($firstText) / 1000, 1),
+            number_format($this->median($durationMs) / 1000, 1),
+            number_format(max($durationMs) / 1000, 1),
+        );
+    }
+
+    /**
+     * The middle value; for an even count, the mean of the two middle values.
+     *
+     * @param  non-empty-list<int>  $values
+     */
+    private function median(array $values): float
+    {
+        sort($values);
+        $middle = intdiv(count($values), 2);
+
+        return count($values) % 2 === 1 ? $values[$middle] : ($values[$middle - 1] + $values[$middle]) / 2;
+    }
+
+    /**
      * "$0.2272": four decimals, because one case costs a fraction of a cent.
      */
     private function usd(float $usd): string

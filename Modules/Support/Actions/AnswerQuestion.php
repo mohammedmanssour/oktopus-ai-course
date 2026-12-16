@@ -12,6 +12,7 @@ use Modules\Support\Data\AnswerData;
 use Modules\Support\Exceptions\AiProviderTimeoutException;
 use Modules\Support\Exceptions\AiProviderUnavailableException;
 use Modules\Users\Models\User;
+use Throwable;
 
 /**
  * Sends one prompt to SupportAgent and returns its answer with the token usage. The caller builds the prompt:
@@ -34,12 +35,24 @@ class AnswerQuestion
     {
         try {
             $response = (new SupportAgent($user))->prompt($prompt, model: $model);
-        } catch (ProviderConnectionException $exception) {
-            throw new AiProviderTimeoutException($exception);
         } catch (AiException|RequestException $exception) {
-            throw new AiProviderUnavailableException($exception);
+            throw self::providerError($exception);
         }
 
         return AnswerData::fromAgentResponse($response, SupportAgent::MaxSteps);
+    }
+
+    /**
+     * The exception of the app for an error of the AI provider: a 504 when the provider did not answer in time,
+     * a 503 when it refused the request or failed. The error of the provider stays behind it, for the log.
+     * Another exception is not an error of the provider, and it comes back unchanged.
+     */
+    public static function providerError(Throwable $exception): Throwable
+    {
+        return match (true) {
+            $exception instanceof ProviderConnectionException => new AiProviderTimeoutException($exception),
+            $exception instanceof AiException, $exception instanceof RequestException => new AiProviderUnavailableException($exception),
+            default => $exception,
+        };
     }
 }

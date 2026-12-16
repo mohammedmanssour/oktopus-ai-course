@@ -3,6 +3,10 @@
 namespace Modules\Support\Evals;
 
 use Laravel\Ai\Ai;
+use Laravel\Ai\Responses\StreamableAgentResponse;
+use Laravel\Ai\Responses\StreamedAgentResponse;
+use Laravel\Ai\Streaming\Events\TextDelta;
+use LogicException;
 use Modules\Ai\Evals\AgentEval;
 use Modules\Ai\Evals\CaseResult;
 use Modules\Ai\Evals\Check;
@@ -10,6 +14,7 @@ use Modules\Ai\Evals\Dataset;
 use Modules\Ai\Evals\EvalCase;
 use Modules\Ai\Exceptions\DatasetNotValidException;
 use Modules\Support\Actions\AnswerQuestion;
+use Modules\Support\Actions\StreamAnswer;
 use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Data\AnswerData;
 use Modules\Support\Data\ToolCallData;
@@ -20,6 +25,7 @@ use Modules\Support\Tools\LookupTrip;
 use Modules\Trips\Models\Trip;
 use Modules\Users\Enums\Channel;
 use Modules\Users\Models\User;
+use Throwable;
 
 /**
  * Measures SupportAgent with its tools, as the user app runs it: which tools the model called, the arguments it
@@ -29,9 +35,11 @@ use Modules\Users\Models\User;
  * The eval reads the user and the trip from the database, as AskQuestion does, so it runs only with the demo
  * data (`php artisan db:seed`). The ids of trips are never in the dataset: a case names a trip by its request
  * time, and the eval finds it among the trips of the user. A question that names the id of a trip, also a trip
- * of another user, has the placeholder `{trip_id}`, and the eval writes the id of that trip in its place. The
- * eval calls AnswerQuestion directly: it records no token usage for the user, and the daily budget does not
- * stop a run.
+ * of another user, has the placeholder `{trip_id}`, and the eval writes the id of that trip in its place.
+ *
+ * The eval reads the answer as a stream, through StreamAnswer, as the chat route does. It records the time to the
+ * first text of each case, and the command records the time of the whole case. It does not call PrepareQuestion or
+ * StreamQuestion: it records no token usage for the user, and the daily budget does not stop a run.
  *
  * Each check is code. A check of the facts compares strings, as the apps show them: `100.90`. `is_complete` is
  * the flag that the app of the rider reads: false when the answer stopped at a limit. No check reads
@@ -90,11 +98,28 @@ final class AssistantEval implements AgentEval
         $trip = self::trip($case, $user);
         $namedTrip = self::namedTrip($case);
 
+        $started = hrtime(true);
+        $firstTextMs = null;
+
         try {
-            $answer = AnswerQuestion::make()->handle(QuestionPrompt::for(self::question($case, $namedTrip), $trip), $model, $user);
-        } catch (AiProviderTimeoutException|AiProviderUnavailableException $exception) {
-            return CaseResult::error($case->id, $exception->getMessage());
+            $stream = StreamAnswer::make()->handle(QuestionPrompt::for(self::question($case, $namedTrip), $trip), $model, $user);
+
+            foreach ($stream as $event) {
+                if ($firstTextMs === null && $event instanceof TextDelta) {
+                    $firstTextMs = intdiv(hrtime(true) - $started, 1_000_000);
+                }
+            }
+        } catch (Throwable $exception) {
+            $error = AnswerQuestion::providerError($exception);
+
+            if (! $error instanceof AiProviderTimeoutException && ! $error instanceof AiProviderUnavailableException) {
+                throw $exception;
+            }
+
+            return CaseResult::error($case->id, $error->getMessage());
         }
+
+        $answer = self::answerOf($stream);
 
         return CaseResult::scored(
             $case->id,
@@ -102,7 +127,26 @@ final class AssistantEval implements AgentEval
             $this->checks($case, $answer, $trip, $namedTrip),
             $answer->meta->input_tokens,
             $answer->meta->output_tokens,
+            $firstTextMs,
         );
+    }
+
+    /**
+     * The answer of a stream that was read to its end. then() on such a stream runs at once, with the whole run.
+     */
+    private static function answerOf(StreamableAgentResponse $stream): AnswerData
+    {
+        $answer = null;
+
+        $stream->then(function (StreamedAgentResponse $response) use (&$answer): void {
+            $answer = AnswerData::fromAgentResponse($response, SupportAgent::MaxSteps);
+        });
+
+        if (! $answer instanceof AnswerData) {
+            throw new LogicException('The stream was not read to its end.');
+        }
+
+        return $answer;
     }
 
     /**

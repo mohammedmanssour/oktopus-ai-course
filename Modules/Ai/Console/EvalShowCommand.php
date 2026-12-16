@@ -48,6 +48,17 @@ class EvalShowCommand extends Command
         $this->line($this->fieldScoresLine($run->scores));
         $this->line($this->tokensLine($run->input_tokens, $run->output_tokens, $run->duration_ms, $run->cost_usd));
 
+        $cases = $run->caseResults()->orderBy('id')->get(['first_text_ms', 'duration_ms']);
+
+        $times = $this->timesLine(
+            array_values($cases->map(fn (EvalCaseResult $case): ?int => $case->first_text_ms)->all()),
+            array_values($cases->map(fn (EvalCaseResult $case): int => $case->duration_ms)->all()),
+        );
+
+        if ($times !== null) {
+            $this->line($times);
+        }
+
         if ($run->errors > 0) {
             $this->line('A run with provider errors does not decide a change: its score covers fewer cases than the dataset has.');
         }

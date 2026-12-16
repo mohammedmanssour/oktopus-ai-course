@@ -89,6 +89,31 @@ class EvalShowCommandTest extends TestCase
     }
 
     #[Test]
+    public function a_run_of_an_eval_that_reads_a_stream_shows_the_median_and_the_longest_times(): void
+    {
+        $run = EvalRun::factory()->create();
+        EvalCaseResult::factory()->for($run, 'run')->create(['case_id' => 'omar-fare-rule', 'first_text_ms' => 1200, 'duration_ms' => 2000]);
+        EvalCaseResult::factory()->for($run, 'run')->create(['case_id' => 'layla-airport-attached', 'first_text_ms' => 4000, 'duration_ms' => 6000]);
+        EvalCaseResult::factory()->for($run, 'run')->create(['case_id' => 'omar-lifetime-total', 'first_text_ms' => 14100, 'duration_ms' => 14200]);
+        EvalCaseResult::factory()->for($run, 'run')->error()->create(['duration_ms' => 900]);
+
+        $this->show($run)
+            ->expectsOutputToContain('Time to the first text: median 4.0 s, longest 14.1 s. Time of a case: median 4.0 s, longest 14.2 s.')
+            ->assertSuccessful();
+    }
+
+    #[Test]
+    public function a_run_of_an_eval_that_reads_no_stream_has_no_line_of_the_times(): void
+    {
+        $run = EvalRun::factory()->create();
+        EvalCaseResult::factory()->for($run, 'run')->create();
+
+        $this->show($run)
+            ->doesntExpectOutputToContain('Time to the first text')
+            ->assertSuccessful();
+    }
+
+    #[Test]
     public function an_unknown_run_fails(): void
     {
         $command = $this->artisan('ai:eval:show', ['run' => '99']);
