@@ -19,7 +19,9 @@ services:
             IGNITION_LOCAL_SITES_PATH: '${PWD}'
             XDG_CONFIG_HOME: /home/sail/.config
             XDG_DATA_HOME: /home/sail/.local/share
-            SUPERVISOR_PHP_COMMAND: '/usr/bin/php -d variables_order=EGPCS /var/www/html/artisan octane:start --server=frankenphp --host=0.0.0.0 --admin-port=2019 --port=80 --watch'
+            # The count of workers is a capacity decision: each worker serves one request at a time. Without
+            # --workers, FrankenPHP starts two workers for each CPU, so the count changes with the machine.
+            SUPERVISOR_PHP_COMMAND: '/usr/bin/php -d variables_order=EGPCS /var/www/html/artisan octane:start --server=frankenphp --host=0.0.0.0 --admin-port=2019 --port=80 --workers=4 --watch'
         volumes:
             - '.:/var/www/html'
         networks:
@@ -43,6 +45,26 @@ services:
         depends_on:
             - laravel.test
             - pgsql
+            - redis
+    # The WebSocket server for the broadcast of AI events (ADR 0016). Oktopus publishes to it as `reverb:8080`
+    # inside the network, and a client connects to the forwarded port. --debug prints each message.
+    reverb:
+        image: 'sail-8.5/app'
+        command: 'php artisan reverb:start --host=0.0.0.0 --port=8080 --debug'
+        restart: unless-stopped
+        extra_hosts:
+            - 'host.docker.internal:host-gateway'
+        ports:
+            - '${FORWARD_REVERB_PORT:-8080}:8080'
+        environment:
+            WWWUSER: '${WWWUSER}'
+            LARAVEL_SAIL: 1
+        volumes:
+            - '.:/var/www/html'
+        networks:
+            - sail
+        depends_on:
+            - laravel.test
             - redis
     pgsql:
         image: 'postgres:18-alpine'

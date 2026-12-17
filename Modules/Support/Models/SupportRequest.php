@@ -81,6 +81,16 @@ class SupportRequest extends Model
     }
 
     /**
+     * Each draft answer that an admin asked for, also a pending one and a failed one.
+     *
+     * @return HasMany<SupportRequestDraft, $this>
+     */
+    public function drafts(): HasMany
+    {
+        return $this->hasMany(SupportRequestDraft::class);
+    }
+
+    /**
      * Each triage that the model wrote for the support request.
      *
      * @return HasMany<SupportRequestTriage, $this>
