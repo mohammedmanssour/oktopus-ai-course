@@ -31,6 +31,11 @@ use Modules\Users\Models\User;
  * The instructions are a file, so a change of them is a change in version control with its own review.
  * instructionsVersion() names the text that wrote an answer.
  *
+ * The user of the tools and the user of the budget are two questions. countsTokensFor() names the user whose daily
+ * token budget pays for the run, and RecordStepTokenUsage counts each step for that user when the step ends. A run
+ * that names nobody uses no budget: a draft answer (the admin has no budget, and the writer did not ask) and an
+ * eval. So the action that builds the agent decides it, as it decides the user of the tools.
+ *
  * MaxTokens is the most the model may write in one answer; without it the SDK lets Anthropic write 64,000 tokens.
  * Timeout is the seconds the app waits for the AI provider, for each step. It must stay below the time limit of a
  * request (`max_execution_time` in config/octane.php, 30 seconds): above it, PHP stops the request with a 500 first.
@@ -64,7 +69,28 @@ class SupportAgent implements Agent, HasMiddleware, HasTools
     /** The most steps of one answer. The reason is in the comment of the class. */
     public const int MaxSteps = 5;
 
+    /** The user whose daily token budget the run uses. Null for a run that uses no budget. */
+    private ?User $tokenUser = null;
+
     public function __construct(private readonly ?User $user = null) {}
+
+    /**
+     * Each step of the run counts in the daily token budget of this user, when the step ends.
+     */
+    public function countsTokensFor(User $user): static
+    {
+        $this->tokenUser = $user;
+
+        return $this;
+    }
+
+    /**
+     * The user whose daily token budget the run uses, or null when the run uses no budget.
+     */
+    public function tokenUser(): ?User
+    {
+        return $this->tokenUser;
+    }
 
     /**
      * The tools of the agent, each built for the user. An agent without a user has no tools.

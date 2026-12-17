@@ -44,6 +44,15 @@ class PrepareQuestion
     }
 
     /**
+     * What is left of the daily token budget of the user, and never below zero: the last answer can go above the
+     * budget.
+     */
+    public static function tokensLeftToday(User $user): int
+    {
+        return max(0, self::budget() - QuestionTokenUsage::usedToday($user));
+    }
+
+    /**
      * The tokens that one user may use in one day for questions.
      */
     public static function budget(): int

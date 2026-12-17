@@ -6,7 +6,6 @@ use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
 use Modules\Support\Data\AskedQuestionData;
 use Modules\Support\Data\QuestionData;
-use Modules\Support\Models\QuestionTokenUsage;
 use Modules\Users\Models\User;
 
 /**
@@ -16,9 +15,10 @@ use Modules\Users\Models\User;
  * PrepareQuestion runs the checks first: the trip of the user and the budget. A question that fails a check gets
  * no request to the AI provider. The agent runs for this user: its tools read the trips of this user and no other.
  *
- * A call that fails records no usage. The check runs before the call and the count grows after it, so requests
- * that run at the same moment can pass the check together: the user can exceed the budget by one answer for each
- * of them.
+ * The action records no usage: the agent counts its tokens for this user, and RecordStepTokenUsage adds each step
+ * to the budget when the step ends. So a call that fails on a later step keeps the steps that ended. The check
+ * runs before the call and the count grows during it, so requests that run at the same moment can pass the check
+ * together: the user can exceed the budget by one answer for each of them.
  */
 class AskQuestion
 {
@@ -29,15 +29,13 @@ class AskQuestion
     {
         $prompt = PrepareQuestion::make()->handle($user, $question);
 
-        $answer = AnswerQuestion::make()->handle($prompt, user: $user);
-
-        RecordTokenUsage::make()->handle($user, $answer->meta);
+        $answer = AnswerQuestion::make()->handle($prompt, user: $user, tokenUser: $user);
 
         LogAnswer::make()->handle($user, $answer);
 
         return AskedQuestionData::fromArray([
             'answer' => $answer,
-            'tokens_left_today' => max(0, PrepareQuestion::budget() - QuestionTokenUsage::usedToday($user)),
+            'tokens_left_today' => PrepareQuestion::tokensLeftToday($user),
         ]);
     }
 }

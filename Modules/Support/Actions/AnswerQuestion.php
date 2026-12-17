@@ -19,7 +19,9 @@ use Throwable;
  * a question of a user (QuestionPrompt) or a support request (SupportRequestPrompt).
  *
  * With a user, the agent gets the tools that read the data of that user, and the caller decides who that is.
- * Without a user, the agent has no tools. Each call is one run of the agent: one request to the AI provider,
+ * Without a user, the agent has no tools. The token user is a second decision: with one, each step of the run
+ * counts in the daily token budget of that user when the step ends (RecordStepTokenUsage); without one, the run
+ * uses no budget, as a draft answer does. Each call is one run of the agent: one request to the AI provider,
  * plus one for each round of tool calls, at most SupportAgent::MaxSteps, and each request costs money. An answer
  * at the step limit has `is_complete` false and `reached_step_limit` true in its meta. The call has no memory:
  * the model gets the instructions of SupportAgent and this prompt, and nothing from an earlier call.
@@ -31,10 +33,16 @@ class AnswerQuestion
     use AsFake,
         AsObject;
 
-    public function handle(string $prompt, ?string $model = null, ?User $user = null): AnswerData
+    public function handle(string $prompt, ?string $model = null, ?User $user = null, ?User $tokenUser = null): AnswerData
     {
+        $agent = new SupportAgent($user);
+
+        if ($tokenUser !== null) {
+            $agent->countsTokensFor($tokenUser);
+        }
+
         try {
-            $response = (new SupportAgent($user))->prompt($prompt, model: $model);
+            $response = $agent->prompt($prompt, model: $model);
         } catch (AiException|RequestException $exception) {
             throw self::providerError($exception);
         }

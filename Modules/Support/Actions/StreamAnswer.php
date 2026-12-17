@@ -14,17 +14,25 @@ use Modules\Users\Models\User;
  * step limit, and the same tokens.
  *
  * The run starts when something reads the stream, not when this action returns. So an error of the AI provider
- * comes while the stream is read, and the reader maps it with AnswerQuestion::providerError(). The action records
- * nothing and logs nothing: StreamQuestion does that for a question of a user, and the eval reads the stream
- * without a budget.
+ * comes while the stream is read, and the reader maps it with AnswerQuestion::providerError().
+ *
+ * With a token user, each step of the run counts in the daily token budget of that user when the step ends
+ * (RecordStepTokenUsage), also when the reader stops before the end. Without one, the run uses no budget: the eval
+ * reads the stream that way. The action logs nothing: StreamQuestion does that for a question of a user.
  */
 class StreamAnswer
 {
     use AsFake,
         AsObject;
 
-    public function handle(string $prompt, ?string $model = null, ?User $user = null): StreamableAgentResponse
+    public function handle(string $prompt, ?string $model = null, ?User $user = null, ?User $tokenUser = null): StreamableAgentResponse
     {
-        return (new SupportAgent($user))->stream($prompt, model: $model);
+        $agent = new SupportAgent($user);
+
+        if ($tokenUser !== null) {
+            $agent->countsTokensFor($tokenUser);
+        }
+
+        return $agent->stream($prompt, model: $model);
     }
 }

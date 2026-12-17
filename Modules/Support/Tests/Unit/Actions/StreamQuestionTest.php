@@ -11,6 +11,7 @@ use Laravel\Ai\Streaming\Events\StreamStart;
 use Laravel\Ai\Streaming\Events\TextDelta;
 use Laravel\Ai\Streaming\Events\ToolResult;
 use Mockery;
+use Modules\Support\Actions\LogAnswer;
 use Modules\Support\Actions\RecordTokenUsage;
 use Modules\Support\Actions\StreamQuestion;
 use Modules\Support\Agents\SupportAgent;
@@ -38,24 +39,37 @@ class StreamQuestionTest extends TestCase
     }
 
     #[Test]
-    public function the_stream_has_the_events_of_each_step_and_the_usage_is_recorded_after_the_last_event(): void
+    public function the_stream_has_the_events_of_each_step_and_a_whole_stream_counts_each_step_one_time(): void
     {
         $user = User::factory()->create();
         $trip = Trip::factory()->for($user, 'rider')->paid()->create();
         SupportAgent::fake([new ToolCall('call-1', 'LookupTrip', ['trip_id' => $trip->id]), $this->textResponse(self::AnswerText, 5400, 180)]);
+        $recorder = RecordTokenUsage::spy();
 
-        $stream = StreamQuestion::make()->handle($user, $this->question($trip->id));
-        $events = [];
-
-        foreach ($stream as $event) {
-            $events[] = $event;
-            $this->assertSame(0, QuestionTokenUsage::usedToday($user), 'The usage is recorded before the last event.');
-        }
+        $events = iterator_to_array(StreamQuestion::make()->handle($user, $this->question($trip->id)), false);
 
         $this->assertCount(2, array_filter($events, fn (object $event): bool => $event instanceof StreamStart));
         $this->assertCount(1, array_filter($events, fn (object $event): bool => $event instanceof ToolResult));
         $this->assertSame(self::AnswerText, TextDelta::combine($events));
-        $this->assertSame(5400 + 180, QuestionTokenUsage::usedToday($user));
+        $recorder->shouldHaveReceived('handle')->twice();
+        $recorder->shouldHaveReceived('handle')->with(Mockery::on(fn (User $asker): bool => $asker->is($user)), 0, 0)->once();
+        $recorder->shouldHaveReceived('handle')->with(Mockery::on(fn (User $asker): bool => $asker->is($user)), 5400, 180)->once();
+    }
+
+    #[Test]
+    public function a_stream_that_the_reader_stops_after_the_first_step_keeps_the_usage_of_that_step_and_writes_no_log_line(): void
+    {
+        $user = User::factory()->create();
+        $trip = Trip::factory()->for($user, 'rider')->paid()->create();
+        SupportAgent::fake([new ToolCall('call-1', 'LookupTrip', ['trip_id' => $trip->id]), $this->textResponse(self::AnswerText, 5400, 180)]);
+        $recorder = RecordTokenUsage::spy();
+        LogAnswer::mock()->shouldNotReceive('handle');
+
+        StreamQuestion::make()->handle($user, $this->question($trip->id))
+            ->each(fn (object $event): bool => ! $event instanceof ToolResult);
+
+        $recorder->shouldHaveReceived('handle')->once();
+        $recorder->shouldHaveReceived('handle')->with(Mockery::on(fn (User $asker): bool => $asker->is($user)), 0, 0)->once();
     }
 
     #[Test]
@@ -110,7 +124,7 @@ class StreamQuestionTest extends TestCase
     {
         SupportAgent::fake([self::AnswerText]);
         $user = User::factory()->create();
-        RecordTokenUsage::make()->handle($user, $this->answer(9000, 1000)->meta);
+        RecordTokenUsage::make()->handle($user, 9000, 1000);
 
         try {
             StreamQuestion::make()->handle($user, $this->question());
@@ -121,7 +135,7 @@ class StreamQuestionTest extends TestCase
     }
 
     #[Test]
-    public function an_error_of_the_ai_provider_in_the_stream_is_a_warning_and_records_no_usage(): void
+    public function an_error_of_the_ai_provider_on_the_first_step_is_a_warning_and_records_no_usage(): void
     {
         $user = User::factory()->create();
         SupportAgent::fake(fn () => throw ProviderConnectionException::forProvider('anthropic'));

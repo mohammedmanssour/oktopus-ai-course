@@ -10,20 +10,26 @@ use Lorisleiva\Actions\Concerns\AsObject;
 use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Data\AnswerData;
 use Modules\Support\Data\QuestionData;
+use Modules\Support\Streaming\SupportChatProtocol;
 use Modules\Users\Models\User;
 use Throwable;
 
 /**
  * Answers one question of a user as a stream, inside the daily token budget of that user. It is the stream form
- * of AskQuestion: the same checks, the same agent, the same usage record, and the same log lines.
+ * of AskQuestion: the same checks, the same agent, the same count of the tokens, and the same log lines.
  *
  * The order is the contract. PrepareQuestion runs before the stream exists: a trip of another user throws
  * ModelNotFoundException, and a user at the budget throws TokenBudgetExceededException, so the route answers 404
  * or 429 and the model gets no request. After that, the route sends the status 200 and the stream starts. An
  * error of the AI provider after the start cannot change the status: it becomes a part of the stream.
  *
- * The usage is recorded, and the log lines are written, after the last event of the run (then()). A run that fails
- * after the start writes a warning with the user and the class of the exception (catch()), and records no usage.
+ * The action records no usage. The agent counts its tokens for this user, and RecordStepTokenUsage adds each step
+ * to the budget when the step ends. A user who closes the stream ends the run before then(): the steps that ended
+ * are in the budget, and the log has no line for the answer.
+ *
+ * After the last event of the run (then()), the action writes the log lines and gives the protocol the two values
+ * of the `finish` part: `isComplete` and `tokensLeftToday`. A run that fails after the start writes a warning with
+ * the user and the class of the exception (catch()).
  */
 class StreamQuestion
 {
@@ -34,13 +40,16 @@ class StreamQuestion
     {
         $prompt = PrepareQuestion::make()->handle($user, $question);
 
-        return StreamAnswer::make()->handle($prompt, user: $user)
-            ->then(function (StreamedAgentResponse $response) use ($user): void {
+        $protocol = new SupportChatProtocol;
+
+        return StreamAnswer::make()->handle($prompt, user: $user, tokenUser: $user)
+            ->usingProtocol($protocol)
+            ->then(function (StreamedAgentResponse $response) use ($user, $protocol): void {
                 $answer = AnswerData::fromAgentResponse($response, SupportAgent::MaxSteps);
 
-                RecordTokenUsage::make()->handle($user, $answer->meta);
-
                 LogAnswer::make()->handle($user, $answer);
+
+                $protocol->finishWith($answer->meta->is_complete, PrepareQuestion::tokensLeftToday($user));
             })
             ->catch(function (Throwable $exception) use ($user): void {
                 Log::warning('A streamed answer failed after the stream started.', [
