@@ -13,6 +13,7 @@ use Modules\Support\Actions\AnswerQuestion;
 use Modules\Support\Actions\DraftSupportRequestAnswer;
 use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Exceptions\AiProviderUnavailableException;
+use Modules\Support\Models\QuestionTokenUsage;
 use Modules\Support\Models\SupportRequest;
 use Modules\Support\Models\SupportRequestDraft;
 use Modules\Support\Prompts\SupportRequestPrompt;
@@ -121,6 +122,18 @@ class DraftSupportRequestAnswerTest extends TestCase
 
             return true;
         });
+    }
+
+    #[Test]
+    public function a_draft_answer_uses_no_token_budget_of_the_writer_or_of_the_admin(): void
+    {
+        SupportAgent::fake([$this->textResponse(inputTokens: 2664, outputTokens: 590)]);
+        $supportRequest = SupportRequest::factory()->create();
+
+        DraftSupportRequestAnswer::make()->handle(User::factory()->create(), $supportRequest);
+
+        SupportAgent::assertPrompted(fn (AgentPrompt $prompt): bool => $prompt->agent instanceof SupportAgent && $prompt->agent->tokenUser() === null);
+        $this->assertSame(0, QuestionTokenUsage::query()->count());
     }
 
     #[Test]

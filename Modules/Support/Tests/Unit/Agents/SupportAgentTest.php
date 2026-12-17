@@ -55,6 +55,16 @@ class SupportAgentTest extends TestCase
     }
 
     #[Test]
+    public function it_counts_tokens_for_nobody_until_an_action_names_a_user(): void
+    {
+        $user = User::factory()->make();
+        $tokenUser = User::factory()->make();
+
+        $this->assertNull((new SupportAgent($user))->tokenUser());
+        $this->assertSame($tokenUser, (new SupportAgent($user))->countsTokensFor($tokenUser)->tokenUser());
+    }
+
+    #[Test]
     public function with_a_user_it_has_the_tools_that_read_the_trips_and_the_payments_of_that_user(): void
     {
         $tools = [...(new SupportAgent(User::factory()->make()))->tools()];

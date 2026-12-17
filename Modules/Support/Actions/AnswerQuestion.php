@@ -19,7 +19,9 @@ use Throwable;
  * a question of a user (QuestionPrompt) or a support request (SupportRequestPrompt).
  *
  * With a user, the agent gets the tools that read the data of that user, and the caller decides who that is.
- * Without a user, the agent has no tools. Each call is one run of the agent: one request to the AI provider,
+ * Without a user, the agent has no tools. The token user is a second decision: with one, each step of the run
+ * counts in the daily token budget of that user when the step ends (RecordStepTokenUsage); without one, the run
+ * uses no budget, as a draft answer does. Each call is one run of the agent: one request to the AI provider,
  * plus one for each round of tool calls, at most SupportAgent::MaxSteps, and each request costs money. An answer
  * at the step limit has `is_complete` false and `reached_step_limit` true in its meta. The call has no memory:
  * the model gets the instructions of SupportAgent and this prompt, and nothing from an earlier call.
@@ -35,6 +37,8 @@ class AnswerQuestion
     private ?string $model = null;
 
     private ?User $user = null;
+
+    private ?User $tokenUser = null;
 
     /** The model of this call. Null: the default model of config/ai.php. */
     public function usingModel(?string $model): static
@@ -52,10 +56,24 @@ class AnswerQuestion
         return $this;
     }
 
+    /** The user whose daily token budget pays for the run. Without this call, the run uses no budget. */
+    public function countingTokensFor(User $tokenUser): static
+    {
+        $this->tokenUser = $tokenUser;
+
+        return $this;
+    }
+
     public function handle(string $prompt): AnswerData
     {
+        $agent = new SupportAgent($this->user);
+
+        if ($this->tokenUser !== null) {
+            $agent->countsTokensFor($this->tokenUser);
+        }
+
         try {
-            $response = (new SupportAgent($this->user))->prompt($prompt, model: $this->model);
+            $response = $agent->prompt($prompt, model: $this->model);
         } catch (AiException|RequestException $exception) {
             throw self::providerError($exception);
         }

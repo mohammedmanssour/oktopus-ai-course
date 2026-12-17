@@ -4,13 +4,16 @@ namespace Modules\Support\Tests\Unit\Actions;
 
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Laravel\Ai\Exceptions\ProviderConnectionException;
+use Laravel\Ai\Responses\Data\ToolCall;
 use Mockery;
 use Modules\Support\Actions\AnswerQuestion;
 use Modules\Support\Actions\AskQuestion;
 use Modules\Support\Actions\LogAnswer;
 use Modules\Support\Actions\RecordTokenUsage;
+use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Data\QuestionData;
-use Modules\Support\Exceptions\AiProviderUnavailableException;
+use Modules\Support\Exceptions\AiProviderTimeoutException;
 use Modules\Support\Exceptions\TokenBudgetExceededException;
 use Modules\Support\Models\QuestionTokenUsage;
 use Modules\Support\Prompts\QuestionPrompt;
@@ -35,24 +38,39 @@ class AskQuestionTest extends TestCase
     }
 
     #[Test]
-    public function below_the_budget_it_returns_the_answer_and_records_the_usage(): void
+    public function below_the_budget_it_returns_the_answer_and_the_usage_is_the_sum_of_the_steps(): void
     {
         $user = User::factory()->create();
-        $this->expectAnswer($user, QuestionPrompt::for(self::QUESTION));
+        $trip = Trip::factory()->for($user, 'rider')->paid()->create();
+        SupportAgent::fake([new ToolCall('call-1', 'LookupTrip', ['trip_id' => $trip->id]), $this->textResponse(self::AnswerText, 400, 60)]);
+        RecordTokenUsage::mock()->shouldReceive('handle')->once()->with(Mockery::on(fn (User $asker): bool => $asker->is($user)), 0, 0);
+        RecordTokenUsage::mock()->shouldReceive('handle')->once()->with(Mockery::on(fn (User $asker): bool => $asker->is($user)), 400, 60);
+
+        $asked = AskQuestion::make()->handle($user, $this->question($trip->id));
+
+        $this->assertSame(self::AnswerText, $asked->answer->text);
+        $this->assertSame(2, $asked->answer->meta->steps);
+    }
+
+    #[Test]
+    public function what_is_left_of_the_budget_counts_each_step_of_the_answer(): void
+    {
+        $user = User::factory()->create();
+        SupportAgent::fake([$this->textResponse(self::AnswerText, 65, 596)]);
 
         $asked = AskQuestion::make()->handle($user, $this->question());
 
-        $this->assertSame('The final fare uses the real time of the trip.', $asked->answer->text);
         $this->assertSame(339, $asked->tokens_left_today);
         $this->assertSame(661, QuestionTokenUsage::usedToday($user));
     }
 
     #[Test]
-    public function the_agent_runs_for_the_user_who_asks(): void
+    public function the_agent_runs_for_the_user_who_asks_and_counts_the_tokens_for_that_user(): void
     {
         $user = User::factory()->create();
         $mock = AnswerQuestion::partialMock();
         $mock->shouldReceive('actingFor')->once()->with($user)->andReturnSelf();
+        $mock->shouldReceive('countingTokensFor')->once()->with($user)->andReturnSelf();
         $mock->shouldReceive('handle')->once()->andReturn($this->answer(65, 596));
 
         AskQuestion::make()->handle($user, $this->question());
@@ -73,7 +91,7 @@ class AskQuestionTest extends TestCase
     {
         $user = User::factory()->create();
         $trip = Trip::factory()->paid()->create();
-        RecordTokenUsage::make()->handle($user, $this->answer(400, 600)->meta);
+        RecordTokenUsage::make()->handle($user, 400, 600);
         AnswerQuestion::mock()->shouldNotReceive('handle');
 
         $this->expectException(ModelNotFoundException::class);
@@ -96,7 +114,7 @@ class AskQuestionTest extends TestCase
     public function at_the_budget_it_throws_and_the_model_gets_no_request(): void
     {
         $user = User::factory()->create();
-        RecordTokenUsage::make()->handle($user, $this->answer(400, 600)->meta);
+        RecordTokenUsage::make()->handle($user, 400, 600);
         AnswerQuestion::mock()->shouldNotReceive('handle');
 
         $this->expectException(TokenBudgetExceededException::class);
@@ -108,8 +126,8 @@ class AskQuestionTest extends TestCase
     public function the_last_answer_can_go_above_the_budget_and_then_nothing_is_left(): void
     {
         $user = User::factory()->create();
-        RecordTokenUsage::make()->handle($user, $this->answer(400, 500)->meta);
-        AnswerQuestion::partialMock()->shouldReceive('handle')->andReturn($this->answer(65, 596));
+        RecordTokenUsage::make()->handle($user, 400, 500);
+        SupportAgent::fake([$this->textResponse(self::AnswerText, 65, 596)]);
 
         $asked = AskQuestion::make()->handle($user, $this->question());
 
@@ -118,29 +136,37 @@ class AskQuestionTest extends TestCase
     }
 
     #[Test]
-    public function a_call_that_fails_records_no_usage(): void
+    public function a_call_that_fails_on_its_first_step_records_no_usage(): void
     {
         $user = User::factory()->create();
-        AnswerQuestion::partialMock()->shouldReceive('handle')->andThrow(new AiProviderUnavailableException);
+        SupportAgent::fake(fn () => throw ProviderConnectionException::forProvider('anthropic'));
 
         try {
             AskQuestion::make()->handle($user, $this->question());
             $this->fail('The action did not throw.');
-        } catch (AiProviderUnavailableException) {
+        } catch (AiProviderTimeoutException) {
             $this->assertSame(0, QuestionTokenUsage::query()->count());
         }
     }
 
     #[Test]
-    public function an_answer_that_the_output_limit_cut_records_its_usage(): void
+    public function a_call_that_fails_on_a_later_step_keeps_the_usage_of_the_steps_that_ended(): void
     {
         $user = User::factory()->create();
-        AnswerQuestion::partialMock()->shouldReceive('handle')->andReturn($this->answer(65, 500, isComplete: false));
+        $trip = Trip::factory()->for($user, 'rider')->paid()->create();
+        $step = 0;
+        SupportAgent::fake(function () use (&$step, $trip): ToolCall {
+            if (++$step === 2) {
+                throw ProviderConnectionException::forProvider('anthropic');
+            }
 
-        $asked = AskQuestion::make()->handle($user, $this->question());
+            return new ToolCall('call-1', 'LookupTrip', ['trip_id' => $trip->id]);
+        });
+        RecordTokenUsage::mock()->shouldReceive('handle')->once()->with(Mockery::on(fn (User $asker): bool => $asker->is($user)), 0, 0);
 
-        $this->assertFalse($asked->answer->meta->is_complete);
-        $this->assertSame(565, QuestionTokenUsage::usedToday($user));
+        $this->expectException(AiProviderTimeoutException::class);
+
+        AskQuestion::make()->handle($user, $this->question($trip->id));
     }
 
     private function question(?int $tripId = null): QuestionData

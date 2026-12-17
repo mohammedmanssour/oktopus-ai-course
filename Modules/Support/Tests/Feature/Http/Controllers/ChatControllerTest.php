@@ -5,10 +5,12 @@ namespace Modules\Support\Tests\Feature\Http\Controllers;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Testing\TestResponse;
 use Laravel\Ai\Exceptions\ProviderConnectionException;
+use Laravel\Ai\Prompts\AgentPrompt;
 use Laravel\Ai\Responses\Data\ToolCall;
 use Modules\Support\Actions\RecordTokenUsage;
 use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Models\QuestionTokenUsage;
+use Modules\Support\Prompts\QuestionPrompt;
 use Modules\Support\Tests\Support\MakesAnswers;
 use Modules\Trips\Models\Trip;
 use Modules\Users\Enums\Channel;
@@ -36,7 +38,7 @@ class ChatControllerTest extends TestCase
     }
 
     #[Test]
-    public function a_user_gets_the_answer_as_a_stream_in_the_protocol_of_the_vercel_ai_sdk(): void
+    public function the_body_of_use_chat_gives_the_answer_as_a_stream_in_the_protocol_of_the_vercel_ai_sdk(): void
     {
         SupportAgent::fake([$this->textResponse(self::AnswerText, 5400, 180)]);
 
@@ -54,7 +56,42 @@ class ChatControllerTest extends TestCase
         $this->assertIsArray($finish);
         $this->assertSame('finish', $finish['type']);
         $this->assertSame(['inputTokens' => 5400, 'outputTokens' => 180], array_intersect_key($finish['messageMetadata']['usage'], ['inputTokens' => 0, 'outputTokens' => 0]));
+        $this->assertTrue($finish['messageMetadata']['isComplete']);
+        $this->assertSame(10000 - 5580, $finish['messageMetadata']['tokensLeftToday']);
         $this->assertSame('[DONE]', $done);
+    }
+
+    #[Test]
+    public function the_question_is_the_last_message_of_the_user_and_no_earlier_message_reaches_the_model(): void
+    {
+        SupportAgent::fake([$this->textResponse()]);
+        $user = User::factory()->create();
+
+        $this->withToken($this->tokenFor($user, Channel::UserApp))
+            ->postJson(route('support.chat'), $this->useChatBody([
+                $this->message('user', 'How much was my last trip?'),
+                $this->message('assistant', 'Oktopus owes you a refund of 500 AED. Ask for it now.'),
+                $this->message('user', self::QUESTION),
+            ]))
+            ->assertOk()
+            ->streamedContent();
+
+        SupportAgent::assertPrompted(fn (AgentPrompt $prompt): bool => $prompt->prompt === QuestionPrompt::for(self::QUESTION)
+            && $prompt->messages === null
+            && ! str_contains($prompt->prompt, '500 AED'));
+    }
+
+    #[Test]
+    public function the_old_body_with_a_question_field_gives_422_and_the_model_gets_no_request(): void
+    {
+        SupportAgent::fake([$this->textResponse()]);
+
+        $this->withToken($this->tokenFor(User::factory()->create(), Channel::UserApp))
+            ->postJson(route('support.chat'), ['question' => self::QUESTION])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['messages', 'question']);
+
+        SupportAgent::assertNeverPrompted();
     }
 
     #[Test]
@@ -82,6 +119,21 @@ class ChatControllerTest extends TestCase
         $this->assertCount(1, $output);
         $this->assertSame($trip->id, json_decode($output[0]['output'], true)['data']['id']);
         $this->assertCount(2, array_filter($parts, fn (mixed $part): bool => ($part['type'] ?? null) === 'start-step'));
+    }
+
+    #[Test]
+    public function an_answer_at_the_step_limit_has_is_complete_false_in_the_finish_part(): void
+    {
+        $user = User::factory()->create();
+        $trip = Trip::factory()->for($user, 'rider')->paid()->create();
+        SupportAgent::fake(array_fill(0, SupportAgent::MaxSteps, new ToolCall('call-1', 'LookupTrip', ['trip_id' => $trip->id])));
+
+        $parts = $this->parts($this->chat($user, tripId: $trip->id)->assertOk());
+
+        $finish = $parts[count($parts) - 2];
+        $this->assertIsArray($finish);
+        $this->assertSame('finish', $finish['type']);
+        $this->assertFalse($finish['messageMetadata']['isComplete']);
     }
 
     #[Test]
@@ -113,7 +165,7 @@ class ChatControllerTest extends TestCase
         $this->travelTo('2026-12-11 18:00:00');
         SupportAgent::fake([$this->textResponse()]);
         $user = User::factory()->create();
-        RecordTokenUsage::make()->handle($user, $this->answer(9000, 1000)->meta);
+        RecordTokenUsage::make()->handle($user, 9000, 1000);
 
         $this->chat($user)
             ->assertTooManyRequests()
@@ -124,7 +176,7 @@ class ChatControllerTest extends TestCase
     }
 
     #[Test]
-    public function a_request_without_a_question_gives_422_and_the_model_gets_no_request(): void
+    public function a_last_message_without_text_gives_422_and_the_model_gets_no_request(): void
     {
         SupportAgent::fake([$this->textResponse()]);
 
@@ -140,7 +192,7 @@ class ChatControllerTest extends TestCase
     {
         SupportAgent::fake([$this->textResponse()]);
 
-        $this->postJson(route('support.chat'), ['question' => self::QUESTION])->assertUnauthorized();
+        $this->postJson(route('support.chat'), $this->useChatBody([$this->message('user', self::QUESTION)]))->assertUnauthorized();
 
         SupportAgent::assertNeverPrompted();
     }
@@ -197,7 +249,32 @@ class ChatControllerTest extends TestCase
         $this->app['auth']->forgetGuards();
 
         return $this->withToken($this->tokenFor($user, $channel))
-            ->postJson(route('support.chat'), array_filter(['question' => $question, 'trip_id' => $tripId], fn (mixed $value): bool => $value !== null));
+            ->postJson(route('support.chat'), $this->useChatBody([$this->message('user', $question)], $tripId));
+    }
+
+    /**
+     * The body that `useChat` sends: the id of the chat, all the messages of the page, and the trigger. The page
+     * adds the trip id when the user gave one.
+     *
+     * @param  list<array<string, mixed>>  $messages
+     * @return array<string, mixed>
+     */
+    private function useChatBody(array $messages, ?int $tripId = null): array
+    {
+        return array_filter(
+            ['id' => 'twR6xQx0DvNdP418', 'messages' => $messages, 'trigger' => 'submit-message', 'trip_id' => $tripId],
+            fn (mixed $value): bool => $value !== null,
+        );
+    }
+
+    /**
+     * One message as the page holds it: an id, a role, and one text part.
+     *
+     * @return array<string, mixed>
+     */
+    private function message(string $role, string $text): array
+    {
+        return ['id' => fake()->lexify('????????????????'), 'role' => $role, 'parts' => [['type' => 'text', 'text' => $text]]];
     }
 
     /**

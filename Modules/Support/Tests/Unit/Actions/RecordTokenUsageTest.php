@@ -5,23 +5,21 @@ namespace Modules\Support\Tests\Unit\Actions;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Modules\Support\Actions\RecordTokenUsage;
 use Modules\Support\Models\QuestionTokenUsage;
-use Modules\Support\Tests\Support\MakesAnswers;
 use Modules\Users\Models\User;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
 class RecordTokenUsageTest extends TestCase
 {
-    use MakesAnswers,
-        RefreshDatabase;
+    use RefreshDatabase;
 
     #[Test]
     public function two_answers_on_one_day_give_one_row_with_the_sum(): void
     {
         $user = User::factory()->create();
 
-        RecordTokenUsage::make()->handle($user, $this->answer(65, 596)->meta);
-        RecordTokenUsage::make()->handle($user, $this->answer(57, 158)->meta);
+        RecordTokenUsage::make()->handle($user, 65, 596);
+        RecordTokenUsage::make()->handle($user, 57, 158);
 
         $usage = QuestionTokenUsage::query()->sole();
         $this->assertSame($user->id, $usage->user_id);
@@ -35,10 +33,10 @@ class RecordTokenUsageTest extends TestCase
     public function a_new_day_gives_a_new_row(): void
     {
         $user = User::factory()->create();
-        RecordTokenUsage::make()->handle($user, $this->answer(65, 596)->meta);
+        RecordTokenUsage::make()->handle($user, 65, 596);
 
         $this->travelTo(now()->addDay());
-        RecordTokenUsage::make()->handle($user, $this->answer(57, 158)->meta);
+        RecordTokenUsage::make()->handle($user, 57, 158);
 
         $this->assertSame(2, QuestionTokenUsage::query()->count());
         $this->assertSame(215, QuestionTokenUsage::usedToday($user));
@@ -49,8 +47,8 @@ class RecordTokenUsageTest extends TestCase
     {
         [$user, $other] = User::factory()->count(2)->create();
 
-        RecordTokenUsage::make()->handle($user, $this->answer(65, 596)->meta);
-        RecordTokenUsage::make()->handle($other, $this->answer(57, 158)->meta);
+        RecordTokenUsage::make()->handle($user, 65, 596);
+        RecordTokenUsage::make()->handle($other, 57, 158);
 
         $this->assertSame(661, QuestionTokenUsage::usedToday($user));
         $this->assertSame(215, QuestionTokenUsage::usedToday($other));

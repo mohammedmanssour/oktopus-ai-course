@@ -1,0 +1,51 @@
+<?php
+
+namespace Modules\Support\Streaming;
+
+use Laravel\Ai\Responses\Data\TextUsage;
+use Laravel\Ai\Streaming\Protocols\VercelDataProtocol;
+
+/**
+ * The stream protocol of the chat route: the UI message stream of the Vercel AI SDK, with two things of Oktopus.
+ *
+ * The `finish` part has `messageMetadata`, and the protocol of the SDK puts the token usage there. Oktopus adds
+ * `isComplete` and `tokensLeftToday`, the two values that the JSON route gives next to the text: the page shows an
+ * answer at a limit as partial, and the user sees what is left of the daily token budget. StreamQuestion gives the
+ * values when the run ends, before the protocol writes the `finish` part. A stream that fails has no `finish` part.
+ *
+ * Without `X-Accel-Buffering: no`, a proxy such as nginx can hold each part, and the client gets the whole stream
+ * at the end of the run. The protocol of the SDK does not send the header.
+ */
+class SupportChatProtocol extends VercelDataProtocol
+{
+    /** @var array{isComplete: bool, tokensLeftToday: int}|array{} */
+    private array $answerMetadata = [];
+
+    /**
+     * The values of the run for the `finish` part. Call it in then() of the stream.
+     */
+    public function finishWith(bool $isComplete, int $tokensLeftToday): void
+    {
+        $this->answerMetadata = ['isComplete' => $isComplete, 'tokensLeftToday' => $tokensLeftToday];
+    }
+
+    /**
+     * {@inheritdoc}
+     */
+    protected function headers(): array
+    {
+        return [...parent::headers(), 'X-Accel-Buffering' => 'no'];
+    }
+
+    /**
+     * {@inheritdoc}
+     */
+    protected function finishPart(string $reason, TextUsage $usage): array
+    {
+        $part = parent::finishPart($reason, $usage);
+
+        $part['messageMetadata'] = [...$part['messageMetadata'], ...$this->answerMetadata];
+
+        return $part;
+    }
+}

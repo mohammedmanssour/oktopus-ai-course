@@ -33,7 +33,7 @@ class PrepareQuestionTest extends TestCase
     public function below_the_budget_it_returns_the_prompt_of_the_question(): void
     {
         $user = User::factory()->create();
-        RecordTokenUsage::make()->handle($user, $this->answer(400, 500)->meta);
+        RecordTokenUsage::make()->handle($user, 400, 500);
 
         $this->assertSame(QuestionPrompt::for(self::QUESTION), PrepareQuestion::make()->handle($user, $this->question()));
     }
@@ -60,7 +60,7 @@ class PrepareQuestionTest extends TestCase
     {
         $user = User::factory()->create();
         $trip = Trip::factory()->paid()->create();
-        RecordTokenUsage::make()->handle($user, $this->answer(400, 600)->meta);
+        RecordTokenUsage::make()->handle($user, 400, 600);
 
         $this->expectException(ModelNotFoundException::class);
 
@@ -79,7 +79,7 @@ class PrepareQuestionTest extends TestCase
     public function at_the_budget_it_throws(): void
     {
         $user = User::factory()->create();
-        RecordTokenUsage::make()->handle($user, $this->answer(400, 600)->meta);
+        RecordTokenUsage::make()->handle($user, 400, 600);
 
         $this->expectException(TokenBudgetExceededException::class);
 
@@ -89,7 +89,7 @@ class PrepareQuestionTest extends TestCase
     #[Test]
     public function the_budget_of_one_user_does_not_stop_a_different_user(): void
     {
-        RecordTokenUsage::make()->handle(User::factory()->create(), $this->answer(400, 600)->meta);
+        RecordTokenUsage::make()->handle(User::factory()->create(), 400, 600);
 
         $this->assertSame(QuestionPrompt::for(self::QUESTION), PrepareQuestion::make()->handle(User::factory()->create(), $this->question()));
     }
@@ -98,7 +98,7 @@ class PrepareQuestionTest extends TestCase
     public function a_new_day_gives_a_new_budget(): void
     {
         $user = User::factory()->create();
-        RecordTokenUsage::make()->handle($user, $this->answer(400, 600)->meta);
+        RecordTokenUsage::make()->handle($user, 400, 600);
 
         $this->travelTo(now()->addDay());
 
