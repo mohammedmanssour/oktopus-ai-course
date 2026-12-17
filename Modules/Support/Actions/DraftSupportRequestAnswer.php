@@ -6,6 +6,7 @@ use Illuminate\Support\Facades\Log;
 use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
 use Modules\Support\Agents\SupportAgent;
+use Modules\Support\Enums\DraftStatus;
 use Modules\Support\Models\SupportRequest;
 use Modules\Support\Models\SupportRequestDraft;
 use Modules\Support\Prompts\SupportRequestPrompt;
@@ -13,7 +14,9 @@ use Modules\Users\Enums\Channel;
 use Modules\Users\Models\User;
 
 /**
- * Writes a draft answer to one support request, for the admin who asked, and stores it.
+ * Writes a draft answer to one support request, for the admin who asked, and stores it. The caller waits for
+ * the whole run, so this action is for a console command (support:draft-set). The route of the admin panel
+ * uses QueueSupportRequestDraft: a request must not wait for a run of this length (ADR 0016).
  *
  * The agent runs for the writer of the support request, not for the admin who asked (ADR 0014): its tools read
  * the trips and the payments of the writer, and the writer only. The admin can read every trip in the admin
@@ -45,6 +48,7 @@ class DraftSupportRequestAnswer
         $draft = SupportRequestDraft::query()->create([
             'support_request_id' => $supportRequest->id,
             'admin_id' => $admin->id,
+            'status' => DraftStatus::Completed,
             'text' => $answer->text,
             ...$answer->meta->toArray(),
             'instructions_version' => (new SupportAgent)->instructionsVersion(),

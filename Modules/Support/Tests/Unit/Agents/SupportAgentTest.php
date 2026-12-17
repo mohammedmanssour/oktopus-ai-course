@@ -4,6 +4,8 @@ namespace Modules\Support\Tests\Unit\Agents;
 
 use Laravel\Ai\Attributes\MaxSteps;
 use Laravel\Ai\Attributes\RepairToolCalls;
+use Laravel\Ai\Attributes\WithoutBroadcasting;
+use Laravel\Ai\Streaming\Events\ToolResult;
 use Modules\Ai\Middleware\AnswerOnTheLastStep;
 use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Prompts\UserText;
@@ -52,6 +54,12 @@ class SupportAgentTest extends TestCase
 
         $this->assertMatchesRegularExpression('/^[0-9a-f]{8}$/', $agent->instructionsVersion());
         $this->assertSame(substr(hash('sha256', $agent->instructions()), 0, 8), $agent->instructionsVersion());
+    }
+
+    #[Test]
+    public function a_broadcast_of_its_run_does_not_have_the_results_of_the_tools(): void
+    {
+        $this->assertSame([ToolResult::class], WithoutBroadcasting::eventsFor(new SupportAgent));
     }
 
     #[Test]

@@ -7,19 +7,27 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
 use Modules\Support\database\factories\SupportRequestDraftFactory;
+use Modules\Support\Enums\DraftFailureReason;
+use Modules\Support\Enums\DraftStatus;
 use Modules\Users\Models\User;
 
 /**
  * A draft answer: what the model wrote for one support request. No admin has checked it, and the app never sends it.
  *
+ * The run that writes it is on the queue, so the row exists first: pending and without text. A completed draft
+ * has the text and what wrote it. A failed draft has the reason and no text.
+ *
  * @property int $id
  * @property int $support_request_id
  * @property int $admin_id the admin who asked for the draft answer
- * @property string $text
- * @property bool $is_complete false when the text stopped at the output limit, in the middle
- * @property string $model the model that answered, as the AI provider names it
- * @property int $input_tokens
- * @property int $output_tokens
+ * @property DraftStatus $status
+ * @property ?DraftFailureReason $failure_reason why a failed draft has no text
+ * @property ?string $invocation_id the id in each broadcast event of the run; null for a draft that no worker wrote
+ * @property ?string $text null until the run ends
+ * @property ?bool $is_complete false when the text stopped at a limit; null until the run ends
+ * @property ?string $model the model that answered, as the AI provider names it; null until the run ends
+ * @property ?int $input_tokens
+ * @property ?int $output_tokens
  * @property string $instructions_version the version of the instructions of SupportAgent that wrote it
  * @property ?Carbon $created_at
  * @property ?Carbon $updated_at
@@ -37,6 +45,9 @@ class SupportRequestDraft extends Model
     protected $fillable = [
         'support_request_id',
         'admin_id',
+        'status',
+        'failure_reason',
+        'invocation_id',
         'text',
         'is_complete',
         'model',
@@ -51,6 +62,8 @@ class SupportRequestDraft extends Model
     protected function casts(): array
     {
         return [
+            'status' => DraftStatus::class,
+            'failure_reason' => DraftFailureReason::class,
             'is_complete' => 'boolean',
         ];
     }

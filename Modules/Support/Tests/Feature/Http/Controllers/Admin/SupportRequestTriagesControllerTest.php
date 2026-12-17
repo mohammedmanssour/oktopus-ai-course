@@ -5,7 +5,7 @@ namespace Modules\Support\Tests\Feature\Http\Controllers\Admin;
 use Exception;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Testing\TestResponse;
-use Modules\Support\Actions\DraftSupportRequestAnswer;
+use Modules\Support\Actions\QueueSupportRequestDraft;
 use Modules\Support\Actions\TriageSupportRequest;
 use Modules\Support\Exceptions\AiProviderTimeoutException;
 use Modules\Support\Exceptions\AiProviderUnavailableException;
@@ -162,7 +162,7 @@ class SupportRequestTriagesControllerTest extends TestCase
         config(['support.triage.rate_limit_per_hour' => 1, 'support.drafts.rate_limit_per_hour' => 1]);
         $supportRequest = SupportRequest::factory()->create();
         TriageSupportRequest::mock()->shouldReceive('handle')->once()->andReturn(SupportRequestTriage::factory()->for($supportRequest)->create());
-        DraftSupportRequestAnswer::mock()->shouldReceive('handle')->once()->andReturn(SupportRequestDraft::factory()->for($supportRequest)->create());
+        QueueSupportRequestDraft::mock()->shouldReceive('handle')->once()->andReturn(SupportRequestDraft::factory()->pending()->for($supportRequest)->create());
         $admin = $this->userWithRole(Role::Admin);
 
         $this->triage($admin, $supportRequest)->assertCreated();
@@ -171,7 +171,7 @@ class SupportRequestTriagesControllerTest extends TestCase
         $this->app['auth']->forgetGuards();
         $this->withToken($this->tokenFor($admin, Channel::AdminPanel))
             ->postJson(route('admin.support.requests.drafts.store', $supportRequest))
-            ->assertCreated();
+            ->assertAccepted();
     }
 
     /**

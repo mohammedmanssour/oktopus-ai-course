@@ -6,11 +6,13 @@ use Laravel\Ai\Attributes\MaxSteps;
 use Laravel\Ai\Attributes\MaxTokens;
 use Laravel\Ai\Attributes\RepairToolCalls;
 use Laravel\Ai\Attributes\Timeout;
+use Laravel\Ai\Attributes\WithoutBroadcasting;
 use Laravel\Ai\Contracts\Agent;
 use Laravel\Ai\Contracts\HasMiddleware;
 use Laravel\Ai\Contracts\HasTools;
 use Laravel\Ai\Contracts\Tool;
 use Laravel\Ai\Promptable;
+use Laravel\Ai\Streaming\Events\ToolResult;
 use Modules\Ai\Middleware\AnswerOnTheLastStep;
 use Modules\Support\Agents\Concerns\ReadsInstructionsFile;
 use Modules\Support\Tools\ListTrips;
@@ -45,7 +47,8 @@ use Modules\Users\Models\User;
  * - The longest good answer that we measured took 4 steps: three pages of ListTrips, then the answer. The fifth
  *   step is the answer of a run that wanted more.
  * - One step took 3 to 5 seconds, so 5 steps take approximately 20 seconds, below the 30 seconds of Octane. The
- *   worst case is 5 times the timeout, 100 seconds: Module 6 moves the long runs out of the request.
+ *   worst case is 5 times the timeout, 100 seconds. So a run that nobody reads live is on the AI queue (ADR 0016),
+ *   and the timeout of its workers is above that worst case.
  * - Each step sends the whole context again: 4 steps took 67,000 input tokens, more than the daily budget of a
  *   user. The budget stops the next question, not this one. Module 7 makes the tool results smaller.
  * AnswerOnTheLastStep gives the model no tool on the fifth step, so a run at the limit ends with an answer and not
@@ -54,11 +57,17 @@ use Modules\Users\Models\User;
  * RepairToolCalls: a tool call with a name that no tool has gives the model the names of the tools as its result,
  * and the run continues. Without it, the SDK throws, and the user gets a 503 for a typing error of the model. The
  * corrected call uses one of the 5 steps: with an explicit MaxSteps, the SDK adds no step for the repair.
+ *
+ * WithoutBroadcasting: a queued run that is broadcast (QueueSupportRequestDraft) sends each event of the stream to
+ * a channel, but not the result of a tool. The admin panel shows the name and the arguments of a tool call, from
+ * the `tool_call` event. A result is the data of a rider, and it can be large: one page of ListTrips is above
+ * 15,000 bytes, and Reverb refuses a message above 10,000 bytes.
  */
 #[MaxTokens(2000)]
 #[Timeout(20)]
 #[MaxSteps(self::MaxSteps)]
 #[RepairToolCalls]
+#[WithoutBroadcasting(ToolResult::class)]
 class SupportAgent implements Agent, HasMiddleware, HasTools
 {
     use Promptable,

@@ -210,6 +210,28 @@ return [
             'timeout' => 60,
             'nice' => 0,
         ],
+
+        /*
+         * The workers of the queued AI runs (ADR 0016), apart from the workers of `default`: a hundred draft
+         * answers must not delay the search for a driver.
+         *
+         * `timeout` is above the worst run of an agent: SupportAgent::MaxSteps (5) times its timeout (20 seconds)
+         * is 100 seconds, plus the time of the tools. `tries` is 1: a second try of a run with tools pays for
+         * each step again. `maxProcesses` is the most AI runs at the same moment, so it is a limit of cost also.
+         */
+        'supervisor-ai' => [
+            'connection' => 'ai',
+            'queue' => ['ai'],
+            'balance' => 'auto',
+            'autoScalingStrategy' => 'time',
+            'maxProcesses' => 1,
+            'maxTime' => 0,
+            'maxJobs' => 0,
+            'memory' => 128,
+            'tries' => 1,
+            'timeout' => 120,
+            'nice' => 0,
+        ],
     ],
 
     'environments' => [
@@ -219,10 +241,18 @@ return [
                 'balanceMaxShift' => 1,
                 'balanceCooldown' => 3,
             ],
+            'supervisor-ai' => [
+                'maxProcesses' => 5,
+                'balanceMaxShift' => 1,
+                'balanceCooldown' => 3,
+            ],
         ],
 
         'local' => [
             'supervisor-1' => [
+                'maxProcesses' => 3,
+            ],
+            'supervisor-ai' => [
                 'maxProcesses' => 3,
             ],
         ],

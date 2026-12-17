@@ -73,6 +73,25 @@ return [
             'after_commit' => false,
         ],
 
+        /*
+         * The connection of the queued AI runs (ADR 0016): the same Redis as `redis`, and its own queue.
+         *
+         * `retry_after` is the time after which a job that a worker reserved goes to another worker. It must be
+         * above the timeout of the workers of this queue (`supervisor-ai` in config/horizon.php, 120 seconds):
+         * below it, a second worker starts a run that still runs, and Oktopus pays for the run two times.
+         * tests/Unit/AiQueueConfigTest.php checks the two numbers.
+         *
+         * The fast tests set the driver to `sync` (phpunit.xml), so a queued run of a faked agent runs in the test.
+         */
+        'ai' => [
+            'driver' => env('AI_QUEUE_DRIVER', 'redis'),
+            'connection' => env('REDIS_QUEUE_CONNECTION', 'default'),
+            'queue' => 'ai',
+            'retry_after' => 150,
+            'block_for' => null,
+            'after_commit' => false,
+        ],
+
         'deferred' => [
             'driver' => 'deferred',
         ],

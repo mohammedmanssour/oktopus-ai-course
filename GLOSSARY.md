@@ -344,6 +344,22 @@ _Avoid_: Latency (for this meaning), TTFB (the first byte of the response, which
 The agreed format of the parts of a stream, so that a client can read them: the names of the parts and the fields of each. The chat of Oktopus uses the UI message stream of the Vercel AI SDK. The protocol is the contract of a stream, as a transformer is the contract of a JSON response.
 _Avoid_: Stream format, event schema
 
+**Queued run**:
+A run of an agent that a queue worker does, outside the HTTP request. The request stores a pending record, puts the run on the AI queue, and returns at once. The run ends in the record: completed with its result, or failed with a reason.
+_Avoid_: Background job (for this meaning), async call
+
+**AI queue**:
+The queue `ai` on the connection `ai`, with its own workers in Horizon. Only queued runs go there, so they do not delay the jobs of the trips and of the billing. The count of its workers is the most AI runs at the same moment.
+_Avoid_: LLM queue, slow queue
+
+**Broadcast**:
+A message that the server pushes to a client through a WebSocket connection, without a request of the client. Oktopus broadcasts AI events only, through Laravel Reverb, and only to the admin panel. A broadcast is information: the record in the database is the result.
+_Avoid_: Push notification (a message to a phone), stream (a response in parts to one request)
+
+**Private channel**:
+A broadcast channel that a client can listen to only after Oktopus authorized it. An admin has the channel `admins.{id}`: only that admin, with a credential of the admin panel.
+_Avoid_: Room, topic
+
 **Harness**:
 All the code around the model: the loop and its limits, the tools, the context, the memory, the approvals, the output checks, the evals and traces, and the budgets. An agent is a model plus a harness. The SDK supplies the loop, and Oktopus builds the other parts.
 _Avoid_: Scaffolding, wrapper, framework

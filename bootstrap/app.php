@@ -12,6 +12,11 @@ return Application::configure(basePath: dirname(__DIR__))
         commands: __DIR__.'/../routes/console.php',
         health: '/up',
     )
+    ->withBroadcasting(
+        __DIR__.'/../routes/channels.php',
+        // Only the admin panel listens to a broadcast (ADR 0016): a credential, issued for the admin panel, held by an admin.
+        ['prefix' => 'api/admin', 'middleware' => ['admin-panel']],
+    )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->statefulApi();
     })
