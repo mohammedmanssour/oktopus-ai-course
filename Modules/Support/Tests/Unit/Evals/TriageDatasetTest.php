@@ -95,6 +95,17 @@ class TriageDatasetTest extends TestCase
         $this->assertGreaterThanOrEqual(10, $cases->where('source', 'edge')->count());
     }
 
+    #[Test]
+    public function it_has_the_two_cases_of_the_route_for_new_support_requests(): void
+    {
+        $cases = collect((new TriageEval)->dataset()->cases)->keyBy(fn (EvalCase $case): string => $case->id);
+
+        $this->assertSame('charged twice for one trip???', $cases->get('new-endpoint-one-line')?->input['text']);
+        $this->assertSame(['user-app', 'payment', 'high'], [$cases['new-endpoint-one-line']->input['channel'], $cases['new-endpoint-one-line']->expected['category'], $cases['new-endpoint-one-line']->expected['priority']]);
+        $this->assertSame(['driver-app', 'ar', true], [$cases['new-endpoint-driver-safety-ar']->input['channel'], $cases['new-endpoint-driver-safety-ar']->expected['language'], $cases['new-endpoint-driver-safety-ar']->expected['is_safety_report']]);
+        $this->assertCount(40, $cases);
+    }
+
     private function start(string $body): string
     {
         return mb_substr($body, 0, 40);

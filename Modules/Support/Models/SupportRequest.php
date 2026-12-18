@@ -16,6 +16,7 @@ use Illuminate\Support\Carbon;
 use Modules\Support\Data\SupportRequestFilterData;
 use Modules\Support\database\factories\SupportRequestFactory;
 use Modules\Support\Enums\SupportRequestPriority;
+use Modules\Support\Enums\TriageFailureReason;
 use Modules\Support\Enums\TriageStatus;
 use Modules\Trips\Models\Trip;
 use Modules\Users\Enums\Channel;
@@ -111,14 +112,18 @@ class SupportRequest extends Model
     }
 
     /**
-     * Only the support requests that have no triage.
+     * Only the support requests that wait for an answer of the model: the ones that have no triage, and the ones
+     * whose current triage failed on the queue before a model answered (TriageFailureReason::withoutAnAnswer()).
+     * A triage that failed because the answer was not valid is not here: a new run pays for the same result.
      *
      * @param  Builder<self>  $query
      */
     #[Scope]
-    protected function withoutTriage(Builder $query): void
+    protected function waitingForTriage(Builder $query): void
     {
-        $query->doesntHave('triages');
+        $query->where(fn (Builder $query) => $query
+            ->doesntHave('triages')
+            ->orWhereHas('latestTriage', fn (Builder $triage) => $triage->whereIn('failure_reason', TriageFailureReason::withoutAnAnswer())));
     }
 
     /**

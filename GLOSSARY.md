@@ -261,7 +261,7 @@ The sort of one support request, which the model writes and code checks: its cat
 _Avoid_: Classification, routing, tagging
 
 **Failed triage**:
-A triage where no answer of the model passed the checks of the app, also after one retry. It has the reason and no category or priority. An admin reads its support request before all others.
+A triage where no answer of the model passed the checks of the app, also after one retry, or where the queued run got no answer at all: the AI provider was down for each try. It has the reason and no category or priority. An admin reads its support request before all others.
 _Avoid_: Error, broken triage, empty triage
 
 **Safety report**:
@@ -357,8 +357,12 @@ A message that the server pushes to a client through a WebSocket connection, wit
 _Avoid_: Push notification (a message to a phone), stream (a response in parts to one request)
 
 **Private channel**:
-A broadcast channel that a client can listen to only after Oktopus authorized it. An admin has the channel `admins.{id}`: only that admin, with a credential of the admin panel.
+A broadcast channel that a client can listen to only after Oktopus authorized it. An admin has the channel `admins.{id}`: only that admin, with a credential of the admin panel. The admins share the channel `admins.support`, for a support request that needs a human now.
 _Avoid_: Room, topic
+
+**Backoff**:
+The delay before the next try of a queued job that failed. The queued triage waits 30, 120, and 600 seconds: a short outage ends before the second try, and the sum is the longest time before a human learns about the failure.
+_Avoid_: Cooldown, retry interval
 
 **Harness**:
 All the code around the model: the loop and its limits, the tools, the context, the memory, the approvals, the output checks, the evals and traces, and the budgets. An agent is a model plus a harness. The SDK supplies the loop, and Oktopus builds the other parts.

@@ -11,13 +11,14 @@ use Modules\Support\Models\SupportRequestTriage;
  *
  * A failed triage has the status `failed`, the reason, and null in each field that the model writes. The
  * client shows it as a support request that a human must read, not as a support request of a low priority.
+ * After a queued run that got no answer, the model is null also, and the tokens are zero.
  *
  * The summary is text of a model about text of an unknown person. A client shows it as plain text.
  */
 class SupportRequestTriageTransformer extends TransformerAbstract
 {
     /**
-     * @return array{id: int, support_request_id: int, status: string, failure_reason: ?string, category: ?string, priority: ?string, language: ?string, summary: ?string, is_safety_report: ?bool, amounts: ?list<array{value: int, currency: ?string, label: string}>, model: string, attempts: int, usage: array{input_tokens: int, output_tokens: int}, instructions_version: string, created_at: ?string}
+     * @return array{id: int, support_request_id: int, status: string, failure_reason: ?string, category: ?string, priority: ?string, language: ?string, summary: ?string, is_safety_report: ?bool, amounts: ?list<array{value: int, currency: ?string, label: string}>, model: ?string, attempts: int, usage: array{input_tokens: int, output_tokens: int}, instructions_version: string, created_at: ?string}
      */
     public function transform(SupportRequestTriage $triage): array
     {

@@ -15,20 +15,24 @@ use Modules\Support\Models\SupportRequest;
 use Modules\Support\Models\SupportRequestTriage;
 
 /**
- * Writes a triage for each support request that has none, in the sequence of their ids. Each triage is one request to
- * the AI provider, and two after an answer that is not valid. So the command states the number of support
- * requests and asks before it starts in production.
+ * Writes a triage for each support request that waits for one, in the sequence of their ids. Each triage is one
+ * request to the AI provider, and two after an answer that is not valid. So the command states the number of
+ * support requests and asks before it starts in production.
  *
- * An error of the AI provider does not stop the run: its support request stays without a triage, the next
- * run takes it again, and the command exits with a failure code. A failed triage is stored, and the next run
- * does not take it again: the list of the admin shows it first, and an admin can ask for a new triage.
- * A second run makes no request for a support request that has a triage.
+ * A new support request gets its triage on the AI queue (TriageNewSupportRequest), so this command is not the
+ * usual path. It is the backfill: for the support requests from before the queued triage, and after a long outage
+ * of the AI provider, for the ones whose queued run failed without an answer (provider_error, error).
+ *
+ * An error of the AI provider does not stop the run: its support request stays as it is, the next run takes it
+ * again, and the command exits with a failure code. A triage that failed because the answer was not valid is
+ * stored, and the next run does not take it again: the list of the admin shows it first, and an admin can ask
+ * for a new triage. A second run makes no request for a support request that has a completed triage.
  */
 #[Signature('support:triage
-    {--limit= : The most support requests of this run. Without it: each support request that has no triage}
+    {--limit= : The most support requests of this run. Without it: each support request that waits for a triage}
     {--model= : The model that writes the triages. Without it: the model of the triage in the configuration}
     {--force : Run in production without a question}')]
-#[Description('Write a triage for each support request that has none, and show the priority and the tokens of each.')]
+#[Description('Write a triage for each support request that waits for one, and show the priority and the tokens of each.')]
 class TriageCommand extends Command
 {
     use ConfirmableTrait;
@@ -46,7 +50,7 @@ class TriageCommand extends Command
             return self::FAILURE;
         }
 
-        $waiting = SupportRequest::query()->withoutTriage()->count();
+        $waiting = SupportRequest::query()->waitingForTriage()->count();
         $count = $limit === null ? $waiting : min($waiting, (int) $limit);
 
         if ($count === 0) {
@@ -68,7 +72,7 @@ class TriageCommand extends Command
 
         $this->line(sprintf('%7s  %-18s  %-8s  %-6s  %5s  %6s  %6s', 'Request', 'Category', 'Priority', 'Safety', 'Calls', 'Input', 'Output'));
 
-        foreach (SupportRequest::query()->withoutTriage()->lazyById(100)->take($count) as $supportRequest) {
+        foreach (SupportRequest::query()->waitingForTriage()->lazyById(100)->take($count) as $supportRequest) {
             try {
                 $triage = TriageSupportRequest::make()->handle($supportRequest, $this->option('model'));
             } catch (AiProviderUnavailableException|AiProviderTimeoutException $exception) {
