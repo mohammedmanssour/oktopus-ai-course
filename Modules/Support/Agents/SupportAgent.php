@@ -14,6 +14,7 @@ use Laravel\Ai\Contracts\Tool;
 use Laravel\Ai\Promptable;
 use Laravel\Ai\Streaming\Events\ToolResult;
 use Modules\Ai\Middleware\AnswerOnTheLastStep;
+use Modules\Ai\Middleware\InspectContext;
 use Modules\Support\Agents\Concerns\ReadsInstructionsFile;
 use Modules\Support\Tools\ListTrips;
 use Modules\Support\Tools\LookupPayments;
@@ -116,12 +117,13 @@ class SupportAgent implements Agent, HasMiddleware, HasTools
     }
 
     /**
-     * The middleware of each step: on the last step, the model answers and calls no tool.
+     * The middleware of each step. On the last step, the model answers and calls no tool. The context inspector
+     * is last, so it records the step that the AI provider gets.
      *
      * @return list<object>
      */
     public function middleware(): array
     {
-        return [new AnswerOnTheLastStep];
+        return [new AnswerOnTheLastStep, new InspectContext(self::class, $this->user?->id)];
     }
 }

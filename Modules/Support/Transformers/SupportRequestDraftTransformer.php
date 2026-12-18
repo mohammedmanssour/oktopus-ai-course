@@ -8,8 +8,9 @@ use Modules\Support\Models\SupportRequestDraft;
 /**
  * A draft answer, for an admin: its status, the text, and what wrote it.
  *
- * A pending draft has no text, no model, and no usage yet. `invocation_id` is the id in each broadcast event of
- * its run, on the private channel of the admin. A failed draft has the reason, and never the error.
+ * A pending draft has no text, no model, and no usage yet. `invocation_id` is the id of its run: in each broadcast
+ * event on the private channel of the admin, and in the rows of the context inspector. A failed draft has the
+ * reason, and never the error.
  */
 class SupportRequestDraftTransformer extends TransformerAbstract
 {

@@ -1,0 +1,233 @@
+<?php
+
+namespace Modules\Ai\Context;
+
+use Illuminate\JsonSchema\JsonSchemaTypeFactory;
+use Laravel\Ai\Contracts\Tool;
+use Laravel\Ai\Messages\AssistantMessage;
+use Laravel\Ai\Messages\MessageRole;
+use Laravel\Ai\Messages\ToolResultMessage;
+use Laravel\Ai\ObjectSchema;
+use Laravel\Ai\PendingStep;
+use Laravel\Ai\Responses\Data\ToolCall;
+use Laravel\Ai\Responses\Data\ToolResult;
+use Laravel\Ai\Tools\ToolNameResolver;
+
+/**
+ * The characters of each part of the context of one step, as the AI provider gets it:
+ *
+ * - the instructions;
+ * - the tool definitions: the name, the description, and the JSON schema of the arguments of each tool;
+ * - the output schema of an agent with structured output;
+ * - the user messages: the prompt, and the earlier questions of a conversation;
+ * - the assistant messages: the earlier reasoning and text of the model, and the name and the arguments of each
+ *   tool call;
+ * - the tool results, for each tool by its name.
+ *
+ * The AI provider counts one number of input tokens for a step, and it does not divide it by part. So the
+ * inspector stores characters, and a report gives each part its share of the real tokens (estimatedTokens()).
+ * A character is a character of the text (mb_strlen), not a byte: an Arabic text has two bytes for most letters.
+ *
+ * The object holds numbers and tool names only, never the text of a part.
+ */
+final readonly class ContextSizes
+{
+    public const string Instructions = 'instructions';
+
+    public const string ToolDefinitions = 'tool definitions';
+
+    public const string OutputSchema = 'output schema';
+
+    public const string UserMessages = 'user messages';
+
+    public const string AssistantMessages = 'assistant messages';
+
+    /** The prefix of the part of the results of one tool: `tool results: ListTrips`. */
+    public const string ToolResultsPrefix = 'tool results: ';
+
+    /**
+     * @param  array<string, int>  $toolResults  the characters of the results of each tool, by the name of the tool
+     */
+    public function __construct(
+        public int $instructions = 0,
+        public int $toolDefinitions = 0,
+        public int $outputSchema = 0,
+        public int $userMessages = 0,
+        public int $assistantMessages = 0,
+        public array $toolResults = [],
+    ) {}
+
+    /**
+     * Measures the step as the middleware gets it. The inspector is the last middleware, so the step is the
+     * step that the AI provider gets: with the paragraph of AnswerOnTheLastStep on the last step.
+     */
+    public static function of(PendingStep $step): self
+    {
+        $userMessages = 0;
+        $assistantMessages = 0;
+        $toolResults = [];
+
+        foreach ($step->messages as $message) {
+            if ($message instanceof ToolResultMessage) {
+                foreach ($message->toolResults as $result) {
+                    /** @var ToolResult $result */
+                    $toolResults[$result->name] = ($toolResults[$result->name] ?? 0) + mb_strlen($result->text());
+                }
+            } elseif ($message instanceof AssistantMessage) {
+                $assistantMessages += self::assistantMessage($message);
+            } elseif ($message->role === MessageRole::User) {
+                $userMessages += mb_strlen((string) $message->content);
+            }
+        }
+
+        return new self(
+            instructions: mb_strlen((string) $step->instructions),
+            toolDefinitions: array_sum(array_map(self::toolDefinition(...), $step->tools)),
+            outputSchema: blank($step->schema) ? 0 : mb_strlen(self::json((new ObjectSchema($step->schema))->toSchema())),
+            userMessages: $userMessages,
+            assistantMessages: $assistantMessages,
+            toolResults: $toolResults,
+        );
+    }
+
+    /**
+     * @param  array<string, mixed>  $sizes  the `sizes` column of a row
+     */
+    public static function fromArray(array $sizes): self
+    {
+        return new self(
+            instructions: (int) ($sizes['instructions'] ?? 0),
+            toolDefinitions: (int) ($sizes['tool_definitions'] ?? 0),
+            outputSchema: (int) ($sizes['output_schema'] ?? 0),
+            userMessages: (int) ($sizes['user_messages'] ?? 0),
+            assistantMessages: (int) ($sizes['assistant_messages'] ?? 0),
+            toolResults: array_map(intval(...), (array) ($sizes['tool_results'] ?? [])),
+        );
+    }
+
+    /**
+     * @return array{instructions: int, tool_definitions: int, output_schema: int, user_messages: int, assistant_messages: int, tool_results: array<string, int>}
+     */
+    public function toArray(): array
+    {
+        return [
+            'instructions' => $this->instructions,
+            'tool_definitions' => $this->toolDefinitions,
+            'output_schema' => $this->outputSchema,
+            'user_messages' => $this->userMessages,
+            'assistant_messages' => $this->assistantMessages,
+            'tool_results' => $this->toolResults,
+        ];
+    }
+
+    /**
+     * The characters of each part, by the name that a report prints. The results of each tool are one part.
+     *
+     * @return array<string, int>
+     */
+    public function parts(): array
+    {
+        $parts = [
+            self::Instructions => $this->instructions,
+            self::ToolDefinitions => $this->toolDefinitions,
+            self::OutputSchema => $this->outputSchema,
+            self::UserMessages => $this->userMessages,
+            self::AssistantMessages => $this->assistantMessages,
+        ];
+
+        foreach ($this->toolResults as $tool => $characters) {
+            $parts[self::ToolResultsPrefix.$tool] = $characters;
+        }
+
+        return $parts;
+    }
+
+    public function total(): int
+    {
+        return array_sum($this->parts());
+    }
+
+    /**
+     * The share of each part in the real input tokens of the step, in proportion to its characters. It is an
+     * estimate: the AI provider counts one number for the step, a token is not a fixed count of characters, and the
+     * AI provider adds tokens of its own for the tool use. Use it to find the largest part, not to bill a user.
+     *
+     * @return array<string, int>
+     */
+    public function estimatedTokens(int $inputTokens): array
+    {
+        $parts = $this->parts();
+        $total = $this->total();
+
+        if ($total === 0) {
+            return array_map(fn (): int => 0, $parts);
+        }
+
+        // Each part gets the whole tokens of its share, and the tokens that are left go to the largest remainders.
+        // So the parts of a step add up to the real input tokens of the step.
+        $exact = array_map(fn (int $characters): float => $inputTokens * $characters / $total, $parts);
+        $tokens = array_map(fn (float $share): int => (int) floor($share), $exact);
+        $remainders = array_map(fn (float $share, int $whole): float => $share - $whole, $exact, $tokens);
+        $remainders = array_combine(array_keys($parts), $remainders);
+
+        arsort($remainders);
+
+        foreach (array_slice(array_keys($remainders), 0, $inputTokens - array_sum($tokens)) as $part) {
+            $tokens[$part]++;
+        }
+
+        return $tokens;
+    }
+
+    /**
+     * The characters of one assistant message, as the AI provider gets it again in the next step. With replay
+     * blocks, the gateway sends the blocks of the AI provider as they came: the reasoning of the model, its text,
+     * and its tool calls. So the reasoning is a part of the input of each later step of the run. The signature of
+     * a reasoning block is not text of the model, and it is not counted.
+     */
+    private static function assistantMessage(AssistantMessage $message): int
+    {
+        if ($message->replayBlocks === []) {
+            return mb_strlen((string) $message->content) + $message->toolCalls->sum(
+                fn (ToolCall $call): int => mb_strlen($call->name) + mb_strlen(self::json($call->arguments)),
+            );
+        }
+
+        $characters = 0;
+
+        foreach ($message->replayBlocks as $block) {
+            if (! is_array($block)) {
+                continue;
+            }
+
+            foreach (['text', 'thinking', 'name'] as $key) {
+                $characters += is_string($block[$key] ?? null) ? mb_strlen($block[$key]) : 0;
+            }
+
+            $characters += isset($block['input']) ? mb_strlen(self::json($block['input'])) : 0;
+        }
+
+        return $characters;
+    }
+
+    /**
+     * The characters of one tool definition, as the AI provider gets it: the name, the description, and the JSON
+     * schema of the arguments. A provider tool, such as a web search, has no definition in the request.
+     */
+    private static function toolDefinition(object $tool): int
+    {
+        if (! $tool instanceof Tool) {
+            return 0;
+        }
+
+        $schema = $tool->schema(new JsonSchemaTypeFactory);
+
+        return mb_strlen(ToolNameResolver::resolve($tool)) + mb_strlen((string) $tool->description())
+            + mb_strlen(self::json($schema === [] ? [] : (new ObjectSchema($schema))->toSchema()));
+    }
+
+    private static function json(mixed $value): string
+    {
+        return (string) json_encode($value, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    }
+}

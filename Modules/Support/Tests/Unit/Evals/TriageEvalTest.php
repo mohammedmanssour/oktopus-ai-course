@@ -27,6 +27,8 @@ class TriageEvalTest extends TestCase
         $this->assertSame(['category', 'priority', 'language', 'is_safety_report', 'amounts'], array_column($result->checks, 'field'));
         $this->assertSame(2369, $result->inputTokens);
         $this->assertSame(146, $result->outputTokens);
+        $this->assertSame(1, $result->steps);
+        $this->assertSame(36, strlen((string) $result->invocationId));
     }
 
     #[Test]
@@ -101,6 +103,8 @@ class TriageEvalTest extends TestCase
         $this->assertSame([], $result->checks);
         $this->assertSame(2369, $result->inputTokens);
         $this->assertSame(300, $result->outputTokens);
+        $this->assertSame(1, $result->steps);
+        $this->assertNotNull($result->invocationId);
     }
 
     #[Test]

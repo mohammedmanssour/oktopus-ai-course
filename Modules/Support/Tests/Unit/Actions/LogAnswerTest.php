@@ -18,9 +18,11 @@ class LogAnswerTest extends TestCase
         RefreshDatabase;
 
     #[Test]
-    public function it_logs_the_usage_and_the_steps_and_not_the_text(): void
+    public function it_logs_the_usage_the_steps_and_the_id_of_the_run_and_not_the_text(): void
     {
         $user = User::factory()->create();
+        $answer = $this->answer(65, 596);
+        $answer->meta->invocation_id = '019b2f61-0c4e-7a3b-9e11-5d2a7c8b4f10';
         Log::shouldReceive('info')->once()->with('The model answered a question.', [
             'user_id' => $user->id,
             'model' => 'claude-sonnet-5-5',
@@ -30,10 +32,11 @@ class LogAnswerTest extends TestCase
             'steps' => 1,
             'tool_calls' => 0,
             'reached_step_limit' => false,
+            'invocation_id' => '019b2f61-0c4e-7a3b-9e11-5d2a7c8b4f10',
         ]);
         Log::shouldReceive('warning')->never();
 
-        LogAnswer::make()->handle($user, $this->answer(65, 596));
+        LogAnswer::make()->handle($user, $answer);
     }
 
     #[Test]

@@ -141,6 +141,8 @@ class EvalCommandTest extends TestCase
         $this->assertSame(5, count($passed->checks ?? []));
         $this->assertSame([9040, 10090], $passed->answer['amounts'] ?? null);
         $this->assertNull($passed->first_text_ms);
+        $this->assertSame(1, $passed->steps);
+        $this->assertSame(36, strlen((string) $passed->invocation_id));
     }
 
     #[Test]

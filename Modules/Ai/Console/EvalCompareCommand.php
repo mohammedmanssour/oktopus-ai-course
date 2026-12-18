@@ -1,0 +1,186 @@
+<?php
+
+namespace Modules\Ai\Console;
+
+use Illuminate\Console\Attributes\Description;
+use Illuminate\Console\Attributes\Signature;
+use Illuminate\Console\Command;
+use Illuminate\Support\Collection;
+use Modules\Ai\Enums\EvalCaseStatus;
+use Modules\Ai\Models\EvalCaseResult;
+use Modules\Ai\Models\EvalRun;
+
+/**
+ * Compares two stored runs of one eval, case by case: the status, the input tokens, and the steps of each case,
+ * with the sums. The first run is the base, and the second run is the change.
+ *
+ * It ends with one verdict line, and it returns a failure code when a case that passed in the base fails in the
+ * change, or when the change has a provider error: a case without an answer decides nothing. This is the rule of
+ * a change that makes the context smaller: the tokens can go down, and the score must not.
+ */
+#[Signature('ai:eval:compare
+    {base : The id of the run before the change}
+    {change : The id of the run after the change}')]
+#[Description('Compare two runs of one eval case by case: the status, the input tokens, and the steps. Fails when a case that passed now fails.')]
+class EvalCompareCommand extends Command
+{
+    /**
+     * Execute the console command.
+     */
+    public function handle(): int
+    {
+        $base = $this->findRun((string) $this->argument('base'));
+        $change = $this->findRun((string) $this->argument('change'));
+
+        if ($base === null || $change === null) {
+            return self::FAILURE;
+        }
+
+        if ($base->eval !== $change->eval) {
+            $this->error(sprintf('Run %d is a run of %s, and run %d is a run of %s. Compare two runs of one eval.', $base->id, $base->eval, $change->id, $change->eval));
+
+            return self::FAILURE;
+        }
+
+        $this->line(sprintf('Run %d and run %d of the eval %s.', $base->id, $change->id, $base->eval));
+        $this->describe($base);
+        $this->describe($change);
+
+        if ($base->dataset_version !== $change->dataset_version) {
+            $this->line('The datasets are different versions. A case that is only in one run has a "-" in the other.');
+        }
+
+        $baseCases = $base->caseResults()->get()->keyBy('case_id');
+        $changeCases = $change->caseResults()->get()->keyBy('case_id');
+        $ids = $baseCases->keys()->merge($changeCases->keys())->unique()->values();
+
+        $this->newLine();
+        $this->caseTable($base, $change, $ids, $baseCases, $changeCases);
+
+        $regressions = $ids->filter(fn (string $id): bool => $baseCases->get($id)?->status === EvalCaseStatus::Passed
+            && in_array($changeCases->get($id)?->status, [EvalCaseStatus::Failed, EvalCaseStatus::NotValid], true))->values();
+        $errors = $changeCases->filter(fn (EvalCaseResult $case): bool => $case->status === EvalCaseStatus::Error)->keys();
+
+        $this->newLine();
+        $this->line($this->verdict($base, $change, $regressions, $errors));
+
+        return $regressions->isEmpty() && $errors->isEmpty() ? self::SUCCESS : self::FAILURE;
+    }
+
+    private function findRun(string $id): ?EvalRun
+    {
+        $run = ctype_digit($id) ? EvalRun::query()->find((int) $id) : null;
+
+        if ($run === null) {
+            $this->error(sprintf('No run has the id %s. The command ai:eval:runs lists the runs of an eval.', $id));
+        }
+
+        return $run;
+    }
+
+    private function describe(EvalRun $run): void
+    {
+        $this->line(sprintf(
+            'Run %d: %s, instructions %s, dataset %s, model %s.%s',
+            $run->id,
+            $run->created_at?->format('Y-m-d H:i'),
+            $run->instructions_version,
+            $run->dataset_version,
+            $run->model,
+            $run->note === null ? '' : ' Note: '.$run->note,
+        ));
+    }
+
+    /**
+     * @param  Collection<int, string>  $ids
+     * @param  Collection<string, EvalCaseResult>  $baseCases
+     * @param  Collection<string, EvalCaseResult>  $changeCases
+     */
+    private function caseTable(EvalRun $base, EvalRun $change, Collection $ids, Collection $baseCases, Collection $changeCases): void
+    {
+        $format = '%-30s  %-9s  %-9s  %9s  %9s  %7s  %5s  %5s';
+        $a = (string) $base->id;
+        $b = (string) $change->id;
+
+        $this->line(sprintf($format, 'Case', 'Run '.$a, 'Run '.$b, 'Input '.$a, 'Input '.$b, 'Change', 'Steps', 'Steps'));
+
+        foreach ($ids as $id) {
+            $before = $baseCases->get($id);
+            $after = $changeCases->get($id);
+
+            $this->line(sprintf(
+                $format,
+                $id,
+                $this->status($before),
+                $this->status($after),
+                $before === null ? '-' : number_format($before->input_tokens),
+                $after === null ? '-' : number_format($after->input_tokens),
+                $before === null || $after === null ? '-' : $this->change($before->input_tokens, $after->input_tokens),
+                $before === null ? '-' : ($before->steps ?? '-'),
+                $after === null ? '-' : ($after->steps ?? '-'),
+            ));
+        }
+
+        $this->line(sprintf(
+            $format,
+            'Total',
+            sprintf('%d/%d', $base->passed, $base->scored),
+            sprintf('%d/%d', $change->passed, $change->scored),
+            number_format($base->input_tokens),
+            number_format($change->input_tokens),
+            $this->change($base->input_tokens, $change->input_tokens),
+            '',
+            '',
+        ));
+    }
+
+    /**
+     * @param  Collection<int, string>  $regressions
+     * @param  Collection<int, string>  $errors
+     */
+    private function verdict(EvalRun $base, EvalRun $change, Collection $regressions, Collection $errors): string
+    {
+        $tokens = sprintf('The input tokens changed by %s.', $this->change($base->input_tokens, $change->input_tokens));
+
+        if ($regressions->isNotEmpty()) {
+            return sprintf(
+                'Verdict: %d %s that passed in run %d %s in run %d: %s. %s',
+                $regressions->count(),
+                $regressions->count() === 1 ? 'case' : 'cases',
+                $base->id,
+                $regressions->count() === 1 ? 'fails' : 'fail',
+                $change->id,
+                $regressions->implode(', '),
+                $tokens,
+            );
+        }
+
+        if ($errors->isNotEmpty()) {
+            return sprintf('Verdict: run %d has provider errors in %s. A case without an answer decides nothing: run it again. %s', $change->id, $errors->implode(', '), $tokens);
+        }
+
+        return sprintf('Verdict: no case that passed in run %d fails in run %d. %s', $base->id, $change->id, $tokens);
+    }
+
+    private function status(?EvalCaseResult $case): string
+    {
+        return match ($case?->status) {
+            null => '-',
+            EvalCaseStatus::Passed => 'ok',
+            EvalCaseStatus::Failed => 'FAIL',
+            EvalCaseStatus::NotValid => 'NOT VALID',
+            EvalCaseStatus::Error => 'ERROR',
+        };
+    }
+
+    private function change(int $before, int $after): string
+    {
+        if ($before === 0) {
+            return '-';
+        }
+
+        $change = ($after - $before) / $before * 100;
+
+        return ($change > 0 ? '+' : '').number_format($change, 1).'%';
+    }
+}

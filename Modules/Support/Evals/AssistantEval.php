@@ -128,6 +128,8 @@ final class AssistantEval implements AgentEval
             $answer->meta->input_tokens,
             $answer->meta->output_tokens,
             $firstTextMs,
+            $answer->meta->invocation_id,
+            $answer->meta->steps,
         );
     }
 

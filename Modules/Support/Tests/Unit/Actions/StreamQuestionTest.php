@@ -11,6 +11,7 @@ use Laravel\Ai\Streaming\Events\StreamStart;
 use Laravel\Ai\Streaming\Events\TextDelta;
 use Laravel\Ai\Streaming\Events\ToolResult;
 use Mockery;
+use Modules\Ai\Models\ContextStep;
 use Modules\Support\Actions\LogAnswer;
 use Modules\Support\Actions\RecordTokenUsage;
 use Modules\Support\Actions\StreamQuestion;
@@ -57,8 +58,9 @@ class StreamQuestionTest extends TestCase
     }
 
     #[Test]
-    public function a_stream_that_the_reader_stops_after_the_first_step_keeps_the_usage_of_that_step_and_writes_no_log_line(): void
+    public function a_stream_that_the_reader_stops_after_the_first_step_keeps_the_usage_and_the_inspector_row_of_that_step_and_writes_no_log_line(): void
     {
+        config(['inspector.enabled' => true]);
         $user = User::factory()->create();
         $trip = Trip::factory()->for($user, 'rider')->paid()->create();
         SupportAgent::fake([new ToolCall('call-1', 'LookupTrip', ['trip_id' => $trip->id]), $this->textResponse(self::AnswerText, 5400, 180)]);
@@ -70,6 +72,7 @@ class StreamQuestionTest extends TestCase
 
         $recorder->shouldHaveReceived('handle')->once();
         $recorder->shouldHaveReceived('handle')->with(Mockery::on(fn (User $asker): bool => $asker->is($user)), 0, 0)->once();
+        $this->assertSame([1], ContextStep::query()->pluck('step')->all());
     }
 
     #[Test]

@@ -9,6 +9,7 @@ use Laravel\Ai\Prompts\AgentPrompt;
 use Laravel\Ai\Responses\Data\ToolCall;
 use Modules\Ai\Evals\EvalCase;
 use Modules\Ai\Exceptions\DatasetNotValidException;
+use Modules\Ai\Models\ContextStep;
 use Modules\Shared\Support\Money;
 use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Evals\AssistantEval;
@@ -256,6 +257,19 @@ class AssistantEvalTest extends TestCase
         $this->assertTrue($result->passed());
         $this->assertIsInt($result->firstTextMs);
         $this->assertGreaterThanOrEqual(0, $result->firstTextMs);
+    }
+
+    #[Test]
+    public function the_result_names_the_run_of_the_agent_and_its_steps_as_the_inspector_recorded_them(): void
+    {
+        config(['inspector.enabled' => true]);
+        SupportAgent::fake([$this->lookupTrip(), self::ANSWER]);
+
+        $result = (new AssistantEval)->run($this->case(), null);
+
+        $this->assertSame(2, $result->steps);
+        $this->assertNotNull($result->invocationId);
+        $this->assertSame([1, 2], ContextStep::query()->where('invocation_id', $result->invocationId)->orderBy('step')->pluck('step')->all());
     }
 
     #[Test]

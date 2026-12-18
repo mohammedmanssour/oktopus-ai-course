@@ -16,8 +16,9 @@ use Modules\Ai\Models\EvalRun;
 /**
  * Stores one run of an eval with one row for each of its cases, in one transaction: a run without its cases
  * is a score without its reasons. The run keeps what was measured (the versions and the model), and each case
- * keeps the expected and the actual value of each scored field and the answer of the model. The cost of the run
- * and of each case is in USD, from the prices of the day of the run.
+ * keeps the expected and the actual value of each scored field, the answer of the model, and the id of the run
+ * of the agent, whose steps the context inspector recorded. The cost of the run and of each case is in USD, from
+ * the prices of the day of the run.
  */
 class StoreEvalRun
 {
@@ -74,6 +75,8 @@ class StoreEvalRun
             'cost_usd' => round($result->costUsd, 6),
             'duration_ms' => $result->durationMs,
             'first_text_ms' => $result->firstTextMs,
+            'invocation_id' => $result->invocationId,
+            'steps' => $result->steps,
         ];
     }
 }

@@ -22,7 +22,7 @@ use Modules\Users\Models\User;
  * @property int $admin_id the admin who asked for the draft answer
  * @property DraftStatus $status
  * @property ?DraftFailureReason $failure_reason why a failed draft has no text
- * @property ?string $invocation_id the id in each broadcast event of the run; null for a draft that no worker wrote
+ * @property ?string $invocation_id the id of the run: in each broadcast event of a queued run, and in the rows of the context inspector; null for a draft that no run wrote
  * @property ?string $text null until the run ends
  * @property ?bool $is_complete false when the text stopped at a limit; null until the run ends
  * @property ?string $model the model that answered, as the AI provider names it; null until the run ends
