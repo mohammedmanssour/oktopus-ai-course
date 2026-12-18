@@ -332,6 +332,18 @@ _Avoid_: Turn (a message of the user in a conversation), iteration, round
 The most steps of one answer of an agent, named with `#[MaxSteps]` and a reason in the comment of the agent. On the last step the model gets no tool and writes the answer, and an answer at the limit is not complete.
 _Avoid_: Max iterations, recursion limit
 
+**Context**:
+All the text that one step sends to the model: the instructions, the tool definitions, the messages, and the tool results. The model knows nothing about Oktopus that is not in the context. Each step sends the whole context again, so a part costs its size times the steps that carry it.
+_Avoid_: Prompt (the text of one request of the application), memory (Module 17), context window (the most tokens that a model can read)
+
+**Tool definition**:
+The name, the description, and the JSON schema of the arguments of one tool, as the model reads them in each step. Each tool of an agent puts its definition in the context of each step, also when the model does not call it.
+_Avoid_: Tool spec, function signature
+
+**Context inspector**:
+The middleware `InspectContext`, the last middleware of each agent, and its table `context_steps`. It records one row for each step: the tokens, the time, the tools that the model had and called, and the characters of each part of the context. It stores sizes and names, and no text.
+_Avoid_: Tracer (Module 27 records the content), logger, profiler
+
 **Stream**:
 A response that the server sends in parts while the run of the model continues. The status and the headers go first, then each part when it exists. The run is as long as without a stream; the user sees its progress.
 _Avoid_: Live response, push (Oktopus uses broadcast for a message that the server starts)

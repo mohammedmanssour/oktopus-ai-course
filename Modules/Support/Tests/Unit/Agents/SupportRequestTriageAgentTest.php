@@ -2,18 +2,25 @@
 
 namespace Modules\Support\Tests\Unit\Agents;
 
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\JsonSchema\JsonSchemaTypeFactory;
 use Laravel\Ai\ObjectSchema;
+use Modules\Ai\Middleware\InspectContext;
+use Modules\Ai\Models\ContextStep;
 use Modules\Support\Agents\SupportRequestTriageAgent;
 use Modules\Support\Enums\AmountLabel;
 use Modules\Support\Enums\SupportRequestCategory;
 use Modules\Support\Enums\SupportRequestPriority;
 use Modules\Support\Prompts\UserText;
+use Modules\Support\Tests\Support\MakesTriages;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
 class SupportRequestTriageAgentTest extends TestCase
 {
+    use MakesTriages,
+        RefreshDatabase;
+
     #[Test]
     public function its_instructions_come_from_the_file_of_the_module(): void
     {
@@ -110,6 +117,24 @@ class SupportRequestTriageAgentTest extends TestCase
 
         $this->assertMatchesRegularExpression('/^[0-9a-f]{8}$/', $agent->instructionsVersion());
         $this->assertNotSame(substr(hash('sha256', $agent->instructions()), 0, 8), $agent->instructionsVersion());
+    }
+
+    #[Test]
+    public function the_context_inspector_records_its_one_step_with_the_output_schema_and_no_tool(): void
+    {
+        $this->assertEquals([new InspectContext(SupportRequestTriageAgent::class)], (new SupportRequestTriageAgent)->middleware());
+
+        config(['inspector.enabled' => true]);
+        SupportRequestTriageAgent::fake([$this->triageAnswer()]);
+
+        (new SupportRequestTriageAgent)->prompt('I was charged two times for one trip.');
+
+        $step = ContextStep::query()->sole();
+        $this->assertSame(SupportRequestTriageAgent::class, $step->agent);
+        $this->assertNull($step->user_id);
+        $this->assertSame([], $step->tools_offered);
+        $this->assertSame(0, $step->sizes['tool_definitions']);
+        $this->assertGreaterThan(1000, $step->sizes['output_schema']);
     }
 
     /**

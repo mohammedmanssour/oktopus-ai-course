@@ -2,16 +2,23 @@
 
 namespace Modules\Support\Tests\Unit\Agents;
 
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Ai\Attributes\MaxSteps;
 use Laravel\Ai\Attributes\RepairToolCalls;
 use Laravel\Ai\Attributes\WithoutBroadcasting;
+use Laravel\Ai\Responses\Data\ToolCall;
 use Laravel\Ai\Streaming\Events\ToolResult;
 use Modules\Ai\Middleware\AnswerOnTheLastStep;
+use Modules\Ai\Middleware\InspectContext;
+use Modules\Ai\Models\ContextStep;
 use Modules\Support\Agents\SupportAgent;
+use Modules\Support\Data\AnswerData;
 use Modules\Support\Prompts\UserText;
+use Modules\Support\Tests\Support\MakesAnswers;
 use Modules\Support\Tools\ListTrips;
 use Modules\Support\Tools\LookupPayments;
 use Modules\Support\Tools\LookupTrip;
+use Modules\Trips\Models\Trip;
 use Modules\Users\Models\User;
 use PHPUnit\Framework\Attributes\Test;
 use ReflectionClass;
@@ -19,6 +26,9 @@ use Tests\TestCase;
 
 class SupportAgentTest extends TestCase
 {
+    use MakesAnswers,
+        RefreshDatabase;
+
     #[Test]
     public function its_instructions_come_from_the_file_of_the_module(): void
     {
@@ -113,12 +123,37 @@ class SupportAgentTest extends TestCase
     }
 
     #[Test]
-    public function on_the_last_step_it_answers_and_calls_no_tool(): void
+    public function on_the_last_step_it_answers_and_calls_no_tool_and_the_context_inspector_is_the_last_middleware(): void
     {
         $middleware = (new SupportAgent)->middleware();
 
-        $this->assertCount(1, $middleware);
+        $this->assertCount(2, $middleware);
         $this->assertInstanceOf(AnswerOnTheLastStep::class, $middleware[0]);
+        $this->assertInstanceOf(InspectContext::class, $middleware[1]);
+    }
+
+    #[Test]
+    public function the_inspector_records_each_step_of_a_run_with_the_user_of_the_tools_and_the_id_of_the_response(): void
+    {
+        config(['inspector.enabled' => true]);
+        $user = User::factory()->create();
+        $trip = Trip::factory()->for($user, 'rider')->paid()->create();
+        SupportAgent::fake([new ToolCall('call-1', 'LookupTrip', ['trip_id' => $trip->id]), $this->textResponse(self::AnswerText, 5400, 180)]);
+
+        $response = (new SupportAgent($user))->prompt('Why is my fare higher?');
+
+        $steps = ContextStep::query()->orderBy('step')->get();
+        $this->assertSame([1, 2], $steps->pluck('step')->all());
+        $this->assertSame([$response->invocationId], $steps->pluck('invocation_id')->unique()->values()->all());
+        $this->assertSame($response->invocationId, AnswerData::fromAgentResponse($response)->meta->invocation_id);
+        $this->assertSame([$user->id], $steps->pluck('user_id')->unique()->values()->all());
+        $this->assertSame(SupportAgent::class, $steps[0]->agent);
+        $this->assertSame(['LookupTrip', 'ListTrips', 'LookupPayments'], $steps[0]->tools_offered);
+        $this->assertSame(['LookupTrip'], $steps[0]->tool_calls);
+        $this->assertSame([], $steps[1]->tool_calls);
+        $this->assertSame([5400, 180], [$steps[1]->input_tokens, $steps[1]->output_tokens]);
+        $this->assertSame(['LookupTrip'], array_keys($steps[1]->sizes['tool_results']));
+        $this->assertSame([], $steps[0]->sizes['tool_results']);
     }
 
     #[Test]

@@ -205,6 +205,7 @@ class DraftSupportRequestAnswerTest extends TestCase
             'steps' => 1,
             'tool_calls' => 0,
             'reached_step_limit' => false,
+            'invocation_id' => null,
         ]);
 
         DraftSupportRequestAnswer::make()->handle($admin, $supportRequest);

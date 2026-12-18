@@ -40,6 +40,12 @@ class AgentResponseMetaData
     public bool $reached_step_limit = false;
 
     /**
+     * The id of the run, as the SDK gives it. The context inspector stores each step of the run with this id, so
+     * `php artisan ai:context:show` prints the steps of the run of a log line. Null for a meta that no run wrote.
+     */
+    public ?string $invocation_id = null;
+
+    /**
      * The step limit of the agent tells this object where the limit is: the response of the SDK does not say it.
      * Without it, only a last step that ended with tool calls counts as the limit: the SDK refused those calls.
      */
@@ -58,6 +64,7 @@ class AgentResponseMetaData
             'steps' => $steps,
             'tool_calls' => $response->toolCalls->count(),
             'reached_step_limit' => $reachedStepLimit,
+            'invocation_id' => $response->invocationId,
         ]);
     }
 }

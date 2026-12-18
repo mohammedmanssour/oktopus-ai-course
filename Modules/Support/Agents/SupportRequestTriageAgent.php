@@ -8,8 +8,10 @@ use Illuminate\JsonSchema\ValidationRules;
 use Laravel\Ai\Attributes\MaxTokens;
 use Laravel\Ai\Attributes\Timeout;
 use Laravel\Ai\Contracts\Agent;
+use Laravel\Ai\Contracts\HasMiddleware;
 use Laravel\Ai\Contracts\HasStructuredOutput;
 use Laravel\Ai\Promptable;
+use Modules\Ai\Middleware\InspectContext;
 use Modules\Support\Agents\Concerns\ReadsInstructionsFile;
 use Modules\Support\Enums\AmountLabel;
 use Modules\Support\Enums\SupportRequestCategory;
@@ -30,10 +32,13 @@ use Modules\Support\Enums\SupportRequestPriority;
  * the limit is cut, and a cut answer is no triage.
  * Timeout is the seconds the app waits for the AI provider: it must stay below the time limit of a request
  * (`max_execution_time` in config/octane.php).
+ *
+ * The context inspector records its one step. The agent has no tools, so the row shows the cost of the
+ * instructions, the output schema, and the support request.
  */
 #[MaxTokens(1500)]
 #[Timeout(20)]
-class SupportRequestTriageAgent implements Agent, HasStructuredOutput
+class SupportRequestTriageAgent implements Agent, HasMiddleware, HasStructuredOutput
 {
     use Promptable,
         ReadsInstructionsFile;
@@ -117,5 +122,15 @@ class SupportRequestTriageAgent implements Agent, HasStructuredOutput
         $factory = new JsonSchemaTypeFactory;
 
         return substr(hash('sha256', $this->instructions().json_encode($factory->object($this->schema($factory))->toArray())), 0, 8);
+    }
+
+    /**
+     * The context inspector records the step.
+     *
+     * @return list<object>
+     */
+    public function middleware(): array
+    {
+        return [new InspectContext(self::class)];
     }
 }

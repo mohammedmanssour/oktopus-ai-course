@@ -11,6 +11,7 @@ use Modules\Ai\Evals\CaseResult;
 use Modules\Ai\Evals\EvalCase;
 use Modules\Ai\Evals\EvalRunner;
 use Modules\Ai\Exceptions\DatasetNotValidException;
+use Modules\Ai\Models\ContextStep;
 use Modules\Shared\Support\Money;
 use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Evals\AssistantEval;
@@ -261,6 +262,19 @@ class AssistantEvalTest extends TestCase
         $this->assertTrue($result->passed());
         $this->assertIsInt($result->output->firstTextMs);
         $this->assertGreaterThanOrEqual(0, $result->output->firstTextMs);
+    }
+
+    #[Test]
+    public function the_result_names_the_run_of_the_agent_and_its_steps_as_the_inspector_recorded_them(): void
+    {
+        config(['inspector.enabled' => true]);
+        SupportAgent::fake([$this->lookupTrip(), self::ANSWER]);
+
+        $result = $this->runCase($this->case());
+
+        $this->assertSame(2, $result->output->steps);
+        $this->assertNotNull($result->output->invocationId);
+        $this->assertSame([1, 2], ContextStep::query()->where('invocation_id', $result->output->invocationId)->orderBy('step')->pluck('step')->all());
     }
 
     #[Test]

@@ -120,7 +120,14 @@ final class AssistantEval implements AgentEval
 
         $answer = self::answerOf($stream);
 
-        return Output::of(self::value($answer, $trip, $namedTrip), $answer->meta->input_tokens, $answer->meta->output_tokens, firstTextMs: $firstTextMs);
+        return Output::of(
+            self::value($answer, $trip, $namedTrip),
+            $answer->meta->input_tokens,
+            $answer->meta->output_tokens,
+            firstTextMs: $firstTextMs,
+            invocationId: $answer->meta->invocation_id,
+            steps: $answer->meta->steps,
+        );
     }
 
     /**

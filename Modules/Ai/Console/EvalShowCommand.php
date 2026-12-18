@@ -90,6 +90,10 @@ class EvalShowCommand extends Command
             foreach ($this->describe($result) as $line) {
                 $this->line(sprintf('  %-30s  %s', $result->case_id, $line));
             }
+
+            if ($result->invocation_id !== null) {
+                $this->line(sprintf('  %-30s  %s. Read its steps with ai:context:show %s.', '', $this->steps($result->steps), $result->invocation_id));
+            }
         }
     }
 
@@ -106,6 +110,11 @@ class EvalShowCommand extends Command
                 $result->failedChecks(),
             ),
         };
+    }
+
+    private function steps(?int $steps): string
+    {
+        return $steps === 1 ? '1 step' : sprintf('%s steps', $steps ?? 'unknown');
     }
 
     private function status(EvalRun $run): string

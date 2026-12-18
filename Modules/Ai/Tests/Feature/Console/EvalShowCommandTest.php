@@ -55,6 +55,19 @@ class EvalShowCommandTest extends TestCase
     }
 
     #[Test]
+    public function a_case_that_did_not_pass_names_its_steps_and_the_run_of_the_agent(): void
+    {
+        $run = EvalRun::factory()->withTwoFailedPriorities()->create();
+        EvalCaseResult::factory()->for($run, 'run')->failedPriority()->create(['invocation_id' => '019b2f61-0c4e-7a3b-9e11-5d2a7c8b4f10', 'steps' => 1]);
+        EvalCaseResult::factory()->for($run, 'run')->failedPriority()->create(['case_id' => 'omar-lifetime-total', 'invocation_id' => '019b2f61-0c4e-7a3b-9e11-5d2a7c8b4f11', 'steps' => 4]);
+
+        $this->show($run)
+            ->expectsOutputToContain(sprintf('  %-30s  1 step. Read its steps with ai:context:show 019b2f61-0c4e-7a3b-9e11-5d2a7c8b4f10.', ''))
+            ->expectsOutputToContain(sprintf('  %-30s  4 steps. Read its steps with ai:context:show 019b2f61-0c4e-7a3b-9e11-5d2a7c8b4f11.', ''))
+            ->assertSuccessful();
+    }
+
+    #[Test]
     public function a_run_in_which_each_case_passed_says_so_and_a_run_without_a_note_has_no_note_line(): void
     {
         $run = EvalRun::factory()->create();

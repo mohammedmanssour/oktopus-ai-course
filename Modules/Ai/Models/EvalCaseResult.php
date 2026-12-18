@@ -22,6 +22,8 @@ use Modules\Ai\Enums\EvalCaseStatus;
  * @property ?array<string, mixed> $answer what the model wrote, as the eval reads it; null when the app refused the answer or the AI provider did not answer
  * @property ?string $failure_reason why the app refused the answer
  * @property ?string $error the error of the AI provider
+ * @property ?string $invocation_id the id of the run of the agent: ai:context:show prints its steps; null without an answer
+ * @property ?int $steps the requests to the AI provider that the answer took; null without an answer
  * @property int $input_tokens
  * @property int $output_tokens
  * @property ?float $cost_usd the cost of the request in USD; null for a case stored before the price table existed
@@ -47,6 +49,8 @@ class EvalCaseResult extends Model
         'answer',
         'failure_reason',
         'error',
+        'invocation_id',
+        'steps',
         'input_tokens',
         'output_tokens',
         'cost_usd',

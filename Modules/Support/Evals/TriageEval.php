@@ -70,12 +70,20 @@ final class TriageEval implements AgentEval
                 $exception->reason->value.($exception->fields === [] ? '' : ' ('.implode(', ', $exception->fields).')'),
                 $exception->meta->input_tokens,
                 $exception->meta->output_tokens,
+                $exception->meta->invocation_id,
+                $exception->meta->steps,
             );
         } catch (AiProviderTimeoutException|AiProviderUnavailableException $exception) {
             return Output::error($exception->getMessage());
         }
 
-        return Output::of([...$this->value($triage), 'summary' => $triage->summary], $triage->meta->input_tokens, $triage->meta->output_tokens);
+        return Output::of(
+            [...$this->value($triage), 'summary' => $triage->summary],
+            $triage->meta->input_tokens,
+            $triage->meta->output_tokens,
+            invocationId: $triage->meta->invocation_id,
+            steps: $triage->meta->steps,
+        );
     }
 
     /**
