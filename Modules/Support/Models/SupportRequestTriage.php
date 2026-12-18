@@ -16,22 +16,23 @@ use Modules\Support\Enums\TriageStatus;
  * A triage: what the model wrote about one support request, after the checks of the app. It tells an admin
  * which support request to read first. It changes nothing in the support request.
  *
- * A failed triage is a run where no answer of the model passed the checks. It has the reason and no
- * category, priority, language, summary, safety flag or amounts: each of these is null.
+ * A failed triage is a run where no answer of the model passed the checks, or a queued run that got no answer
+ * at all. It has the reason and no category, priority, language, summary, safety flag or amounts: each of these
+ * is null.
  *
  * @property int $id
  * @property int $support_request_id
  * @property TriageStatus $status
  * @property ?TriageFailureReason $failure_reason why the last answer failed: null for a completed triage
  * @property ?list<string> $failed_fields the names of the fields of the last answer that failed, without their values
- * @property int $attempts the requests to the AI provider for this triage: 2 after a retry
+ * @property int $attempts the requests to the AI provider for this triage: 2 after a retry. For a queued run that got no answer: the tries of its job
  * @property ?SupportRequestCategory $category
  * @property ?SupportRequestPriority $priority urgent for each safety report: code sets it, not the model
  * @property ?string $language the language of the writer, as an ISO 639-1 code
  * @property ?string $summary one sentence of the model about the text of the writer: show it as plain text
  * @property ?bool $is_safety_report
  * @property ?list<array{value: int, currency: ?string, label: string}> $amounts the amounts that the writer states, in minor units: not the amounts that Oktopus recorded
- * @property string $model the model that answered, as the AI provider names it
+ * @property ?string $model the model that answered, as the AI provider names it; null when no model answered
  * @property int $input_tokens the sum of all the requests of this triage
  * @property int $output_tokens the sum of all the requests of this triage
  * @property string $instructions_version the version of the instructions of SupportRequestTriageAgent that wrote it

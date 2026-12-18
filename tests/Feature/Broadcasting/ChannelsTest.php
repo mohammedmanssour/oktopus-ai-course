@@ -5,6 +5,7 @@ namespace Tests\Feature\Broadcasting;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Broadcast;
 use Illuminate\Testing\TestResponse;
+use Modules\Support\Events\SupportRequestBroadcast;
 use Modules\Users\Enums\Channel;
 use Modules\Users\Enums\Role;
 use Modules\Users\Models\User;
@@ -85,9 +86,33 @@ class ChannelsTest extends TestCase
     }
 
     #[Test]
-    public function the_broadcaster_knows_one_channel(): void
+    public function each_admin_with_an_admin_panel_token_listens_to_the_channel_of_the_admins(): void
     {
-        $this->assertSame(['admins.{adminId}'], Broadcast::driver()->getChannels()->keys()->all());
+        foreach ([$this->userWithRole(Role::Admin), $this->userWithRole(Role::Admin)] as $admin) {
+            $auth = $this->authorize($admin, 'private-admins.support')->assertOk()->json('auth');
+
+            $this->assertIsString($auth);
+            $this->assertStringStartsWith('test-key:', $auth);
+        }
+    }
+
+    #[Test]
+    #[TestWith([Channel::UserApp, Role::Admin])]
+    #[TestWith([Channel::DriverApp, Role::Admin])]
+    #[TestWith([Channel::UserApp, Role::Rider])]
+    #[TestWith([Channel::DriverApp, Role::Driver])]
+    #[TestWith([Channel::AdminPanel, Role::Rider])]
+    public function only_an_admin_with_an_admin_panel_token_listens_to_the_channel_of_the_admins(Channel $channel, Role $role): void
+    {
+        $this->authorize($this->userWithRole($role), 'private-admins.support', $channel)->assertForbidden();
+    }
+
+    #[Test]
+    public function the_broadcaster_knows_two_channels_and_asks_the_channel_of_the_admins_first(): void
+    {
+        // `admins.{adminId}` matches the name `admins.support` also, so the sequence is a part of the contract.
+        $this->assertSame([SupportRequestBroadcast::Channel, 'admins.{adminId}'], Broadcast::driver()->getChannels()->keys()->all());
+        $this->assertSame('admins.support', SupportRequestBroadcast::Channel);
     }
 
     /**

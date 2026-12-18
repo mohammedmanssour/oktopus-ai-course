@@ -7,6 +7,8 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Modules\Support\Data\SupportRequestFilterData;
 use Modules\Support\Enums\SupportRequestCategory;
 use Modules\Support\Enums\SupportRequestPriority;
+use Modules\Support\Enums\TriageFailureReason;
+use Modules\Support\Enums\TriageStatus;
 use Modules\Support\Models\SupportRequest;
 use Modules\Support\Models\SupportRequestTriage;
 use PHPUnit\Framework\Attributes\Test;
@@ -158,12 +160,24 @@ class SupportRequestTest extends TestCase
     }
 
     #[Test]
-    public function without_triage_gives_only_the_support_requests_that_have_none(): void
+    public function waiting_for_triage_gives_the_support_requests_without_a_triage_and_the_ones_whose_queued_run_got_no_answer(): void
     {
         $this->supportRequestWithTriage();
         $withoutTriage = SupportRequest::factory()->create();
+        $providerError = $this->supportRequestWithTriage(['status' => TriageStatus::Failed, 'failure_reason' => TriageFailureReason::ProviderError]);
+        $error = $this->supportRequestWithTriage(['status' => TriageStatus::Failed, 'failure_reason' => TriageFailureReason::Error]);
+        $this->supportRequestWithTriage(['status' => TriageStatus::Failed, 'failure_reason' => TriageFailureReason::NotValid]);
 
-        $this->assertSame([$withoutTriage->id], $this->ids(SupportRequest::query()->withoutTriage()));
+        $this->assertSame([$withoutTriage->id, $providerError->id, $error->id], $this->ids(SupportRequest::query()->waitingForTriage()->orderBy('id')));
+    }
+
+    #[Test]
+    public function a_support_request_with_a_new_triage_after_a_provider_error_does_not_wait(): void
+    {
+        $supportRequest = $this->supportRequestWithTriage(['status' => TriageStatus::Failed, 'failure_reason' => TriageFailureReason::ProviderError]);
+        SupportRequestTriage::factory()->for($supportRequest)->create();
+
+        $this->assertSame([], $this->ids(SupportRequest::query()->waitingForTriage()));
     }
 
     /**

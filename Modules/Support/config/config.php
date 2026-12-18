@@ -14,6 +14,14 @@ return [
         'daily_token_budget' => (int) env('SUPPORT_DAILY_TOKEN_BUDGET', 60000),
     ],
 
+    'requests' => [
+        /*
+         * The most support requests one user may send in one hour, from the user app and the driver app
+         * together. Each new support request gets a triage, so this is a limit of cost also.
+         */
+        'rate_limit_per_hour' => (int) env('SUPPORT_REQUESTS_PER_HOUR', 10),
+    ],
+
     'drafts' => [
         /*
          * The most draft answers one admin may ask for in one hour.

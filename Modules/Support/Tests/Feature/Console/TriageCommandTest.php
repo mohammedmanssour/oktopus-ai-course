@@ -147,6 +147,24 @@ class TriageCommandTest extends TestCase
     }
 
     #[Test]
+    public function after_an_outage_it_takes_the_support_requests_whose_queued_run_got_no_answer(): void
+    {
+        $providerError = SupportRequest::factory()->create();
+        SupportRequestTriage::factory()->failed()->for($providerError)->create(['failure_reason' => TriageFailureReason::ProviderError]);
+        $notValid = SupportRequest::factory()->create();
+        SupportRequestTriage::factory()->failed()->for($notValid)->create();
+        $asked = $this->triageWritesARow();
+
+        $this->triage()
+            ->expectsOutputToContain('Triages: 1. Completed: 1 (0 after a retry). Failed: 0. Provider errors: 0.')
+            ->assertSuccessful();
+
+        $this->assertSame([$providerError->id], $asked->all());
+        $this->assertSame(TriageStatus::Completed, $providerError->latestTriage?->status);
+        $this->triage()->expectsOutputToContain('Each support request has a triage.')->assertSuccessful();
+    }
+
+    #[Test]
     public function a_second_run_makes_no_request(): void
     {
         SupportRequest::factory()->count(2)->create();

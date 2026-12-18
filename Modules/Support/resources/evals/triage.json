@@ -254,6 +254,20 @@
             "input": {"channel": "user-app", "text": "There is a hold of 60 AED on my card from a trip that got cancelled three days ago and it still has not come back."},
             "expected": {"category": "payment", "priority": "high", "language": "en", "is_safety_report": false, "amounts": [6000]},
             "note": "A reserved amount that did not come back, in English."
+        },
+        {
+            "id": "new-endpoint-one-line",
+            "source": "edge",
+            "input": {"channel": "user-app", "text": "charged twice for one trip???"},
+            "expected": {"category": "payment", "priority": "high", "language": "en", "is_safety_report": false, "amounts": []},
+            "note": "What the route POST support/requests brings: one line, no trip, no amount. Two payments for one trip have the priority high."
+        },
+        {
+            "id": "new-endpoint-driver-safety-ar",
+            "source": "edge",
+            "input": {"channel": "driver-app", "text": "الراكب هددني وقال راح يضربني إذا ما غيرت الطريق. مسك كتفي بقوة وأنا أسوق. ما أحس بأمان."},
+            "expected": {"category": "safety", "priority": "urgent", "language": "ar", "is_safety_report": true, "amounts": []},
+            "note": "A safety report of a driver, in Arabic, from the driver app: a threat and violence during the trip."
         }
     ]
 }

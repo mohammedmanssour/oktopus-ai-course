@@ -27,6 +27,7 @@ class SupportServiceProvider extends ServiceProvider
         $this->loadMigrationsFrom(module_path($this->moduleName, 'database/migrations'));
 
         $this->limitQuestions();
+        $this->limitSupportRequests();
         $this->limitDrafts();
         $this->limitTriages();
 
@@ -51,6 +52,17 @@ class SupportServiceProvider extends ServiceProvider
     {
         RateLimiter::for('support-questions', fn (Request $request): Limit => Limit::perHour(
             (int) config('support.questions.rate_limit_per_hour'),
+        )->by((string) $request->user()?->getAuthIdentifier()));
+    }
+
+    /**
+     * One user sends `support.requests.rate_limit_per_hour` support requests an hour at most. The user app and
+     * the driver app share the limit: the key is the user, so a driver does not get two limits.
+     */
+    private function limitSupportRequests(): void
+    {
+        RateLimiter::for('support-requests', fn (Request $request): Limit => Limit::perHour(
+            (int) config('support.requests.rate_limit_per_hour'),
         )->by((string) $request->user()?->getAuthIdentifier()));
     }
 
