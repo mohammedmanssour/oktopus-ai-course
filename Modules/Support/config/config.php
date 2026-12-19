@@ -14,6 +14,24 @@ return [
         'daily_token_budget' => (int) env('SUPPORT_DAILY_TOKEN_BUDGET', 60000),
     ],
 
+    'tools' => [
+        /*
+         * Deferred tool loading for the tools of a draft answer that only an admin reads (ToolSet, ADR 0020):
+         * LookupRefunds and ListSupportRequests are in one ToolSearch, and the model loads a definition when it
+         * searches for it.
+         *
+         * Off. Measured with claude-sonnet-5-5 on the draft set of support:draft-set (8 support requests):
+         * - By a real count, the two definitions are 325 tokens, and the search tool in their place is 385. So a
+         *   step without a search costs 60 tokens more, not fewer.
+         * - Off: 92,458 input tokens, and 7 of 8 drafts called a tool of an admin. On: 97,785 input tokens (+5.8%),
+         *   and 1 of 8 searched. The drafts were faster with it on (26.6 s, not 44.0 s) because they read less.
+         * - A draft that searched took 3 steps in place of 2: support request 19 took 19,888 input tokens, not 12,602.
+         * Deferred loading pays when the definitions are large and most runs need few of them. Measure again with
+         * support:draft-set when a tool set grows.
+         */
+        'deferred_loading' => (bool) env('SUPPORT_DEFERRED_TOOL_LOADING', false),
+    ],
+
     'requests' => [
         /*
          * The most support requests one user may send in one hour, from the user app and the driver app

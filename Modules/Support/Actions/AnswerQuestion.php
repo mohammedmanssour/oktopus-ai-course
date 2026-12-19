@@ -9,8 +9,10 @@ use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
 use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Data\AnswerData;
+use Modules\Support\Enums\SupportTask;
 use Modules\Support\Exceptions\AiProviderTimeoutException;
 use Modules\Support\Exceptions\AiProviderUnavailableException;
+use Modules\Users\Enums\Channel;
 use Modules\Users\Models\User;
 use Throwable;
 
@@ -18,10 +20,10 @@ use Throwable;
  * Sends one prompt to SupportAgent and returns its answer with the token usage. The caller builds the prompt:
  * a question of a user (QuestionPrompt) or a support request (SupportRequestPrompt).
  *
- * With a user, the agent gets the tools that read the data of that user, and the caller decides who that is.
- * Without a user, the agent has no tools. The token user is a second decision: with one, each step of the run
- * counts in the daily token budget of that user when the step ends (RecordStepTokenUsage); without one, the run
- * uses no budget, as a draft answer does. Each call is one run of the agent: one request to the AI provider,
+ * With a user, the agent gets the tool set of the channel and the task (ToolSet, ADR 0020), and each tool reads the
+ * data of that user. The caller decides the user, the channel, and the task. Without a user, the agent has no tools.
+ * The token user is a second decision: with one, each step of the run counts in the daily token budget of that user
+ * when the step ends (RecordStepTokenUsage); without one, the run uses no budget, as a draft answer does. Each call is one run of the agent: one request to the AI provider,
  * plus one for each round of tool calls, at most SupportAgent::MaxSteps, and each request costs money. An answer
  * at the step limit has `is_complete` false and `reached_step_limit` true in its meta. The call has no memory:
  * the model gets the instructions of SupportAgent and this prompt, and nothing from an earlier call.
@@ -33,9 +35,15 @@ class AnswerQuestion
     use AsFake,
         AsObject;
 
-    public function handle(string $prompt, ?string $model = null, ?User $user = null, ?User $tokenUser = null): AnswerData
-    {
-        $agent = new SupportAgent($user);
+    public function handle(
+        string $prompt,
+        ?string $model = null,
+        ?User $user = null,
+        ?User $tokenUser = null,
+        Channel $channel = Channel::UserApp,
+        SupportTask $task = SupportTask::Answer,
+    ): AnswerData {
+        $agent = new SupportAgent($user, $channel, $task);
 
         if ($tokenUser !== null) {
             $agent->countsTokensFor($tokenUser);

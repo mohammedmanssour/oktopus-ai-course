@@ -5,6 +5,7 @@ namespace Modules\Support\Tests\Unit\Prompts;
 use Carbon\CarbonImmutable;
 use Modules\Support\Prompts\QuestionPrompt;
 use Modules\Trips\Models\Trip;
+use Modules\Users\Enums\Channel;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
@@ -40,7 +41,26 @@ class QuestionPromptTest extends TestCase
     {
         $prompt = QuestionPrompt::for('What did I pay last month?', self::askedAt());
 
-        $this->assertStringContainsString("No admin reads it first.\nThe user asks on Tuesday, 1 December 2026, at 10:00, in the time zone of the user: Asia/Dubai.\n", $prompt);
+        $this->assertStringContainsString("as a rider.\nThe user asks on Tuesday, 1 December 2026, at 10:00, in the time zone of the user: Asia/Dubai.\n", $prompt);
+    }
+
+    #[Test]
+    public function it_names_the_app_and_the_role_of_the_user_after_the_task(): void
+    {
+        $this->assertStringContainsString("No admin reads it first.\nThe user asks from the user app, as a rider.\n", QuestionPrompt::for('Why?', self::askedAt()));
+        $this->assertStringContainsString("No admin reads it first.\nThe user asks from the driver app, as a driver.\n", QuestionPrompt::for('Why?', self::askedAt(), channel: Channel::DriverApp));
+    }
+
+    #[Test]
+    public function in_the_driver_app_it_names_the_tool_that_reads_a_trip_that_the_driver_drove(): void
+    {
+        $trip = new Trip;
+        $trip->id = 228;
+
+        $this->assertStringContainsString(
+            "\nThe user asks about trip 228. Read it with the LookupDrivenTrip tool before you answer.\n",
+            QuestionPrompt::for('Does this cancellation count against me?', self::askedAt(), $trip, Channel::DriverApp),
+        );
     }
 
     #[Test]

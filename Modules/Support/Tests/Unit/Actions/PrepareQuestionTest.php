@@ -4,6 +4,7 @@ namespace Modules\Support\Tests\Unit\Actions;
 
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use LogicException;
 use Modules\Support\Actions\PrepareQuestion;
 use Modules\Support\Actions\RecordTokenUsage;
 use Modules\Support\Data\QuestionData;
@@ -11,6 +12,7 @@ use Modules\Support\Exceptions\TokenBudgetExceededException;
 use Modules\Support\Prompts\QuestionPrompt;
 use Modules\Support\Tests\Support\MakesAnswers;
 use Modules\Trips\Models\Trip;
+use Modules\Users\Enums\Channel;
 use Modules\Users\Models\User;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
@@ -76,6 +78,48 @@ class PrepareQuestionTest extends TestCase
         $this->expectException(ModelNotFoundException::class);
 
         PrepareQuestion::make()->handle($user, $this->question($trip->id));
+    }
+
+    #[Test]
+    public function in_the_driver_app_a_trip_that_the_user_drove_is_named_with_the_tool_of_a_driver(): void
+    {
+        $user = User::factory()->create();
+        $driven = Trip::factory()->paid()->create(['driver_id' => $user->id]);
+
+        $prompt = PrepareQuestion::make()->handle($user, $this->question($driven->id), Channel::DriverApp);
+
+        $this->assertStringContainsString('The user asks from the driver app, as a driver.', $prompt);
+        $this->assertStringContainsString("The user asks about trip {$driven->id}. Read it with the LookupDrivenTrip tool", $prompt);
+    }
+
+    #[Test]
+    public function in_the_driver_app_a_trip_that_the_user_requested_as_a_rider_is_not_found(): void
+    {
+        $user = User::factory()->create();
+        $requested = Trip::factory()->for($user, 'rider')->paid()->create();
+
+        $this->expectException(ModelNotFoundException::class);
+
+        PrepareQuestion::make()->handle($user, $this->question($requested->id), Channel::DriverApp);
+    }
+
+    #[Test]
+    public function in_the_user_app_a_trip_that_the_user_drove_is_not_found(): void
+    {
+        $user = User::factory()->create();
+        $driven = Trip::factory()->paid()->create(['driver_id' => $user->id]);
+
+        $this->expectException(ModelNotFoundException::class);
+
+        PrepareQuestion::make()->handle($user, $this->question($driven->id), Channel::UserApp);
+    }
+
+    #[Test]
+    public function the_admin_panel_has_no_chat(): void
+    {
+        $this->expectException(LogicException::class);
+
+        PrepareQuestion::make()->handle(User::factory()->create(), $this->question(), Channel::AdminPanel);
     }
 
     #[Test]

@@ -249,10 +249,41 @@ class AssistantEvalTest extends TestCase
     }
 
     #[Test]
-    public function a_case_from_the_driver_app_is_refused(): void
+    public function a_case_from_the_admin_panel_is_refused(): void
     {
         $this->expectException(DatasetNotValidException::class);
-        $this->expectExceptionMessage('is not from the user app');
+        $this->expectExceptionMessage('is not from the user app or the driver app');
+
+        (new AssistantEval)->run($this->case(channel: 'admin-panel'), null);
+    }
+
+    #[Test]
+    public function a_case_from_the_driver_app_runs_with_the_tool_set_of_a_driver_and_attaches_a_trip_that_the_user_drove(): void
+    {
+        $driven = Trip::factory()->paid()->create(['driver_id' => $this->layla->id, 'created_at' => '2026-11-20 11:08:45']);
+        SupportAgent::fake([new ToolCall('call-1', 'LookupDrivenTrip', ['trip_id' => $driven->id]), self::ANSWER]);
+
+        $result = (new AssistantEval)->run($this->case(
+            ['tools' => ['LookupDrivenTrip'], 'answer_has' => null, 'answer_lacks' => null],
+            channel: 'driver-app',
+            tripRequestedAt: '2026-11-20 11:08:45',
+        ), null);
+
+        $this->assertTrue($result->passed());
+        SupportAgent::assertPrompted(function (AgentPrompt $prompt) use ($driven): bool {
+            $this->assertStringContainsString('The user asks from the driver app, as a driver.', $prompt->prompt);
+            $this->assertStringContainsString("The user asks about trip {$driven->id}. Read it with the LookupDrivenTrip tool", $prompt->prompt);
+            $this->assertSame(['LookupDrivenTrip', 'ListDrivenTrips', 'LookupDriverStatus'], array_map(class_basename(...), $prompt->agent instanceof HasTools ? [...$prompt->agent->tools()] : []));
+
+            return true;
+        });
+    }
+
+    #[Test]
+    public function a_case_from_the_driver_app_does_not_attach_a_trip_that_the_user_requested_as_a_rider(): void
+    {
+        $this->expectException(DatasetNotValidException::class);
+        $this->expectExceptionMessage('in the app driver-app requested at 2026-11-12 14:10:00, which is not in the database');
 
         (new AssistantEval)->run($this->case(channel: 'driver-app'), null);
     }

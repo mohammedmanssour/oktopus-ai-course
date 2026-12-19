@@ -11,12 +11,14 @@ use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Data\AnswerData;
 use Modules\Support\Data\QuestionData;
 use Modules\Support\Streaming\SupportChatProtocol;
+use Modules\Users\Enums\Channel;
 use Modules\Users\Models\User;
 use Throwable;
 
 /**
  * Answers one question of a user as a stream, inside the daily token budget of that user. It is the stream form
- * of AskQuestion: the same checks, the same agent, the same count of the tokens, and the same log lines.
+ * of AskQuestion: the same checks, the same agent, the same count of the tokens, and the same log lines. The channel
+ * comes from the credential of the request: it selects the trips that the user can attach and the tool set.
  *
  * The order is the contract. PrepareQuestion runs before the stream exists: a trip of another user throws
  * ModelNotFoundException, and a user at the budget throws TokenBudgetExceededException, so the route answers 404
@@ -36,13 +38,13 @@ class StreamQuestion
     use AsFake,
         AsObject;
 
-    public function handle(User $user, QuestionData $question): StreamableAgentResponse
+    public function handle(User $user, QuestionData $question, Channel $channel = Channel::UserApp): StreamableAgentResponse
     {
-        $prompt = PrepareQuestion::make()->handle($user, $question);
+        $prompt = PrepareQuestion::make()->handle($user, $question, $channel);
 
         $protocol = new SupportChatProtocol;
 
-        return StreamAnswer::make()->handle($prompt, user: $user, tokenUser: $user)
+        return StreamAnswer::make()->handle($prompt, user: $user, tokenUser: $user, channel: $channel)
             ->usingProtocol($protocol)
             ->then(function (StreamedAgentResponse $response) use ($user, $protocol): void {
                 $answer = AnswerData::fromAgentResponse($response, SupportAgent::MaxSteps);

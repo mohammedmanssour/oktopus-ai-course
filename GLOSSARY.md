@@ -340,6 +340,14 @@ _Avoid_: Prompt (the text of one request of the application), memory (Module 17)
 The name, the description, and the JSON schema of the arguments of one tool, as the model reads them in each step. Each tool of an agent puts its definition in the context of each step, also when the model does not call it.
 _Avoid_: Tool spec, function signature
 
+**Tool set**:
+The tools that one channel and one task give to an agent: the user app or the driver app, and a direct answer or a draft answer. The action that builds the agent selects the set, never the model. A tool in a set is a permission: it lets the model read data of the user.
+_Avoid_: Toolbox, tool list (the tools of one step), permissions (the roles of Spatie)
+
+**Deferred tool**:
+A tool whose definition the model does not get in each step. The model gets a search tool, and the AI provider loads the definition of a deferred tool when the model searches for it.
+_Avoid_: Lazy tool, hidden tool
+
 **Context inspector**:
 The middleware `InspectContext`, the last middleware of each agent, and its table `context_steps`. It records one row for each step: the tokens, the time, the tools that the model had and called, and the characters of each part of the context. It stores sizes and names, and no text.
 _Avoid_: Tracer (Module 27 records the content), logger, profiler

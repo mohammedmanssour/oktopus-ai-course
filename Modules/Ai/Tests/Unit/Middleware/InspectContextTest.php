@@ -68,6 +68,26 @@ class InspectContextTest extends TestCase
     }
 
     #[Test]
+    public function the_row_has_the_channel_and_the_task_that_the_agent_names(): void
+    {
+        $inspector = new InspectContext(self::Agent, null, 'driver-app', 'draft');
+
+        $inspector->handle($this->step(), fn (): StepResult => new StepResult($this->response()))->response();
+
+        $row = ContextStep::query()->sole();
+        $this->assertSame(['driver-app', 'draft'], [$row->channel, $row->task]);
+    }
+
+    #[Test]
+    public function an_agent_without_a_channel_and_a_task_stores_null(): void
+    {
+        $this->inspector()->handle($this->step(), fn (): StepResult => new StepResult($this->response()))->response();
+
+        $row = ContextStep::query()->sole();
+        $this->assertSame([null, null], [$row->channel, $row->task]);
+    }
+
+    #[Test]
     public function the_inspector_passes_the_step_unchanged_and_returns_the_same_response(): void
     {
         $pending = $this->step();

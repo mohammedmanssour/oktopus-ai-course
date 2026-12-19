@@ -12,14 +12,17 @@ use Laravel\Ai\Tools\Request;
 use Modules\Support\Actions\AnswerQuestion;
 use Modules\Support\Actions\DraftSupportRequestAnswer;
 use Modules\Support\Agents\SupportAgent;
+use Modules\Support\Enums\SupportTask;
 use Modules\Support\Exceptions\AiProviderUnavailableException;
 use Modules\Support\Models\QuestionTokenUsage;
 use Modules\Support\Models\SupportRequest;
 use Modules\Support\Models\SupportRequestDraft;
 use Modules\Support\Prompts\SupportRequestPrompt;
 use Modules\Support\Tests\Support\MakesAnswers;
+use Modules\Support\Tools\LookupDrivenTrip;
 use Modules\Support\Tools\LookupTrip;
 use Modules\Trips\Models\Trip;
+use Modules\Users\Enums\Channel;
 use Modules\Users\Models\User;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
@@ -37,7 +40,7 @@ class DraftSupportRequestAnswerTest extends TestCase
         $supportRequest = SupportRequest::factory()->create();
         AnswerQuestion::mock()->shouldReceive('handle')
             ->once()
-            ->with(SupportRequestPrompt::for($supportRequest), null, $supportRequest->user)
+            ->with(SupportRequestPrompt::for($supportRequest), null, $supportRequest->user, null, Channel::UserApp, SupportTask::Draft)
             ->andReturn($this->answer(2664, 590));
 
         $draft = DraftSupportRequestAnswer::make()->handle($admin, $supportRequest);
@@ -77,8 +80,9 @@ class DraftSupportRequestAnswerTest extends TestCase
     }
 
     #[Test]
-    public function for_a_support_request_from_the_user_app_the_agent_runs_for_the_writer_with_the_tools_of_the_writer(): void
+    public function for_a_support_request_from_the_user_app_the_agent_runs_for_the_writer_with_the_draft_set_of_a_rider(): void
     {
+        config(['support.tools.deferred_loading' => false]);
         $writer = User::factory()->create();
         $trip = Trip::factory()->for($writer, 'rider')->paid()->create();
         $supportRequest = SupportRequest::factory()->for($writer)->create(['trip_id' => $trip->id]);
@@ -92,7 +96,7 @@ class DraftSupportRequestAnswerTest extends TestCase
         SupportAgent::assertPrompted(function (AgentPrompt $prompt) use ($trip): bool {
             $this->assertStringContainsString("The writer attached trip {$trip->id} to it. Read it with the LookupTrip tool", $prompt->prompt);
             $tools = $prompt->agent instanceof HasTools ? [...$prompt->agent->tools()] : [];
-            $this->assertSame(['LookupTrip', 'ListTrips', 'LookupPayments'], array_map(class_basename(...), $tools));
+            $this->assertSame(['LookupTrip', 'ListTrips', 'LookupPayments', 'LookupRefunds', 'ListSupportRequests'], array_map(class_basename(...), $tools));
             $this->assertInstanceOf(LookupTrip::class, $tools[0]);
             $this->assertStringStartsWith("Trip {$trip->id}. Status: ", $tools[0]->handle(new Request(['trip_id' => $trip->id])));
 
@@ -137,16 +141,22 @@ class DraftSupportRequestAnswerTest extends TestCase
     }
 
     #[Test]
-    public function for_a_support_request_from_the_driver_app_the_agent_has_no_tools(): void
+    public function for_a_support_request_from_the_driver_app_the_agent_runs_for_the_writer_with_the_draft_set_of_a_driver(): void
     {
-        $supportRequest = SupportRequest::factory()->fromDriverApp()->create(['trip_id' => Trip::factory()->paid()->create()->id]);
+        config(['support.tools.deferred_loading' => false]);
+        $writer = User::factory()->create();
+        $driven = Trip::factory()->paid()->create(['driver_id' => $writer->id]);
+        $supportRequest = SupportRequest::factory()->fromDriverApp()->for($writer)->create(['trip_id' => $driven->id]);
         SupportAgent::fake([self::AnswerText]);
 
         DraftSupportRequestAnswer::make()->handle(User::factory()->create(), $supportRequest);
 
-        SupportAgent::assertPrompted(function (AgentPrompt $prompt): bool {
-            $this->assertStringContainsString('You cannot see that trip.', $prompt->prompt);
-            $this->assertSame([], $prompt->agent instanceof HasTools ? [...$prompt->agent->tools()] : null);
+        SupportAgent::assertPrompted(function (AgentPrompt $prompt) use ($driven): bool {
+            $this->assertStringContainsString("The writer attached trip {$driven->id} to it. Read it with the LookupDrivenTrip tool", $prompt->prompt);
+            $tools = $prompt->agent instanceof HasTools ? [...$prompt->agent->tools()] : [];
+            $this->assertSame(['LookupDrivenTrip', 'ListDrivenTrips', 'LookupDriverStatus', 'ListSupportRequests'], array_map(class_basename(...), $tools));
+            $this->assertInstanceOf(LookupDrivenTrip::class, $tools[0]);
+            $this->assertStringStartsWith("Trip {$driven->id}. Status: ", $tools[0]->handle(new Request(['trip_id' => $driven->id])));
 
             return true;
         });
@@ -159,7 +169,7 @@ class DraftSupportRequestAnswerTest extends TestCase
         $supportRequest = SupportRequest::factory()->create();
         AnswerQuestion::mock()->shouldReceive('handle')
             ->once()
-            ->with(SupportRequestPrompt::for($supportRequest), 'claude-haiku-5-5', $supportRequest->user)
+            ->with(SupportRequestPrompt::for($supportRequest), 'claude-haiku-5-5', $supportRequest->user, null, Channel::UserApp, SupportTask::Draft)
             ->andReturn($this->answer());
 
         DraftSupportRequestAnswer::make()->handle(User::factory()->create(), $supportRequest);
@@ -172,7 +182,7 @@ class DraftSupportRequestAnswerTest extends TestCase
         $supportRequest = SupportRequest::factory()->create();
         AnswerQuestion::mock()->shouldReceive('handle')
             ->once()
-            ->with(SupportRequestPrompt::for($supportRequest), 'claude-sonnet-5-5', $supportRequest->user)
+            ->with(SupportRequestPrompt::for($supportRequest), 'claude-sonnet-5-5', $supportRequest->user, null, Channel::UserApp, SupportTask::Draft)
             ->andReturn($this->answer());
 
         DraftSupportRequestAnswer::make()->handle(User::factory()->create(), $supportRequest, 'claude-sonnet-5-5');

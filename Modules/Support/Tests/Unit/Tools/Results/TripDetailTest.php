@@ -10,6 +10,15 @@ use Tests\TestCase;
 class TripDetailTest extends TestCase
 {
     #[Test]
+    public function a_detail_without_payments_has_no_line_about_payments(): void
+    {
+        $text = (new TripDetail(trip: $this->trip(), payments: null, allPayments: 0, timezone: 'Asia/Dubai'))->text();
+
+        $this->assertStringEndsWith('Final fare: 46.07, fully paid.', $text);
+        $this->assertStringNotContainsString('Payments', $text);
+    }
+
+    #[Test]
     public function a_completed_trip_has_its_times_the_two_durations_the_fares_and_the_payments(): void
     {
         $text = (new TripDetail(

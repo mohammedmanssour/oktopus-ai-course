@@ -53,12 +53,20 @@ class SupportRequestPromptTest extends TestCase
     }
 
     #[Test]
-    public function for_a_driver_it_says_that_the_model_cannot_see_the_attached_trip(): void
+    public function for_a_driver_it_names_the_attached_trip_and_the_tool_that_reads_a_trip_that_the_driver_drove(): void
     {
         $prompt = SupportRequestPrompt::for($this->supportRequest('Hello', Channel::DriverApp, tripId: 7));
 
-        $this->assertStringContainsString('The writer attached one trip to it. You cannot see that trip.', $prompt);
-        $this->assertStringNotContainsString('trip 7', $prompt);
+        $this->assertStringContainsString('The writer attached trip 7 to it. Read it with the LookupDrivenTrip tool before you write the draft.', $prompt);
+        $this->assertStringNotContainsString('cannot see', $prompt);
+    }
+
+    #[Test]
+    public function it_names_the_id_of_the_support_request_before_the_writer(): void
+    {
+        $prompt = SupportRequestPrompt::for($this->supportRequest('Hello'));
+
+        $this->assertStringContainsString("\n\nThis is support request 19.\nThe writer sent it from the user app", $prompt);
     }
 
     #[Test]
@@ -80,6 +88,7 @@ class SupportRequestPromptTest extends TestCase
     private function supportRequest(string $body, Channel $channel = Channel::UserApp, ?int $tripId = null): SupportRequest
     {
         $supportRequest = new SupportRequest(['channel' => $channel, 'trip_id' => $tripId, 'body' => $body]);
+        $supportRequest->id = 19;
         $supportRequest->created_at = Carbon::parse('2026-11-12 16:02:00', 'UTC');
 
         return $supportRequest->setRelation('user', User::factory()->make(['timezone' => 'Asia/Dubai']));

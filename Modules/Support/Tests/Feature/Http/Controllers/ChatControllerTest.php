@@ -242,6 +242,86 @@ class ChatControllerTest extends TestCase
         $this->chat($user)->assertTooManyRequests();
     }
 
+    #[Test]
+    public function the_driver_route_streams_an_answer_with_the_tools_of_a_driver(): void
+    {
+        $driver = $this->userWithRole(Role::Driver);
+        $driven = Trip::factory()->paid()->create(['driver_id' => $driver->id]);
+        SupportAgent::fake([new ToolCall('call-1', 'LookupDrivenTrip', ['trip_id' => $driven->id]), $this->textResponse(self::AnswerText, 5400, 180)]);
+
+        $response = $this->driverChat($driver, tripId: $driven->id)->assertOk();
+        $parts = $this->parts($response);
+
+        $output = collect($parts)->firstWhere('type', 'tool-output-available');
+        $this->assertIsArray($output);
+        $this->assertStringStartsWith("Trip {$driven->id}. Status: completed.", $output['output']);
+        SupportAgent::assertPrompted(fn (AgentPrompt $prompt): bool => str_contains($prompt->prompt, 'The user asks from the driver app, as a driver.')
+            && str_contains($prompt->prompt, 'Read it with the LookupDrivenTrip tool before you answer.')
+            && $prompt->agent instanceof SupportAgent
+            && array_map(class_basename(...), [...$prompt->agent->tools()]) === ['LookupDrivenTrip', 'ListDrivenTrips', 'LookupDriverStatus']);
+    }
+
+    #[Test]
+    public function on_the_driver_route_a_trip_that_the_driver_requested_as_a_rider_gives_404_and_the_model_gets_no_request(): void
+    {
+        $driver = $this->userWithRole(Role::Driver);
+        $requested = Trip::factory()->for($driver, 'rider')->paid()->create();
+        SupportAgent::fake([$this->textResponse()]);
+
+        $this->driverChat($driver, tripId: $requested->id)->assertNotFound();
+
+        SupportAgent::assertNeverPrompted();
+    }
+
+    #[Test]
+    public function on_the_user_route_a_trip_that_the_user_drove_gives_404_and_the_model_gets_no_request(): void
+    {
+        $user = $this->userWithRole(Role::Driver);
+        $driven = Trip::factory()->paid()->create(['driver_id' => $user->id]);
+        SupportAgent::fake([$this->textResponse()]);
+
+        $this->chat($user, tripId: $driven->id)->assertNotFound();
+
+        SupportAgent::assertNeverPrompted();
+    }
+
+    #[Test]
+    #[TestWith([Channel::UserApp, Role::Rider])]
+    #[TestWith([Channel::AdminPanel, Role::Admin])]
+    public function a_user_app_or_admin_panel_token_is_forbidden_on_the_driver_route(Channel $channel, Role $role): void
+    {
+        SupportAgent::fake([$this->textResponse()]);
+
+        $this->driverChat($this->userWithRole($role), channel: $channel)->assertForbidden();
+
+        SupportAgent::assertNeverPrompted();
+    }
+
+    #[Test]
+    public function a_user_who_rides_and_drives_has_one_daily_budget_for_the_two_routes(): void
+    {
+        $user = $this->userWithRole(Role::Driver);
+        SupportAgent::fake([$this->textResponse(self::AnswerText, 5400, 180), $this->textResponse(self::AnswerText, 5400, 180)]);
+
+        $this->chat($user)->assertOk()->streamedContent();
+        $this->driverChat($user)->assertOk()->streamedContent();
+
+        $this->assertSame(11160, QuestionTokenUsage::usedToday($user));
+        $this->assertSame(1, QuestionTokenUsage::query()->where('user_id', $user->id)->count());
+        $this->driverChat($user)->assertTooManyRequests();
+    }
+
+    /**
+     * @return TestResponse<Response>
+     */
+    private function driverChat(User $user, string $question = self::QUESTION, Channel $channel = Channel::DriverApp, ?int $tripId = null): TestResponse
+    {
+        $this->app['auth']->forgetGuards();
+
+        return $this->withToken($this->tokenFor($user, $channel))
+            ->postJson(route('driver.support.chat'), $this->useChatBody([$this->message('user', $question)], $tripId));
+    }
+
     /**
      * @return TestResponse<Response>
      */

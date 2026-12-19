@@ -7,10 +7,10 @@ use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
 use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Enums\DraftStatus;
+use Modules\Support\Enums\SupportTask;
 use Modules\Support\Models\SupportRequest;
 use Modules\Support\Models\SupportRequestDraft;
 use Modules\Support\Prompts\SupportRequestPrompt;
-use Modules\Users\Enums\Channel;
 use Modules\Users\Models\User;
 
 /**
@@ -19,10 +19,10 @@ use Modules\Users\Models\User;
  * uses QueueSupportRequestDraft: a request must not wait for a run of this length (ADR 0016).
  *
  * The agent runs for the writer of the support request, not for the admin who asked (ADR 0014): its tools read
- * the trips and the payments of the writer, and the writer only. The admin can read every trip in the admin
- * panel, and the agent must not: the text of the support request comes from the writer, and it can name any trip.
- * A support request from the driver app gets a draft answer without tools, until the driver app has its own
- * tool set.
+ * the data of the writer, and the writer only. The admin can read every trip in the admin panel, and the agent must
+ * not: the text of the support request comes from the writer, and it can name any trip. The channel of the support
+ * request and the task Draft select the tool set (ADR 0020): the tools of the writer in that app, and the tools that
+ * an admin reads for a draft, such as the refunds and the earlier support requests of the writer.
  *
  * The model is the model of the draft answers in the configuration (`support.drafts.model`), which can be
  * different from the model of the direct answers. A caller that compares models names one for its call.
@@ -42,7 +42,9 @@ class DraftSupportRequestAnswer
         $answer = AnswerQuestion::make()->handle(
             SupportRequestPrompt::for($supportRequest),
             $model ?? config('support.drafts.model'),
-            $supportRequest->channel === Channel::UserApp ? $supportRequest->user : null,
+            $supportRequest->user,
+            channel: $supportRequest->channel,
+            task: SupportTask::Draft,
         );
 
         $draft = SupportRequestDraft::query()->create([

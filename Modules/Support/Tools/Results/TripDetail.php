@@ -19,6 +19,9 @@ use Carbon\CarbonInterface;
  *
  * The coordinates and the city are not in it: the model cannot name a place from four numbers, and Oktopus has
  * one city. A value that the trip does not have yet is not a line.
+ *
+ * The detail of a trip that the user drove has no payments: the payments are the data of the rider, and the
+ * driver API does not give them. Its payments are null, and the result has no line about payments.
  */
 final readonly class TripDetail
 {
@@ -27,12 +30,12 @@ final readonly class TripDetail
 
     /**
      * @param  array<string, mixed>  $trip  the array of TripTransformer::transform()
-     * @param  list<array<string, mixed>>  $payments  the array of PaymentTransformer::transform() of each payment, newest first, at most MaxPayments
+     * @param  ?list<array<string, mixed>>  $payments  the array of PaymentTransformer::transform() of each payment, newest first, at most MaxPayments; null for a result without payments
      * @param  int  $allPayments  the payments of the trip, also the ones that are not in the list
      */
     public function __construct(
         private array $trip,
-        private array $payments,
+        private ?array $payments,
         private int $allPayments,
         private string $timezone,
     ) {}
@@ -40,7 +43,7 @@ final readonly class TripDetail
     public function text(): string
     {
         $trip = $this->trip;
-        $currencies = [$trip['estimate']['currency'], ...array_map(fn (array $payment): string => $payment['currency'], $this->payments)];
+        $currencies = [$trip['estimate']['currency'], ...array_map(fn (array $payment): string => $payment['currency'], $this->payments ?? [])];
 
         $lines = [
             "Trip {$trip['id']}. Status: {$trip['status']}.",
@@ -65,6 +68,10 @@ final readonly class TripDetail
 
         if ($trip['cancellation_reason'] !== null) {
             $lines[] = "Cancellation reason: {$trip['cancellation_reason']['code']}.";
+        }
+
+        if ($this->payments === null) {
+            return implode("\n", $lines);
         }
 
         return implode("\n", [...$lines, '', ...$this->paymentLines()]);
@@ -102,7 +109,7 @@ final readonly class TripDetail
      */
     private function paymentLines(): array
     {
-        if ($this->payments === []) {
+        if ($this->payments === null || $this->payments === []) {
             return ['Payments: none.'];
         }
 
