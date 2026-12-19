@@ -8,9 +8,14 @@ use Illuminate\Validation\ValidationException;
 use Laravel\Ai\ObjectSchema;
 use Laravel\Ai\Tools\Request;
 use Laravel\Ai\Tools\ToolNameResolver;
+use Modules\Billing\Models\Payment;
+use Modules\Shared\Support\Money;
 use Modules\Support\Tools\LookupTrip;
+use Modules\Support\Tools\Results\TripDetail;
+use Modules\Trips\Enums\TripCancellationReason;
 use Modules\Trips\Models\Trip;
 use Modules\Users\Models\User;
+use Money\Currency;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
@@ -32,6 +37,7 @@ class LookupTripTest extends TestCase
 
         $this->assertStringContainsString('one trip of the user', $description);
         $this->assertStringContainsString('payments', $description);
+        $this->assertStringContainsString('the real time from the pickup to the completion', $description);
         $this->assertStringContainsString('Call it when', $description);
     }
 
@@ -46,36 +52,76 @@ class LookupTripTest extends TestCase
     }
 
     #[Test]
-    public function it_returns_the_trip_of_the_user_as_the_api_shows_it_with_its_payments(): void
+    public function it_returns_the_trip_of_the_user_with_its_times_its_durations_and_its_payments(): void
     {
-        $user = User::factory()->create();
-        $trip = Trip::factory()->for($user, 'rider')->paid()->create();
+        $user = User::factory()->create(['timezone' => 'Asia/Dubai']);
+        $trip = Trip::factory()->for($user, 'rider')->paid()->create([
+            'created_at' => '2026-11-28 09:56:15',
+            'matched_at' => '2026-11-28 09:57:06',
+            'departed_at' => '2026-11-28 09:58:05',
+            'picked_up_at' => '2026-11-28 10:07:37',
+            'completed_at' => '2026-11-28 10:24:27',
+            'distance_metres' => 15825,
+            'predicted_seconds' => 879,
+            'estimate' => Money::fromInt(4498, new Currency('AED')),
+            'final_fare' => Money::fromInt(4607, new Currency('AED')),
+        ]);
+        $trip->payments()->firstOrFail()->forceFill(['created_at' => '2026-11-28 10:24:28'])->save();
 
         $result = (new LookupTrip($user))->handle(new Request(['trip_id' => $trip->id]));
 
-        $data = json_decode($result, true)['data'];
-        $this->assertSame($trip->id, $data['id']);
-        $this->assertSame('completed', $data['status']);
-        $this->assertSame($trip->final_fare?->toDecimal(), (float) $data['final_fare']['decimal']);
-        $this->assertCount(1, $data['payments']['data']);
-        $this->assertSame($trip->final_fare?->toDecimal(), (float) $data['payments']['data'][0]['amount']['decimal']);
-        $this->assertSame(
-            fractal()->item($trip->fresh(['city', 'payments']))->transformWith(Trip::transformer())->parseIncludes('payments')->toJson(),
-            $result,
-        );
+        $this->assertSame(<<<TEXT
+            Trip {$trip->id}. Status: completed.
+            Amounts are in AED. Times are in the time zone of the user: Asia/Dubai.
+            Requested: 2026-11-28 13:56.
+            Accepted by a driver: 2026-11-28 13:57.
+            Driver left for the pickup: 2026-11-28 13:58.
+            Picked up: 2026-11-28 14:07.
+            Completed: 2026-11-28 14:24.
+            Distance of the route at the request: 15.8 km.
+            Predicted time: 14 min 39 s.
+            Real time from the pickup to the completion: 16 min 50 s.
+            Estimate: 44.98.
+            Final fare: 46.07, fully paid.
+
+            Payments: 1, newest first.
+            time | amount | status
+            2026-11-28 14:24 | 46.07 | succeeded
+            TEXT, $result);
     }
 
     #[Test]
-    public function the_result_has_no_field_that_the_api_hides_from_the_rider(): void
+    public function the_result_has_no_coordinates_no_city_no_driver_and_no_reference_of_the_payment_provider(): void
     {
         $user = User::factory()->create();
         $trip = Trip::factory()->for($user, 'rider')->paid()->create();
+        $payment = $trip->payments()->firstOrFail();
 
-        $data = json_decode((new LookupTrip($user))->handle(new Request(['trip_id' => $trip->id])), true)['data'];
+        $result = (new LookupTrip($user))->handle(new Request(['trip_id' => $trip->id]));
 
-        $this->assertArrayNotHasKey('rider_id', $data);
-        $this->assertArrayNotHasKey('driver', $data);
-        $this->assertArrayNotHasKey('provider_reference_id', $data['payments']['data'][0]);
+        $this->assertStringNotContainsString((string) $trip->pickup->latitude, $result);
+        $this->assertStringNotContainsString((string) $trip->dropoff->longitude, $result);
+        $this->assertStringNotContainsString($trip->city->name.',', $result);
+        $this->assertStringNotContainsString((string) $trip->driver?->name, $result);
+        $this->assertStringNotContainsString((string) $payment->provider_reference_id, $result);
+    }
+
+    #[Test]
+    public function a_trip_with_many_payments_gives_the_newest_and_says_how_many_it_has_below_the_maximum_size(): void
+    {
+        $user = User::factory()->create(['timezone' => 'Asia/Dubai']);
+        $trip = Trip::factory()->for($user, 'rider')->enRoute()->cancelled()->create([
+            'id' => 9_000_000,
+            'estimate' => Money::fromInt(999_999, new Currency('AED')),
+            'cancellation_reason' => TripCancellationReason::NoDriverAccepted,
+        ]);
+        Payment::factory()->failed()->count(TripDetail::MaxPayments + 4)->create(['trip_id' => $trip->id, 'amount' => Money::fromInt(999_999, new Currency('AED'))]);
+
+        $result = (new LookupTrip($user))->handle(new Request(['trip_id' => $trip->id]));
+
+        $this->assertStringContainsString("\nPayments: 14. The 10 newest are below.\n", $result);
+        $this->assertSame(TripDetail::MaxPayments, substr_count($result, '| failed'));
+        $this->assertLessThan(LookupTrip::MaxResultCharacters, mb_strlen($result), 'The largest result has '.mb_strlen($result).' characters.');
     }
 
     #[Test]

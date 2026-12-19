@@ -66,6 +66,7 @@ class ChatControllerTest extends TestCase
     {
         SupportAgent::fake([$this->textResponse()]);
         $user = User::factory()->create();
+        $this->freezeTime();
 
         $this->withToken($this->tokenFor($user, Channel::UserApp))
             ->postJson(route('support.chat'), $this->useChatBody([
@@ -76,7 +77,7 @@ class ChatControllerTest extends TestCase
             ->assertOk()
             ->streamedContent();
 
-        SupportAgent::assertPrompted(fn (AgentPrompt $prompt): bool => $prompt->prompt === QuestionPrompt::for(self::QUESTION)
+        SupportAgent::assertPrompted(fn (AgentPrompt $prompt): bool => $prompt->prompt === QuestionPrompt::for(self::QUESTION, $user->now())
             && $prompt->messages === null
             && ! str_contains($prompt->prompt, '500 AED'));
     }
@@ -117,7 +118,7 @@ class ChatControllerTest extends TestCase
         $this->assertContains(['type' => 'tool-input-available', 'toolCallId' => 'call-1', 'toolName' => 'LookupTrip', 'input' => ['trip_id' => $trip->id]], $parts);
         $output = array_values(array_filter($parts, fn (mixed $part): bool => ($part['type'] ?? null) === 'tool-output-available'));
         $this->assertCount(1, $output);
-        $this->assertSame($trip->id, json_decode($output[0]['output'], true)['data']['id']);
+        $this->assertStringStartsWith("Trip {$trip->id}. Status: ", $output[0]['output']);
         $this->assertCount(2, array_filter($parts, fn (mixed $part): bool => ($part['type'] ?? null) === 'start-step'));
     }
 

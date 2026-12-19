@@ -81,7 +81,8 @@ class AskQuestionTest extends TestCase
     {
         $user = User::factory()->create();
         $trip = Trip::factory()->for($user, 'rider')->paid()->create();
-        $this->expectAnswer($user, QuestionPrompt::for(self::QUESTION, $trip));
+        $this->freezeTime();
+        $this->expectAnswer($user, QuestionPrompt::for(self::QUESTION, $user->now(), $trip));
 
         AskQuestion::make()->handle($user, $this->question($trip->id));
     }

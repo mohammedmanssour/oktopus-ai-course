@@ -2,6 +2,7 @@
 
 namespace Modules\Support\Tests\Unit\Prompts;
 
+use Carbon\CarbonImmutable;
 use Modules\Support\Prompts\QuestionPrompt;
 use Modules\Trips\Models\Trip;
 use PHPUnit\Framework\Attributes\Test;
@@ -12,7 +13,7 @@ class QuestionPromptTest extends TestCase
     #[Test]
     public function it_gives_the_task_of_a_direct_answer_and_then_the_question_as_a_block(): void
     {
-        $prompt = QuestionPrompt::for('Why is my final fare higher than the estimate?');
+        $prompt = QuestionPrompt::for('Why is my final fare higher than the estimate?', self::askedAt());
 
         $this->assertStringStartsWith('Task: write a direct answer to the question below.', $prompt);
         $this->assertStringContainsString('No admin reads it first.', $prompt);
@@ -22,7 +23,7 @@ class QuestionPromptTest extends TestCase
     #[Test]
     public function without_a_trip_it_says_that_the_user_attached_none(): void
     {
-        $this->assertStringContainsString("\nThe user attached no trip.\n", QuestionPrompt::for('Why?'));
+        $this->assertStringContainsString("\nThe user attached no trip.\n", QuestionPrompt::for('Why?', self::askedAt()));
     }
 
     #[Test]
@@ -31,6 +32,27 @@ class QuestionPromptTest extends TestCase
         $trip = new Trip;
         $trip->id = 236;
 
-        $this->assertStringContainsString("\nThe user asks about trip 236. Read it with the LookupTrip tool before you answer.\n", QuestionPrompt::for('Why?', $trip));
+        $this->assertStringContainsString("\nThe user asks about trip 236. Read it with the LookupTrip tool before you answer.\n", QuestionPrompt::for('Why?', self::askedAt(), $trip));
+    }
+
+    #[Test]
+    public function it_gives_the_day_and_the_time_of_the_question_in_the_time_zone_of_the_user(): void
+    {
+        $prompt = QuestionPrompt::for('What did I pay last month?', self::askedAt());
+
+        $this->assertStringContainsString("No admin reads it first.\nThe user asks on Tuesday, 1 December 2026, at 10:00, in the time zone of the user: Asia/Dubai.\n", $prompt);
+    }
+
+    #[Test]
+    public function the_moment_is_the_moment_as_the_action_gives_it_and_not_the_time_of_the_server(): void
+    {
+        $prompt = QuestionPrompt::for('Why?', CarbonImmutable::parse('2026-11-30 21:28:00', 'UTC')->setTimezone('Asia/Dubai'));
+
+        $this->assertStringContainsString('The user asks on Tuesday, 1 December 2026, at 01:28, in the time zone of the user: Asia/Dubai.', $prompt);
+    }
+
+    private static function askedAt(): CarbonImmutable
+    {
+        return CarbonImmutable::parse('2026-12-01 10:00:00', 'Asia/Dubai');
     }
 }

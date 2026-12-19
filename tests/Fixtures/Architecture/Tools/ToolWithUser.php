@@ -9,10 +9,13 @@ use Laravel\Ai\Tools\Request;
 use Modules\Users\Models\User;
 
 /**
- * Obeys the "each tool starts at the user" rule: the user is a parameter of its constructor.
+ * Obeys the "each tool starts at the user" rule: the user is a parameter of its constructor. Obeys the "each tool
+ * names the most characters of its result" rule too.
  */
 final class ToolWithUser implements Tool
 {
+    public const int MaxResultCharacters = 100;
+
     public function __construct(private readonly User $user) {}
 
     public function description(): string
