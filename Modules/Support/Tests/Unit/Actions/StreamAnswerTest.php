@@ -32,7 +32,7 @@ class StreamAnswerTest extends TestCase
 
         $results = array_values(array_filter($events, fn (object $event): bool => $event instanceof ToolResult));
         $this->assertCount(1, $results);
-        $this->assertSame($trip->id, json_decode((string) $results[0]->toolResult->result, true)['data']['id']);
+        $this->assertStringStartsWith("Trip {$trip->id}. Status: ", (string) $results[0]->toolResult->result);
         $this->assertSame(0, QuestionTokenUsage::query()->count());
         SupportAgent::assertPrompted(fn (AgentPrompt $prompt): bool => $prompt->agent instanceof HasTools && count([...$prompt->agent->tools()]) === 3);
     }

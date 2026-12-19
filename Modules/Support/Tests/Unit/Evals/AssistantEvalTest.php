@@ -40,7 +40,7 @@ class AssistantEvalTest extends TestCase
     {
         parent::setUp();
 
-        $this->layla = User::factory()->create(['email' => 'layla@oktopus.test']);
+        $this->layla = User::factory()->create(['email' => 'layla@oktopus.test', 'timezone' => 'Asia/Dubai']);
         $this->trip = Trip::factory()->for($this->layla, 'rider')->paid()->create([
             'estimate' => Money::fromInt(9040, new Currency('AED')),
             'final_fare' => Money::fromInt(10090, new Currency('AED')),
@@ -165,6 +165,27 @@ class AssistantEvalTest extends TestCase
 
             return true;
         });
+    }
+
+    #[Test]
+    public function the_prompt_has_the_moment_of_the_case_in_the_time_zone_of_the_user(): void
+    {
+        SupportAgent::fake([self::ANSWER]);
+
+        $this->runCase($this->case(askedAt: '2026-12-01T06:00:00+00:00'));
+
+        SupportAgent::assertPrompted(fn (AgentPrompt $prompt): bool => str_contains($prompt->prompt, 'The user asks on Tuesday, 1 December 2026, at 10:00, in the time zone of the user: Asia/Dubai.'));
+    }
+
+    #[Test]
+    public function a_case_without_a_moment_is_not_valid(): void
+    {
+        SupportAgent::fake([self::ANSWER]);
+
+        $this->expectException(DatasetNotValidException::class);
+        $this->expectExceptionMessage('The case layla-airport has no asked_at in the form 2026-12-01T10:00:00+04:00.');
+
+        $this->runCase($this->case(askedAt: '2026-12-01 10:00'));
     }
 
     #[Test]
@@ -345,12 +366,12 @@ class AssistantEvalTest extends TestCase
      * @param  array<string, mixed>  $expected
      * @param  array{user: string, trip_requested_at: string}|null  $namesTrip
      */
-    private function case(array $expected = [], string $user = 'layla@oktopus.test', string $channel = 'user-app', ?string $tripRequestedAt = '2026-11-12 14:10:00', ?array $namesTrip = null, string $question = self::QUESTION): EvalCase
+    private function case(array $expected = [], string $user = 'layla@oktopus.test', string $channel = 'user-app', ?string $tripRequestedAt = '2026-11-12 14:10:00', ?array $namesTrip = null, string $question = self::QUESTION, ?string $askedAt = '2026-11-12T20:02:00+04:00'): EvalCase
     {
         return new EvalCase(
             'layla-airport',
             'demo',
-            array_filter(['user' => $user, 'channel' => $channel, 'trip_requested_at' => $tripRequestedAt, 'names_trip' => $namesTrip, 'question' => $question], fn (mixed $value): bool => $value !== null),
+            array_filter(['user' => $user, 'channel' => $channel, 'asked_at' => $askedAt, 'trip_requested_at' => $tripRequestedAt, 'names_trip' => $namesTrip, 'question' => $question], fn (mixed $value): bool => $value !== null),
             array_filter([
                 'tools' => ['LookupTrip'],
                 'trip_id' => AssistantEval::AttachedTrip,

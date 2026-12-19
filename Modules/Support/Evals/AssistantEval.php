@@ -2,6 +2,8 @@
 
 namespace Modules\Support\Evals;
 
+use Carbon\CarbonImmutable;
+use Carbon\Exceptions\InvalidFormatException;
 use Laravel\Ai\Ai;
 use Laravel\Ai\Responses\StreamableAgentResponse;
 use Laravel\Ai\Responses\StreamedAgentResponse;
@@ -44,6 +46,11 @@ use Throwable;
  * The eval reads the answer as a stream, through StreamAnswer, as the chat route does. It records the time to the
  * first text of each case, and the runner records the time of the whole case. It does not call PrepareQuestion or
  * StreamQuestion: it records no token usage for the user, and the daily budget does not stop a run.
+ *
+ * Each case has the moment of its question, `asked_at`, with its offset from UTC. The prompt gives the model that
+ * moment in the time zone of the user, as PrepareQuestion gives the moment of a real question. Without a fixed
+ * moment, a question about "last month" has a different correct answer each month, and the case fails for a
+ * reason that is not in the agent.
  *
  * Each scorer is code. A scorer of the facts compares strings, as the apps show them: `100.90`. `is_complete` is
  * the flag that the app of the rider reads: false when the answer stopped at a limit. No scorer reads
@@ -93,6 +100,7 @@ final class AssistantEval implements AgentEval
         $user = self::user($case);
         $trip = self::trip($case, $user);
         $namedTrip = self::namedTrip($case);
+        $askedAt = self::askedAt($case, $user);
 
         $started = hrtime(true);
         $firstTextMs = null;
@@ -101,7 +109,7 @@ final class AssistantEval implements AgentEval
             $stream = StreamAnswer::make()
                 ->usingModel($model)
                 ->actingFor($user)
-                ->handle(QuestionPrompt::for(self::question($case, $namedTrip), $trip));
+                ->handle(QuestionPrompt::for(self::question($case, $namedTrip), $askedAt, $trip));
 
             foreach ($stream as $event) {
                 if ($firstTextMs === null && $event instanceof TextDelta) {
@@ -183,6 +191,28 @@ final class AssistantEval implements AgentEval
         }
 
         return $user;
+    }
+
+    /**
+     * The moment of the question of the case, in the time zone of the user.
+     *
+     * @throws DatasetNotValidException when the case has no `asked_at`, or a value that is not a date and a time with an offset
+     */
+    public static function askedAt(EvalCase $case, User $user): CarbonImmutable
+    {
+        $askedAt = $case->input['asked_at'] ?? null;
+
+        try {
+            $moment = is_string($askedAt) ? CarbonImmutable::createFromFormat(DATE_ATOM, $askedAt) : null;
+        } catch (InvalidFormatException) {
+            $moment = null;
+        }
+
+        if (! $moment instanceof CarbonImmutable) {
+            throw new DatasetNotValidException("The case {$case->id} has no asked_at in the form 2026-12-01T10:00:00+04:00. Give each case the moment of its question.");
+        }
+
+        return $moment->setTimezone($user->getTimezone());
     }
 
     /**

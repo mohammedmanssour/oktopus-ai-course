@@ -45,13 +45,15 @@ use Modules\Users\Models\User;
  *
  * MaxSteps is the most requests to the AI provider in one answer (ADR 0015). Without it, the SDK takes 1.5 times
  * the count of tools: 5 with three tools, 6 with four. The reason for 5:
- * - The longest good answer that we measured took 4 steps: three pages of ListTrips, then the answer. The fifth
- *   step is the answer of a run that wanted more.
+ * - The longest good answer that we measured took 4 steps: three pages of ListTrips, then the answer. Since the
+ *   tool results have a header with the count and the sum (ADR 0019), that question takes 2 steps, and a question
+ *   about one trip of a list takes 3. The limit stays 5: the fifth step is the answer of a run that wanted more.
  * - One step took 3 to 5 seconds, so 5 steps take approximately 20 seconds, below the 30 seconds of Octane. The
  *   worst case is 5 times the timeout, 100 seconds. So a run that nobody reads live is on the AI queue (ADR 0016),
  *   and the timeout of its workers is above that worst case.
  * - Each step sends the whole context again: 4 steps took 67,000 input tokens, more than the daily budget of a
- *   user. The budget stops the next question, not this one. Module 7 makes the tool results smaller.
+ *   user. The budget stops the next question, not this one. With the tool results of ADR 0019, the same question
+ *   takes approximately 11,000.
  * AnswerOnTheLastStep gives the model no tool on the fifth step, so a run at the limit ends with an answer and not
  * with an empty text. AnswerData marks that answer as not complete.
  *
@@ -61,8 +63,9 @@ use Modules\Users\Models\User;
  *
  * WithoutBroadcasting: a queued run that is broadcast (QueueSupportRequestDraft) sends each event of the stream to
  * a channel, but not the result of a tool. The admin panel shows the name and the arguments of a tool call, from
- * the `tool_call` event. A result is the data of a rider, and it can be large: one page of ListTrips is above
- * 15,000 bytes, and Reverb refuses a message above 10,000 bytes.
+ * the `tool_call` event. A result is the data of a rider, and the admin reads the trip in the admin panel. A result
+ * is below MaxResultCharacters of its tool (ADR 0019), but a tool of a later module can be larger, and Reverb
+ * refuses a message above 10,000 bytes.
  */
 #[MaxTokens(2000)]
 #[Timeout(20)]

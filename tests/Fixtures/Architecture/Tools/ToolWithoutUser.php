@@ -8,7 +8,8 @@ use Laravel\Ai\Contracts\Tool;
 use Laravel\Ai\Tools\Request;
 
 /**
- * Breaks the "each tool starts at the user" rule on purpose: it has no constructor, so no user.
+ * Breaks the "each tool starts at the user" rule on purpose: it has no constructor, so no user. It breaks the
+ * "each tool names the most characters of its result" rule too: it has no MaxResultCharacters.
  */
 final class ToolWithoutUser implements Tool
 {

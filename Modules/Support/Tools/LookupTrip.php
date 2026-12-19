@@ -8,6 +8,8 @@ use Illuminate\JsonSchema\Types\Type;
 use Illuminate\Validation\ValidationException;
 use Laravel\Ai\Contracts\Tool;
 use Laravel\Ai\Tools\Request;
+use Modules\Billing\Models\Payment;
+use Modules\Support\Tools\Results\TripDetail;
 use Modules\Trips\Models\Trip;
 use Modules\Users\Models\User;
 
@@ -24,11 +26,19 @@ use Modules\Users\Models\User;
  * The tool validates its one argument, as each tool does: a trip id that is not a positive integer is a message
  * to the model, not a query for the trip 0.
  *
- * The result is the JSON that the API returns to the rider, through the transformer of the trip. The model sees
- * what the rider sees, and no more.
+ * The result is text that is made for the model (TripDetail, ADR 0019), from the arrays of the trip transformer
+ * and of the payment transformer: the times in the time zone of the user, the distance in kilometres, the
+ * predicted and the real time in minutes, the amounts, and the newest payments. The model sees less than the
+ * rider sees, and no more.
  */
 final class LookupTrip implements Tool
 {
+    /**
+     * The most characters of a result: a cancelled trip with each time and TripDetail::MaxPayments payments, and a
+     * margin. A test holds it.
+     */
+    public const int MaxResultCharacters = 1_400;
+
     public function __construct(private readonly User $user) {}
 
     /**
@@ -36,9 +46,9 @@ final class LookupTrip implements Tool
      */
     public function description(): string
     {
-        return 'Reads one trip of the user by its id: the status, the pickup and drop-off points, the distance in metres, '
-            .'the predicted time in seconds, the estimate, the times of the match, the pickup and the completion, the final fare, '
-            .'the cancellation, and the payments with their status. Amounts are in "decimal" with their "currency". Times are in UTC. '
+        return 'Reads one trip of the user by its id: the status, the times of the request, the match, the pickup, the completion, '
+            .'and the cancellation, the distance, the predicted time and the real time from the pickup to the completion, the estimate, '
+            .'the final fare, the cancellation reason, and the payments with their status. '
             .'Call it when the task names a trip, before you answer. When the task names no trip id, call ListTrips first to find the trip. '
             .'When the user asks about a charge or a card and names no trip, call LookupPayments.';
     }
@@ -61,15 +71,18 @@ final class LookupTrip implements Tool
         $tripId = (int) $request->validate(['trip_id' => ['required', 'integer', 'min:1']])['trip_id'];
 
         try {
-            $trip = $this->user->trips()->with(['city', 'payments'])->findOrFail($tripId);
+            $trip = $this->user->trips()->with('payments')->findOrFail($tripId);
         } catch (ModelNotFoundException) {
             return "No trip with the id {$tripId} belongs to this user.";
         }
 
-        return fractal()
-            ->item($trip)
-            ->transformWith(Trip::transformer())
-            ->parseIncludes('payments')
-            ->toJson();
+        $payments = $trip->payments->sortByDesc('id')->values();
+
+        return (new TripDetail(
+            trip: Trip::transformer()->transform($trip),
+            payments: array_values($payments->take(TripDetail::MaxPayments)->map(fn (Payment $payment): array => Payment::transformer()->transform($payment))->all()),
+            allPayments: $payments->count(),
+            timezone: $this->user->getTimezone(),
+        ))->text();
     }
 }

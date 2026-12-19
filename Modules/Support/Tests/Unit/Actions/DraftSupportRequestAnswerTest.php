@@ -94,7 +94,7 @@ class DraftSupportRequestAnswerTest extends TestCase
             $tools = $prompt->agent instanceof HasTools ? [...$prompt->agent->tools()] : [];
             $this->assertSame(['LookupTrip', 'ListTrips', 'LookupPayments'], array_map(class_basename(...), $tools));
             $this->assertInstanceOf(LookupTrip::class, $tools[0]);
-            $this->assertSame($trip->id, json_decode($tools[0]->handle(new Request(['trip_id' => $trip->id])), true)['data']['id']);
+            $this->assertStringStartsWith("Trip {$trip->id}. Status: ", $tools[0]->handle(new Request(['trip_id' => $trip->id])));
 
             return true;
         });

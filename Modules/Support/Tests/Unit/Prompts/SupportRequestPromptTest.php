@@ -2,9 +2,11 @@
 
 namespace Modules\Support\Tests\Unit\Prompts;
 
+use Illuminate\Support\Carbon;
 use Modules\Support\Models\SupportRequest;
 use Modules\Support\Prompts\SupportRequestPrompt;
 use Modules\Users\Enums\Channel;
+use Modules\Users\Models\User;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
@@ -67,8 +69,19 @@ class SupportRequestPromptTest extends TestCase
         $this->assertStringEndsWith("<support_request>\n".str_repeat('a', SupportRequest::MaxBodyLength)."\n</support_request>", $prompt);
     }
 
+    #[Test]
+    public function it_gives_the_moment_when_the_writer_sent_it_in_the_time_zone_of_the_writer(): void
+    {
+        $prompt = SupportRequestPrompt::for($this->supportRequest('My trip to the airport today was too expensive.'));
+
+        $this->assertStringContainsString("as a rider.\nThe writer sent it on Thursday, 12 November 2026, at 20:02, in the time zone of the user: Asia/Dubai.\n", $prompt);
+    }
+
     private function supportRequest(string $body, Channel $channel = Channel::UserApp, ?int $tripId = null): SupportRequest
     {
-        return new SupportRequest(['channel' => $channel, 'trip_id' => $tripId, 'body' => $body]);
+        $supportRequest = new SupportRequest(['channel' => $channel, 'trip_id' => $tripId, 'body' => $body]);
+        $supportRequest->created_at = Carbon::parse('2026-11-12 16:02:00', 'UTC');
+
+        return $supportRequest->setRelation('user', User::factory()->make(['timezone' => 'Asia/Dubai']));
     }
 }

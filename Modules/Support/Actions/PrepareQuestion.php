@@ -40,7 +40,7 @@ class PrepareQuestion
             throw new TokenBudgetExceededException;
         }
 
-        return QuestionPrompt::for($question->question, $trip);
+        return QuestionPrompt::for($question->question, $user->now(), $trip);
     }
 
     /**

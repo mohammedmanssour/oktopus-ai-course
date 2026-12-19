@@ -27,6 +27,7 @@ class PrepareQuestionTest extends TestCase
         parent::setUp();
 
         config(['support.questions.daily_token_budget' => 1000]);
+        $this->freezeTime();
     }
 
     #[Test]
@@ -35,7 +36,7 @@ class PrepareQuestionTest extends TestCase
         $user = User::factory()->create();
         RecordTokenUsage::make()->handle($user, 400, 500);
 
-        $this->assertSame(QuestionPrompt::for(self::QUESTION), PrepareQuestion::make()->handle($user, $this->question()));
+        $this->assertSame(QuestionPrompt::for(self::QUESTION, $user->now()), PrepareQuestion::make()->handle($user, $this->question()));
     }
 
     #[Test]
@@ -44,7 +45,17 @@ class PrepareQuestionTest extends TestCase
         $user = User::factory()->create();
         $trip = Trip::factory()->for($user, 'rider')->paid()->create();
 
-        $this->assertSame(QuestionPrompt::for(self::QUESTION, $trip), PrepareQuestion::make()->handle($user, $this->question($trip->id)));
+        $this->assertSame(QuestionPrompt::for(self::QUESTION, $user->now(), $trip), PrepareQuestion::make()->handle($user, $this->question($trip->id)));
+    }
+
+    #[Test]
+    public function the_prompt_has_the_moment_of_the_question_in_the_time_zone_of_the_user(): void
+    {
+        $this->travelTo('2026-11-30 21:28:00');
+
+        $prompt = PrepareQuestion::make()->handle(User::factory()->create(['timezone' => 'Asia/Dubai']), $this->question());
+
+        $this->assertStringContainsString('The user asks on Tuesday, 1 December 2026, at 01:28, in the time zone of the user: Asia/Dubai.', $prompt);
     }
 
     #[Test]
@@ -90,8 +101,9 @@ class PrepareQuestionTest extends TestCase
     public function the_budget_of_one_user_does_not_stop_a_different_user(): void
     {
         RecordTokenUsage::make()->handle(User::factory()->create(), 400, 600);
+        $user = User::factory()->create();
 
-        $this->assertSame(QuestionPrompt::for(self::QUESTION), PrepareQuestion::make()->handle(User::factory()->create(), $this->question()));
+        $this->assertSame(QuestionPrompt::for(self::QUESTION, $user->now()), PrepareQuestion::make()->handle($user, $this->question()));
     }
 
     #[Test]
@@ -102,7 +114,7 @@ class PrepareQuestionTest extends TestCase
 
         $this->travelTo(now()->addDay());
 
-        $this->assertSame(QuestionPrompt::for(self::QUESTION), PrepareQuestion::make()->handle($user, $this->question()));
+        $this->assertSame(QuestionPrompt::for(self::QUESTION, $user->now()), PrepareQuestion::make()->handle($user, $this->question()));
     }
 
     private function question(?int $tripId = null): QuestionData

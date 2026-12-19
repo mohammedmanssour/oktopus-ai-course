@@ -145,7 +145,7 @@ class AnswerQuestionTest extends TestCase
             $response->toolResults[0]->result,
         );
         $this->assertFalse($response->toolResults[0]->failed);
-        $this->assertSame($trip->id, json_decode((string) $response->toolResults[1]->result, true)['data'][0]['id']);
+        $this->assertStringContainsString("\n{$trip->id} | ", (string) $response->toolResults[1]->result);
     }
 
     #[Test]
@@ -209,7 +209,7 @@ class AnswerQuestionTest extends TestCase
 
         $this->assertSame("Tool 'LookupTrips' does not exist. Available tools: LookupTrip, ListTrips, LookupPayments.", $response->toolResults[0]->result);
         $this->assertTrue($response->toolResults[0]->failed);
-        $this->assertSame($trip->id, json_decode((string) $response->toolResults[1]->result, true)['data']['id']);
+        $this->assertStringStartsWith("Trip {$trip->id}. Status: ", (string) $response->toolResults[1]->result);
         $this->assertSame(self::AnswerText, $response->text);
         $this->assertCount(3, $response->steps);
     }

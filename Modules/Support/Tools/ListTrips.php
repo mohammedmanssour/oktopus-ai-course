@@ -9,27 +9,32 @@ use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Laravel\Ai\Contracts\Tool;
 use Laravel\Ai\Tools\Request;
+use Modules\Shared\Support\Money;
+use Modules\Support\Tools\Arguments\DateRange;
+use Modules\Support\Tools\Results\Page;
+use Modules\Support\Tools\Results\TripList;
 use Modules\Trips\Enums\TripStatus;
 use Modules\Trips\Models\Trip;
 use Modules\Users\Models\User;
+use Money\Currency;
 
 /**
  * Lists the trips of the user for SupportAgent, newest first, when the task names no trip id.
  *
  * The tool starts at the user, as TripsController::index() does: `$this->user->trips()`. The model writes the
  * arguments, and the tool validates each one as a controller validates a request: a status must be a TripStatus,
- * and the limit must be between 1 and the page size of the API. A wrong argument throws ValidationException, and
- * the SDK returns the messages to the model as the tool result, so the model corrects the arguments in the next
- * step. Without the validation, a status that no trip has returns no row, and the model reads "no row" as "the
- * user has no such trip": a false fact in the answer. A limit without a bound makes the result, and the tokens
- * of each step after it, as large as the model decides.
+ * the limit must be between 1 and the page size of the API, and `from` and `to` must be dates. A wrong argument
+ * throws ValidationException, and the SDK returns the messages to the model as the tool result, so the model
+ * corrects the arguments in the next step. Without the validation, a status that no trip has returns no row, and
+ * the model reads "no row" as "the user has no such trip": a false fact in the answer. A limit without a bound
+ * makes the result, and the tokens of each step after it, as large as the model decides.
  *
- * The list has pages, as the list of the API has: page 2 gives the trips after the trips of page 1, and a page
- * must be 1 or more. Without pages, the model sees the newest 20 trips of the user and nothing older, and a user
- * with more trips asks about the older ones.
+ * The list has pages, as the list of the API has, and a date range in the time zone of the user. A question
+ * about October reads the trips of October, not each page.
  *
- * The result is the JSON that the API returns to the rider for a list, without the payments: LookupTrip gives the
- * payments of one trip. Module 7 shapes this result for the model.
+ * The result is a table that is made for the model (TripList, ADR 0019), from the arrays of the trip
+ * transformer. Its header has the count of the trips that match and the sum of the final fares of the completed
+ * ones, from the database on the whole filter, not on the page.
  */
 final class ListTrips implements Tool
 {
@@ -39,6 +44,12 @@ final class ListTrips implements Tool
     /** The trips in a result when the model gives no limit. */
     public const int DefaultLimit = 5;
 
+    /**
+     * The most characters of a result: a full page of trips with the longest values, and a margin. A test holds
+     * it. The tool does not cut a longer result: the limit and the pages keep the size.
+     */
+    public const int MaxResultCharacters = 2_400;
+
     public function __construct(private readonly User $user) {}
 
     /**
@@ -47,12 +58,12 @@ final class ListTrips implements Tool
      */
     public function description(): string
     {
-        return 'Lists the trips of the user, newest first: for each trip the id, the status, the pickup and drop-off points, '
-            .'the distance in metres, the predicted time in seconds, the estimate, the times of the request, the pickup and the '
-            .'completion, the final fare, and the cancellation. Amounts are in "decimal" with their "currency". Times are in UTC. '
-            .'The list has pages: when a page has as many trips as the limit, the next page can have older trips. '
+        return 'Lists the trips of the user, newest first, as a table: for each trip the id, the request time, the status, '
+            .'the estimate, the final fare, and the paid state. The header gives the count of the trips that match, the page, '
+            .'and the sum of the final fares of the completed trips that match, on all pages: for a total, take the sum from '
+            .'the header. For the trips of a period, give from and to. '
             .'Call it when the user asks about a trip and the task names no trip id, or asks about more than one trip. '
-            .'Then call LookupTrip with the id of the trip the user means: it has the payments. '
+            .'Then call LookupTrip with the id of the trip the user means: it has the times, the distance, and the payments. '
             .'When the user asks about a charge, a reserved amount, or a card, and names no trip, call LookupPayments instead.';
     }
 
@@ -65,6 +76,12 @@ final class ListTrips implements Tool
             'status' => $schema->string()
                 ->enum(TripStatus::class)
                 ->description('Only the trips with this status. Without it, the trips of each status.'),
+            'from' => $schema->string()
+                ->format('date')
+                ->description('Only the trips requested on this date or after it, YYYY-MM-DD, in the time zone of the user.'),
+            'to' => $schema->string()
+                ->format('date')
+                ->description('Only the trips requested on this date or before it, YYYY-MM-DD, in the time zone of the user.'),
             'limit' => $schema->integer()
                 ->min(1)
                 ->max(self::MaxLimit)
@@ -82,26 +99,62 @@ final class ListTrips implements Tool
     {
         $arguments = $request->validate([
             'status' => ['nullable', Rule::enum(TripStatus::class)],
+            ...DateRange::rules(),
             'limit' => ['nullable', 'integer', 'between:1,'.self::MaxLimit],
             'page' => ['nullable', 'integer', 'min:1'],
         ], [
             'status.enum' => 'The status must be one of: '.implode(', ', array_column(TripStatus::cases(), 'value')).'.',
+            'from.date_format' => 'The from date must be a date in the form YYYY-MM-DD.',
+            'to.date_format' => 'The to date must be a date in the form YYYY-MM-DD.',
         ]);
 
-        $trips = $this->user->trips()
-            ->with('city')
-            ->when($arguments['status'] ?? null, fn (Builder $query, string $status) => $query->where('status', $status))
-            ->latest('id')
-            ->forPage((int) ($arguments['page'] ?? 1), (int) ($arguments['limit'] ?? self::DefaultLimit))
-            ->get();
+        $timezone = $this->user->getTimezone();
+        $range = DateRange::fromArguments($arguments, $timezone);
+        $status = $arguments['status'] ?? null;
 
-        if ($trips->isEmpty()) {
-            return 'The user has no trip that matches.';
+        $query = $range->apply($this->user->trips()->getQuery(), 'created_at')
+            ->when($status, fn (Builder $query, string $status) => $query->where('status', $status));
+
+        $page = new Page((int) ($arguments['page'] ?? 1), (int) ($arguments['limit'] ?? self::DefaultLimit), (clone $query)->count());
+
+        if ($page->matching === 0) {
+            return 'The user has no trip that matches. Filter: '.(self::filter($status, $range) ?? 'none, each trip of the user').'.';
         }
 
-        return fractal()
-            ->collection($trips)
-            ->transformWith(Trip::transformer())
-            ->toJson();
+        $trips = (clone $query)->with('payments')->latest('id')->forPage($page->number, $page->size)->get();
+
+        if ($trips->isEmpty()) {
+            return $page->afterTheLast('Trips');
+        }
+
+        $completed = (clone $query)->where('status', TripStatus::Completed);
+        $finalFares = (clone $completed)->toBase()
+            ->selectRaw('currency, count(*) as trips, coalesce(sum(final_fare), 0) as final_fares')
+            ->groupBy('currency')
+            ->orderBy('currency')
+            ->get();
+
+        return (new TripList(
+            trips: array_values($trips->map(fn (Trip $trip): array => Trip::transformer()->transform($trip))->all()),
+            page: $page,
+            filter: self::filter($status, $range),
+            completed: (int) $finalFares->sum('trips'),
+            finalFares: array_values($finalFares->map(fn (object $sum): array => Money::fromInt((string) $sum->final_fares, new Currency($sum->currency))->transform())->all()),
+            notFullyPaid: $completed->whereNotFullyPaid()->count(),
+            timezone: $timezone,
+        ))->text();
+    }
+
+    /**
+     * The filter in words, for the header; null without a filter.
+     */
+    private static function filter(?string $status, DateRange $range): ?string
+    {
+        $parts = array_filter([
+            $status === null ? null : "status {$status}",
+            $range->describe() === null ? null : 'requested '.$range->describe(),
+        ]);
+
+        return $parts === [] ? null : implode(', ', $parts);
     }
 }

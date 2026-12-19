@@ -2,6 +2,7 @@
 
 namespace Modules\Support\Tests\Unit\Evals;
 
+use Carbon\CarbonImmutable;
 use Database\Seeders\Demo\SupportRequests;
 use Database\Seeders\DemoSeeder;
 use Laravel\Ai\Tools\ToolNameResolver;
@@ -29,6 +30,7 @@ class AssistantDatasetTest extends TestCase
             $this->assertSame(Channel::UserApp->value, $case->input['channel'] ?? null, $case->id);
             $this->assertIsString($case->input['question'] ?? null, $case->id);
             $this->assertNotSame('', trim((string) $case->input['question']), $case->id);
+            $this->assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/', (string) ($case->input['asked_at'] ?? ''), "{$case->id} has no asked_at in the form 2026-12-01T10:00:00+04:00.");
 
             if (array_key_exists('trip_requested_at', $case->input)) {
                 $this->assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/', $case->input['trip_requested_at'], $case->id);
@@ -115,6 +117,10 @@ class AssistantDatasetTest extends TestCase
             $this->assertNotNull($supportRequest, "{$case->id} is a demo case, and no support request of the demo data has its text.");
             $this->assertSame("{$supportRequest[0]}@oktopus.test", $case->input['user'], "{$case->id} names a different writer than the support request.");
             $this->assertSame($supportRequest[2], $case->input['trip_requested_at'] ?? null, "{$case->id} attaches a different trip than the support request.");
+            $this->assertTrue(
+                CarbonImmutable::parse($supportRequest[3], 'UTC')->equalTo(CarbonImmutable::createFromFormat(DATE_ATOM, $case->input['asked_at'])),
+                "{$case->id} asks at a different moment than the writer sent the support request: \"today\" in its text is the day of that moment.",
+            );
         }
     }
 
