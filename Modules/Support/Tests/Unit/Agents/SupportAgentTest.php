@@ -7,12 +7,15 @@ use Laravel\Ai\Attributes\MaxSteps;
 use Laravel\Ai\Attributes\RepairToolCalls;
 use Laravel\Ai\Attributes\WithoutBroadcasting;
 use Laravel\Ai\Contracts\Tool;
+use Laravel\Ai\Gateway\StepResult;
+use Laravel\Ai\PendingStep;
 use Laravel\Ai\Responses\Data\ToolCall;
 use Laravel\Ai\Streaming\Events\ToolResult;
 use Modules\Ai\Middleware\AnswerOnTheLastStep;
 use Modules\Ai\Middleware\InspectContext;
 use Modules\Ai\Models\ContextStep;
 use Modules\Support\Agents\SupportAgent;
+use Modules\Support\Agents\SupportInstructions;
 use Modules\Support\Data\AnswerData;
 use Modules\Support\Enums\SupportTask;
 use Modules\Support\Prompts\UserText;
@@ -34,12 +37,13 @@ class SupportAgentTest extends TestCase
         RefreshDatabase;
 
     #[Test]
-    public function its_instructions_come_from_the_file_of_the_module(): void
+    public function its_instructions_are_the_parts_of_its_channel_and_its_task(): void
     {
-        $instructions = (new SupportAgent)->instructions();
-
-        $this->assertNotSame('', $instructions);
-        $this->assertSame(trim((string) file_get_contents(module_path('Support', SupportAgent::InstructionsPath))), $instructions);
+        $this->assertSame(SupportInstructions::for(Channel::UserApp, SupportTask::Answer)->text, (new SupportAgent)->instructions());
+        $this->assertSame(
+            SupportInstructions::for(Channel::DriverApp, SupportTask::Draft)->text,
+            (new SupportAgent(User::factory()->make(), Channel::DriverApp, SupportTask::Draft))->instructions(),
+        );
     }
 
     #[Test]
@@ -52,14 +56,14 @@ class SupportAgentTest extends TestCase
     }
 
     #[Test]
-    public function its_instructions_name_each_tool_of_each_tool_set(): void
+    public function its_instructions_name_each_tool_of_its_tool_set(): void
     {
-        $instructions = (new SupportAgent)->instructions();
-
         foreach ([Channel::UserApp, Channel::DriverApp] as $channel) {
             foreach (SupportTask::cases() as $task) {
-                foreach ((new SupportAgent(User::factory()->make(), $channel, $task))->tools() as $tool) {
-                    $this->assertStringContainsString(class_basename($tool), $instructions);
+                $agent = new SupportAgent(User::factory()->make(), $channel, $task);
+
+                foreach ($agent->tools() as $tool) {
+                    $this->assertStringContainsString(class_basename($tool), $agent->instructions(), "{$channel->value} {$task->value}");
                 }
             }
         }
@@ -72,6 +76,7 @@ class SupportAgentTest extends TestCase
 
         $this->assertMatchesRegularExpression('/^[0-9a-f]{8}$/', $agent->instructionsVersion());
         $this->assertSame(substr(hash('sha256', $agent->instructions()), 0, 8), $agent->instructionsVersion());
+        $this->assertNotSame($agent->instructionsVersion(), (new SupportAgent(channel: Channel::UserApp, task: SupportTask::Draft))->instructionsVersion());
     }
 
     #[Test]
@@ -156,6 +161,29 @@ class SupportAgentTest extends TestCase
         $this->assertCount(2, $middleware);
         $this->assertInstanceOf(AnswerOnTheLastStep::class, $middleware[0]);
         $this->assertInstanceOf(InspectContext::class, $middleware[1]);
+    }
+
+    #[Test]
+    public function on_the_last_step_the_paragraph_of_the_middleware_comes_after_the_format_rules(): void
+    {
+        $agent = new SupportAgent(User::factory()->make());
+        $passed = null;
+
+        $lastStep = $agent->middleware()[0];
+        $this->assertInstanceOf(AnswerOnTheLastStep::class, $lastStep);
+
+        $lastStep->handle(
+            new PendingStep(number: 4, isFinalStep: true, provider: 'anthropic', model: 'claude-sonnet-5-5', instructions: $agent->instructions(), messages: [], tools: [...$agent->tools()], schema: null, options: null),
+            function (PendingStep $step) use (&$passed): StepResult {
+                $passed = $step;
+
+                return StepResult::stop();
+            },
+        );
+
+        $this->assertInstanceOf(PendingStep::class, $passed);
+        $this->assertStringEndsWith("\n\n# Last step\n\n".AnswerOnTheLastStep::Instruction, $passed->instructions);
+        $this->assertGreaterThan(strrpos($passed->instructions, '# Format'), strrpos($passed->instructions, '# Last step'));
     }
 
     #[Test]

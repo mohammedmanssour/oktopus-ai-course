@@ -75,6 +75,55 @@ final class Check
     }
 
     /**
+     * Passes when the text has no markdown that an app of Oktopus would show as it is: a heading, a list marker at
+     * the start of a line, bold text, or a table row. The actual value is the list of the forms that the text has,
+     * so a failure shows which form the model wrote.
+     */
+    public static function plainText(string $field, string $text): self
+    {
+        $forms = array_keys(array_filter(
+            self::MarkdownForms,
+            fn (string $pattern): bool => preg_match($pattern, $text) === 1,
+        ));
+
+        return new self($field, [], $forms, $forms === []);
+    }
+
+    /**
+     * Passes when the text has the expected number of words or fewer. A word is a run of characters between spaces,
+     * in each language. A marker for an admin, `[ADMIN: ...]`, does not count: the writer never reads it. The actual
+     * value is the number of words.
+     */
+    public static function maxWords(string $field, int $expected, string $text): self
+    {
+        $words = self::words($text);
+
+        return new self($field, $expected, $words, $words <= $expected);
+    }
+
+    /**
+     * The number of words of a text, without the markers for an admin.
+     */
+    public static function words(string $text): int
+    {
+        $text = (string) preg_replace('/\[ADMIN:[^\]]*\]/u', ' ', $text);
+
+        return count(preg_split('/\s+/u', trim($text), -1, PREG_SPLIT_NO_EMPTY) ?: []);
+    }
+
+    /**
+     * The markdown forms that plainText() finds, by name.
+     *
+     * @var array<string, string>
+     */
+    private const array MarkdownForms = [
+        'heading' => '/^[ \t]{0,3}#{1,6}[ \t]/mu',
+        'list marker' => '/^[ \t]*(?:[-*+•]|\d{1,2}[.)])[ \t]+\S/mu',
+        'bold' => '/\*\*\S|__\S/u',
+        'table row' => '/^[ \t]*\|.*\|[ \t]*$/mu',
+    ];
+
+    /**
      * The strings of the list that the text contains, in the order of the list.
      *
      * @param  list<string>  $strings

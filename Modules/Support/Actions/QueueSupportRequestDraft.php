@@ -48,7 +48,7 @@ class QueueSupportRequestDraft
             'support_request_id' => $supportRequest->id,
             'admin_id' => $admin->id,
             'status' => DraftStatus::Pending,
-            'instructions_version' => (new SupportAgent)->instructionsVersion(),
+            'instructions_version' => (new SupportAgent(channel: $supportRequest->channel, task: SupportTask::Draft))->instructionsVersion(),
         ]);
 
         try {

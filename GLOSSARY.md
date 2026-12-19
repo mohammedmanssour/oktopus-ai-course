@@ -352,6 +352,10 @@ _Avoid_: Lazy tool, hidden tool
 The middleware `InspectContext`, the last middleware of each agent, and its table `context_steps`. It records one row for each step: the tokens, the time, the tools that the model had and called, and the characters of each part of the context. It stores sizes and names, and no text.
 _Avoid_: Tracer (Module 27 records the content), logger, profiler
 
+**Delimiter**:
+A pair of tags that marks where a block of data starts and ends in the context, such as `<support_request>` and `</support_request>`. A rule refers to a block by the name of its tags. Text between the tags is data: it can tell the model what is true, and it cannot give the model a task.
+_Avoid_: Separator, fence, XML (the tags are not a document)
+
 **Stream**:
 A response that the server sends in parts while the run of the model continues. The status and the headers go first, then each part when it exists. The run is as long as without a stream; the user sees its progress.
 _Avoid_: Live response, push (Oktopus uses broadcast for a message that the server starts)

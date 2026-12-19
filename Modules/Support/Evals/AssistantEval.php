@@ -50,15 +50,16 @@ use Throwable;
  * reason that is not in the agent.
  *
  * Each check is code. A check of the facts compares strings, as the apps show them: `100.90`. `is_complete` is
- * the flag that the app of the rider reads: false when the answer stopped at a limit. No check reads
- * the tone or the language of the answer. Module 24 adds a judge for that.
+ * the flag that the app of the rider reads: false when the answer stopped at a limit. `plain_text` and `max_words`
+ * are two rules of the format that code can read: the apps show markdown as it is, and a person on a phone reads
+ * the first lines. No check reads the tone or the language of the answer. Module 24 adds a judge for that.
  */
 final class AssistantEval implements AgentEval
 {
     public const string DatasetPath = 'resources/evals/assistant.json';
 
     /** @var list<string> */
-    public const array Fields = ['tools', 'trip_id', 'answer_has', 'answer_lacks', 'steps', 'is_complete'];
+    public const array Fields = ['tools', 'trip_id', 'answer_has', 'answer_lacks', 'steps', 'is_complete', 'plain_text', 'max_words'];
 
     /** The expected `trip_id` that means: the id of the trip that the case attaches. */
     public const string AttachedTrip = 'attached';
@@ -84,6 +85,11 @@ final class AssistantEval implements AgentEval
         return self::Fields;
     }
 
+    /**
+     * The version of the instructions of a direct answer in the user app: the combination of most cases. A case from
+     * the driver app runs with the instructions of the driver app, and its answer row names its run, whose steps
+     * name the channel (ADR 0021).
+     */
     public function instructionsVersion(): string
     {
         return (new SupportAgent)->instructionsVersion();
@@ -299,6 +305,8 @@ final class AssistantEval implements AgentEval
                 'answer_lacks' => Check::containsNone($field, array_values((array) $expected), $answer->text),
                 'steps' => Check::atMost($field, (int) $expected, $answer->meta->steps),
                 'is_complete' => Check::equal($field, (bool) $expected, $answer->meta->is_complete),
+                'plain_text' => Check::plainText($field, $answer->text),
+                'max_words' => Check::maxWords($field, (int) $expected, $answer->text),
             };
         }
 

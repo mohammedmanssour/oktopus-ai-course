@@ -10,7 +10,9 @@ use Laravel\Ai\Prompts\AgentPrompt;
 use Laravel\Ai\Responses\Data\ToolCall;
 use Modules\Support\Actions\AnswerQuestion;
 use Modules\Support\Agents\SupportAgent;
+use Modules\Support\Agents\SupportInstructions;
 use Modules\Support\Data\AnswerData;
+use Modules\Support\Enums\SupportTask;
 use Modules\Support\Exceptions\AiProviderTimeoutException;
 use Modules\Support\Exceptions\AiProviderUnavailableException;
 use Modules\Support\Tests\Support\MakesAnswers;
@@ -18,6 +20,7 @@ use Modules\Support\Tools\ListTrips;
 use Modules\Support\Tools\LookupPayments;
 use Modules\Support\Tools\LookupTrip;
 use Modules\Trips\Models\Trip;
+use Modules\Users\Enums\Channel;
 use Modules\Users\Models\User;
 use PHPUnit\Framework\Attributes\Test;
 use RuntimeException;
@@ -215,7 +218,7 @@ class AnswerQuestionTest extends TestCase
     }
 
     #[Test]
-    public function it_sends_one_prompt_with_the_question_and_the_instructions_of_the_file(): void
+    public function it_sends_one_prompt_with_the_question_and_the_instructions_of_a_direct_answer_in_the_user_app(): void
     {
         SupportAgent::fake([self::AnswerText]);
 
@@ -225,7 +228,7 @@ class AnswerQuestionTest extends TestCase
         SupportAgent::assertPrompted('Why is my fare higher?');
         SupportAgent::assertPrompted(function (AgentPrompt $prompt): bool {
             $this->assertSame(
-                trim((string) file_get_contents(module_path('Support', SupportAgent::InstructionsPath))),
+                SupportInstructions::for(Channel::UserApp, SupportTask::Answer)->text,
                 $prompt->agent->instructions(),
             );
 

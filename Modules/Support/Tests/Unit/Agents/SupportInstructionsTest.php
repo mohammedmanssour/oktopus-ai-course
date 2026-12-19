@@ -1,0 +1,180 @@
+<?php
+
+namespace Modules\Support\Tests\Unit\Agents;
+
+use Illuminate\Support\Facades\File;
+use Laravel\Ai\Tools\ToolNameResolver;
+use LogicException;
+use Modules\Support\Agents\SupportInstructions;
+use Modules\Support\Enums\SupportTask;
+use Modules\Support\Tools\ToolSet;
+use Modules\Users\Enums\Channel;
+use Modules\Users\Models\User;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Test;
+use Tests\TestCase;
+
+/**
+ * The instructions of SupportAgent have the parts of their channel and their task, in the sequence of the layout
+ * (ADR 0021), and each combination has its own version.
+ */
+class SupportInstructionsTest extends TestCase
+{
+    /**
+     * @return array<string, array{Channel, SupportTask, list<string>}>
+     */
+    public static function combinations(): array
+    {
+        return [
+            'user app, answer' => [Channel::UserApp, SupportTask::Answer, ['role', 'rules', 'knowledge', 'tools', 'tools-user-app', 'rules-answer', 'examples-answer', 'format-answer']],
+            'driver app, answer' => [Channel::DriverApp, SupportTask::Answer, ['role', 'rules', 'knowledge', 'tools', 'tools-driver-app', 'rules-answer', 'examples-answer', 'format-answer']],
+            'user app, draft' => [Channel::UserApp, SupportTask::Draft, ['role', 'rules', 'knowledge', 'tools', 'tools-user-app', 'tools-draft-user-app', 'rules-draft', 'examples-draft', 'format-draft']],
+            'driver app, draft' => [Channel::DriverApp, SupportTask::Draft, ['role', 'rules', 'knowledge', 'tools', 'tools-driver-app', 'tools-draft-driver-app', 'rules-draft', 'examples-draft', 'format-draft']],
+        ];
+    }
+
+    /**
+     * @return array<string, array{Channel, SupportTask}>
+     */
+    public static function channelsAndTasks(): array
+    {
+        return array_map(fn (array $combination): array => [$combination[0], $combination[1]], self::combinations());
+    }
+
+    /**
+     * @param  list<string>  $parts
+     */
+    #[Test]
+    #[DataProvider('combinations')]
+    public function each_combination_joins_its_parts_in_the_sequence_of_the_layout(Channel $channel, SupportTask $task, array $parts): void
+    {
+        $instructions = SupportInstructions::for($channel, $task);
+
+        $this->assertSame($parts, $instructions->parts);
+        $this->assertSame(
+            implode("\n\n", array_map(fn (string $part): string => trim((string) file_get_contents(SupportInstructions::path($part))), $parts)),
+            $instructions->text,
+        );
+    }
+
+    #[Test]
+    #[DataProvider('channelsAndTasks')]
+    public function the_role_comes_first_and_the_format_comes_last(Channel $channel, SupportTask $task): void
+    {
+        $text = SupportInstructions::for($channel, $task)->text;
+
+        $this->assertStringStartsWith('# Your role', $text);
+        $this->assertSame(1, substr_count($text, '# Format'));
+        $this->assertStringContainsString('Write 120 words at most', substr($text, (int) strrpos($text, '# Format')));
+        $this->assertGreaterThan(strrpos($text, '</example>'), strrpos($text, '# Format'));
+    }
+
+    #[Test]
+    #[DataProvider('channelsAndTasks')]
+    public function the_knowledge_is_between_its_delimiters_and_a_rule_names_them(Channel $channel, SupportTask $task): void
+    {
+        $text = SupportInstructions::for($channel, $task)->text;
+
+        $this->assertSame(1, substr_count($text, "\n<oktopus_rules>\n"));
+        $this->assertSame(1, substr_count($text, "\n</oktopus_rules>"));
+        $this->assertStringContainsString('State a rule of Oktopus only if it is in `<oktopus_rules>`.', $text);
+        $this->assertStringContainsString('`<support_request>`', $text);
+        $this->assertStringContainsString('`<request_context>`', $text);
+    }
+
+    #[Test]
+    public function a_rider_answer_has_no_text_of_the_driver_tools_no_draft_rule_and_no_draft_example(): void
+    {
+        $text = SupportInstructions::for(Channel::UserApp, SupportTask::Answer)->text;
+
+        foreach (['LookupDrivenTrip', 'ListDrivenTrips', 'LookupDriverStatus', 'LookupRefunds', 'ListSupportRequests', '[ADMIN: safety]', '[ADMIN: what to check', '<draft_answer>'] as $textOfAnotherCombination) {
+            $this->assertStringNotContainsString($textOfAnotherCombination, $text);
+        }
+    }
+
+    #[Test]
+    public function a_driver_answer_has_no_text_of_the_rider_tools(): void
+    {
+        $text = SupportInstructions::for(Channel::DriverApp, SupportTask::Answer)->text;
+
+        foreach (['LookupTrip', 'ListTrips', 'LookupPayments', 'LookupRefunds', 'ListSupportRequests', '[ADMIN: safety]'] as $textOfAnotherCombination) {
+            $this->assertStringNotContainsString($textOfAnotherCombination, $text);
+        }
+    }
+
+    #[Test]
+    public function a_draft_has_the_rules_of_the_markers_and_the_examples_of_a_draft(): void
+    {
+        $text = SupportInstructions::for(Channel::DriverApp, SupportTask::Draft)->text;
+
+        $this->assertStringContainsString('`[ADMIN: safety]`', $text);
+        $this->assertStringContainsString('<draft_answer>', $text);
+        $this->assertStringNotContainsString('LookupRefunds', $text);
+        $this->assertStringNotContainsString('Write no `[ADMIN: ...]` marker', $text);
+    }
+
+    #[Test]
+    #[DataProvider('channelsAndTasks')]
+    public function the_instructions_name_each_tool_of_the_tool_set_of_the_combination(Channel $channel, SupportTask $task): void
+    {
+        $text = SupportInstructions::for($channel, $task)->text;
+
+        foreach (ToolSet::for(User::factory()->make(), $channel, $task) as $tool) {
+            $this->assertStringContainsString('- '.ToolNameResolver::resolve($tool).' ', $text);
+        }
+    }
+
+    #[Test]
+    public function each_combination_has_a_different_version_of_eight_characters(): void
+    {
+        $versions = array_map(
+            fn (array $combination): string => SupportInstructions::for($combination[0], $combination[1])->version(),
+            self::combinations(),
+        );
+
+        $this->assertCount(4, array_unique($versions));
+
+        foreach ($versions as $version) {
+            $this->assertMatchesRegularExpression('/^[0-9a-f]{8}$/', $version);
+        }
+    }
+
+    /**
+     * @param  list<string>  $parts
+     */
+    #[Test]
+    #[DataProvider('combinations')]
+    public function the_version_is_the_hash_of_the_joined_text_so_a_change_of_one_of_its_parts_changes_it(Channel $channel, SupportTask $task, array $parts): void
+    {
+        $instructions = SupportInstructions::for($channel, $task);
+
+        $this->assertSame(substr(hash('sha256', $instructions->text), 0, 8), $instructions->version());
+
+        foreach ($parts as $part) {
+            $this->assertStringContainsString(trim((string) file_get_contents(SupportInstructions::path($part))), $instructions->text, $part);
+        }
+    }
+
+    #[Test]
+    public function each_part_file_is_used_by_one_combination_or_more(): void
+    {
+        $used = array_unique(array_merge(...array_map(fn (array $combination): array => $combination[2], array_values(self::combinations()))));
+        $files = array_map(
+            fn (string $path): string => pathinfo($path, PATHINFO_FILENAME),
+            File::glob(module_path('Support', SupportInstructions::Directory.'/*.md')),
+        );
+
+        sort($used);
+        sort($files);
+
+        $this->assertSame($used, $files);
+    }
+
+    #[Test]
+    public function the_admin_panel_has_no_instructions(): void
+    {
+        $this->expectException(LogicException::class);
+
+        SupportInstructions::for(Channel::AdminPanel, SupportTask::Answer);
+    }
+}

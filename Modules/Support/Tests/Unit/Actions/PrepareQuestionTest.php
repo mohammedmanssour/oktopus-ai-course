@@ -57,7 +57,7 @@ class PrepareQuestionTest extends TestCase
 
         $prompt = PrepareQuestion::make()->handle(User::factory()->create(['timezone' => 'Asia/Dubai']), $this->question());
 
-        $this->assertStringContainsString('The user asks on Tuesday, 1 December 2026, at 01:28, in the time zone of the user: Asia/Dubai.', $prompt);
+        $this->assertStringContainsString('Asked on: Tuesday, 1 December 2026, at 01:28, in the time zone of the user: Asia/Dubai.', $prompt);
     }
 
     #[Test]
@@ -88,7 +88,7 @@ class PrepareQuestionTest extends TestCase
 
         $prompt = PrepareQuestion::make()->handle($user, $this->question($driven->id), Channel::DriverApp);
 
-        $this->assertStringContainsString('The user asks from the driver app, as a driver.', $prompt);
+        $this->assertStringContainsString("App: the driver app.\nRole of the user: driver.", $prompt);
         $this->assertStringContainsString("The user asks about trip {$driven->id}. Read it with the LookupDrivenTrip tool", $prompt);
     }
 

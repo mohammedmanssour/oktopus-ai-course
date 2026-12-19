@@ -12,6 +12,7 @@ use Laravel\Ai\Tools\Request;
 use Modules\Support\Actions\AnswerQuestion;
 use Modules\Support\Actions\DraftSupportRequestAnswer;
 use Modules\Support\Agents\SupportAgent;
+use Modules\Support\Agents\SupportInstructions;
 use Modules\Support\Enums\SupportTask;
 use Modules\Support\Exceptions\AiProviderUnavailableException;
 use Modules\Support\Models\QuestionTokenUsage;
@@ -54,7 +55,7 @@ class DraftSupportRequestAnswerTest extends TestCase
             'model' => 'claude-sonnet-5-5',
             'input_tokens' => 2664,
             'output_tokens' => 590,
-            'instructions_version' => (new SupportAgent)->instructionsVersion(),
+            'instructions_version' => SupportInstructions::for(Channel::UserApp, SupportTask::Draft)->version(),
         ], $draft->fresh()?->only([
             'support_request_id', 'admin_id', 'text', 'is_complete', 'model', 'input_tokens', 'output_tokens', 'instructions_version',
         ]));
@@ -149,9 +150,11 @@ class DraftSupportRequestAnswerTest extends TestCase
         $supportRequest = SupportRequest::factory()->fromDriverApp()->for($writer)->create(['trip_id' => $driven->id]);
         SupportAgent::fake([self::AnswerText]);
 
-        DraftSupportRequestAnswer::make()->handle(User::factory()->create(), $supportRequest);
+        $draft = DraftSupportRequestAnswer::make()->handle(User::factory()->create(), $supportRequest);
 
+        $this->assertSame(SupportInstructions::for(Channel::DriverApp, SupportTask::Draft)->version(), $draft->instructions_version);
         SupportAgent::assertPrompted(function (AgentPrompt $prompt) use ($driven): bool {
+            $this->assertSame(SupportInstructions::for(Channel::DriverApp, SupportTask::Draft)->text, $prompt->agent->instructions());
             $this->assertStringContainsString("The writer attached trip {$driven->id} to it. Read it with the LookupDrivenTrip tool", $prompt->prompt);
             $tools = $prompt->agent instanceof HasTools ? [...$prompt->agent->tools()] : [];
             $this->assertSame(['LookupDrivenTrip', 'ListDrivenTrips', 'LookupDriverStatus', 'ListSupportRequests'], array_map(class_basename(...), $tools));
@@ -207,7 +210,7 @@ class DraftSupportRequestAnswerTest extends TestCase
         Log::shouldReceive('info')->once()->with('The model wrote a draft answer.', [
             'admin_id' => $admin->id,
             'support_request_id' => $supportRequest->id,
-            'instructions_version' => (new SupportAgent)->instructionsVersion(),
+            'instructions_version' => SupportInstructions::for(Channel::UserApp, SupportTask::Draft)->version(),
             'model' => 'claude-sonnet-5-5',
             'input_tokens' => 2664,
             'output_tokens' => 590,

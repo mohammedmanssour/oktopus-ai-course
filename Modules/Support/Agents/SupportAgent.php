@@ -16,7 +16,6 @@ use Laravel\Ai\Providers\Tools\ToolSearch;
 use Laravel\Ai\Streaming\Events\ToolResult;
 use Modules\Ai\Middleware\AnswerOnTheLastStep;
 use Modules\Ai\Middleware\InspectContext;
-use Modules\Support\Agents\Concerns\ReadsInstructionsFile;
 use Modules\Support\Enums\SupportTask;
 use Modules\Support\Tools\ToolSet;
 use Modules\Users\Enums\Channel;
@@ -33,8 +32,10 @@ use Modules\Users\Models\User;
  * the questions route, the user and the channel come from the credential of the request. In the draft flow they are
  * the writer of the support request and its channel, not the admin who asked.
  *
- * The instructions are a file, so a change of them is a change in version control with its own review.
- * instructionsVersion() names the text that wrote an answer.
+ * The instructions are files, so a change of them is a change in version control with its own review. The channel
+ * and the task select their parts, as they select the tools (SupportInstructions, ADR 0021): a rider who asks one
+ * question does not read the tools of a driver or the rules of a draft. instructionsVersion() names the text that
+ * wrote an answer, and each combination of a channel and a task has its own version.
  *
  * The user of the tools and the user of the budget are two questions. countsTokensFor() names the user whose daily
  * token budget pays for the run, and RecordStepTokenUsage counts each step for that user when the step ends. A run
@@ -77,10 +78,7 @@ use Modules\Users\Models\User;
 #[WithoutBroadcasting(ToolResult::class)]
 class SupportAgent implements Agent, HasMiddleware, HasTools
 {
-    use Promptable,
-        ReadsInstructionsFile;
-
-    public const string InstructionsPath = 'resources/prompts/support-agent.md';
+    use Promptable;
 
     /** The most steps of one answer. The reason is in the comment of the class. */
     public const int MaxSteps = 5;
@@ -115,6 +113,22 @@ class SupportAgent implements Agent, HasMiddleware, HasTools
     public function tokenUser(): ?User
     {
         return $this->tokenUser;
+    }
+
+    /**
+     * The parts of the instructions for the channel and the task, in the sequence of the layout (ADR 0021).
+     */
+    public function instructions(): string
+    {
+        return SupportInstructions::for($this->channel, $this->task)->text;
+    }
+
+    /**
+     * The version of the instructions of the channel and the task: the first eight characters of their hash.
+     */
+    public function instructionsVersion(): string
+    {
+        return SupportInstructions::for($this->channel, $this->task)->version();
     }
 
     /**
