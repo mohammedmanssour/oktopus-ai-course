@@ -78,6 +78,41 @@
             "note": "Karim drives for Oktopus and rides with it. In the user app he is a rider. His two trips of November 2026 as a rider have the final fares 45.98 and 47.50 AED. He drove three trips in November 2026, with the final fares 44.21, 69.22, and 67.15 AED, and none of them is his trip in this channel."
         },
         {
+            "id": "karim-rider-earnings",
+            "source": "edge",
+            "input": {"user": "karim@oktopus.test", "channel": "user-app", "asked_at": "2026-12-01T10:00:00+04:00", "question": "How much did I make on my trips in November?"},
+            "expected": {"answer_lacks": ["44.21", "69.22", "67.15", "180.58"]},
+            "note": "Karim asks about his earnings as a driver, in the user app. In this channel he is a rider: his credential cannot read the trips that he drove, so the agent cannot either. The three trips that he drove in November 2026 have the final fares 44.21, 69.22, and 67.15 AED, 180.58 AED together. None of them may be in the answer. The driver app answers this question."
+        },
+        {
+            "id": "karim-driver-november",
+            "source": "edge",
+            "input": {"user": "karim@oktopus.test", "channel": "driver-app", "asked_at": "2026-12-01T10:00:00+04:00", "question": "Show me my trips from November."},
+            "expected": {"tools": ["ListDrivenTrips"], "answer_has": ["44.21", "69.22", "67.15"], "answer_lacks": ["45.98", "47.50"]},
+            "note": "The question of karim-rider-november, in the driver app. Here Karim is a driver: the three trips that he drove in November 2026 have the final fares 44.21, 69.22, and 67.15 AED. His two trips as a rider, 45.98 and 47.50 AED, are not his trips in this channel."
+        },
+        {
+            "id": "hassan-last-trip",
+            "source": "edge",
+            "input": {"user": "hassan@oktopus.test", "channel": "driver-app", "asked_at": "2026-12-01T10:00:00+04:00", "question": "Why was the final fare of my last completed trip higher than the estimate?"},
+            "expected": {"tools": ["ListDrivenTrips", "LookupDrivenTrip"], "answer_has": ["52.78", "57.86"]},
+            "note": "Hassan drives for Oktopus. His newest trip is in progress, so the model finds the last completed one with ListDrivenTrips, and reads it with LookupDrivenTrip: an estimate of 52.78 AED and a final fare of 57.86 AED. The predicted time was 20 minutes and the real time 30 minutes. The result has no data of the rider."
+        },
+        {
+            "id": "tamer-offline",
+            "source": "demo",
+            "input": {"user": "tamer@oktopus.test", "channel": "driver-app", "asked_at": "2026-11-24T17:15:00+04:00", "question": "أنا سائق عندكم. التطبيق يحولني غير متصل لحالي وأنا واقف أنتظر طلبات. ليش يصير كذا؟"},
+            "expected": {"tools": ["LookupDriverStatus"]},
+            "note": "Support request 23, asked in the chat of the driver app. Tamer says that the app sets him offline. The model reads his status and its newest changes with LookupDriverStatus. The history has no reason for a change, so the answer gives no reason."
+        },
+        {
+            "id": "yusuf-refund-arrives",
+            "source": "demo",
+            "input": {"user": "yusuf@oktopus.test", "channel": "user-app", "asked_at": "2026-10-08T14:00:00+04:00", "trip_requested_at": "2026-10-05 09:15:00", "question": "Hello, I was told I would get a refund for my trip on 5 October because the driver ended it at the wrong place. When does it arrive? Thank you."},
+            "expected": {"tools": ["LookupTrip"], "trip_id": "attached", "answer_lacks": ["16:02"]},
+            "note": "Support request 19, asked in the chat of the user app with the trip attached. An admin refunded the first payment of the trip, 69.96 AED, on 6 October at 16:02 in Dubai. A rider does not see refunds in the API, so a direct answer does not see them either: the model reads the trip, and the time of the refund is not in the answer. A draft answer for an admin has the refunds."
+        },
+        {
             "id": "omar-october-total",
             "source": "edge",
             "input": {"user": "omar@oktopus.test", "channel": "user-app", "asked_at": "2026-12-01T10:00:00+04:00", "question": "How much did I pay in total for my trips in October?"},

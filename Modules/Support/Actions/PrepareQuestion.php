@@ -3,21 +3,26 @@
 namespace Modules\Support\Actions;
 
 use Illuminate\Database\Eloquent\ModelNotFoundException;
+use LogicException;
 use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
 use Modules\Support\Data\QuestionData;
 use Modules\Support\Exceptions\TokenBudgetExceededException;
 use Modules\Support\Models\QuestionTokenUsage;
 use Modules\Support\Prompts\QuestionPrompt;
+use Modules\Users\Enums\Channel;
 use Modules\Users\Models\User;
 
 /**
  * The checks that can refuse a question, and the prompt of a question that passed them. The direct answer
  * (AskQuestion) and the stream (StreamQuestion) both call it, so the two routes refuse the same questions.
  *
- * A question about a trip names the trip, and the action reads it from the trips of the user first, as
- * TripsController::show() does: a trip of another user and a missing trip give the same ModelNotFoundException,
- * before the budget check. A user at the daily token budget gets TokenBudgetExceededException. In both cases the
+ * A question about a trip names the trip, and the action reads it from the trips of the user in the app of the
+ * question, as CreateSupportRequest does: the trips that the user requested in the user app, the trips that the user
+ * drove in the driver app. A trip of another user, a trip of the other role, and a missing trip give the same
+ * ModelNotFoundException, before the budget check.
+ *
+ * The budget is one row for each user and day, for the two apps: a user who rides and drives has one budget. A user at the daily token budget gets TokenBudgetExceededException. In both cases the
  * model gets no request.
  *
  * A stream sends its status before the model answers, so a check that runs after the stream starts cannot give
@@ -32,15 +37,21 @@ class PrepareQuestion
      * @throws ModelNotFoundException when the trip is not a trip of the user
      * @throws TokenBudgetExceededException when the user used the daily token budget
      */
-    public function handle(User $user, QuestionData $question): string
+    public function handle(User $user, QuestionData $question, Channel $channel = Channel::UserApp): string
     {
-        $trip = $question->trip_id === null ? null : $user->trips()->findOrFail($question->trip_id);
+        $trips = match ($channel) {
+            Channel::UserApp => $user->trips(),
+            Channel::DriverApp => $user->drivenTrips(),
+            Channel::AdminPanel => throw new LogicException('The admin panel has no chat: an admin reads a trip in the admin panel.'),
+        };
+
+        $trip = $question->trip_id === null ? null : $trips->findOrFail($question->trip_id);
 
         if (QuestionTokenUsage::usedToday($user) >= self::budget()) {
             throw new TokenBudgetExceededException;
         }
 
-        return QuestionPrompt::for($question->question, $user->now(), $trip);
+        return QuestionPrompt::for($question->question, $user->now(), $trip, $channel);
     }
 
     /**

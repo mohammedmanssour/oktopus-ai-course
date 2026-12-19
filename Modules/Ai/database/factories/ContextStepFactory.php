@@ -24,6 +24,8 @@ class ContextStepFactory extends Factory
             'step' => 1,
             'agent' => 'Modules\Support\Agents\SupportAgent',
             'user_id' => null,
+            'channel' => null,
+            'task' => null,
             'model' => 'claude-sonnet-5-5',
             'is_final_step' => false,
             'finish_reason' => 'tool_calls',

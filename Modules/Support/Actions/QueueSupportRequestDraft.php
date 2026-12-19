@@ -12,10 +12,10 @@ use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Data\AnswerData;
 use Modules\Support\Enums\DraftFailureReason;
 use Modules\Support\Enums\DraftStatus;
+use Modules\Support\Enums\SupportTask;
 use Modules\Support\Models\SupportRequest;
 use Modules\Support\Models\SupportRequestDraft;
 use Modules\Support\Prompts\SupportRequestPrompt;
-use Modules\Users\Enums\Channel;
 use Modules\Users\Models\User;
 use Throwable;
 
@@ -32,8 +32,10 @@ use Throwable;
  * catch() marks the draft failed: the SDK calls it after the only try of the job, also for a run that the worker
  * stopped at its timeout. A queue that refuses the job marks the draft failed here, and the admin gets the error.
  *
- * The agent, its tools, the model, and the prompt are the ones of DraftSupportRequestAnswer: the agent runs for
- * the writer of the support request (ADR 0014), and it names no user for a token budget.
+ * The agent, its tool set, the model, and the prompt are the ones of DraftSupportRequestAnswer: the agent runs for
+ * the writer of the support request (ADR 0014), in the channel of the support request, with the task Draft (ADR
+ * 0020). It names no user for a token budget. The job stores the agent, so the channel and the task are enums: they
+ * serialize with the job.
  */
 class QueueSupportRequestDraft
 {
@@ -68,7 +70,7 @@ class QueueSupportRequestDraft
      */
     private function queueRun(User $admin, SupportRequest $supportRequest, int $draftId): string
     {
-        $agent = new SupportAgent($supportRequest->channel === Channel::UserApp ? $supportRequest->user : null);
+        $agent = new SupportAgent($supportRequest->user, $supportRequest->channel, SupportTask::Draft);
 
         $run = $agent
             ->broadcastOnQueue(

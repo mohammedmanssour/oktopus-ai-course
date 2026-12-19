@@ -14,7 +14,9 @@ class ContextRunsCommandTest extends TestCase
 {
     use RefreshDatabase;
 
-    private const string Format = '%-36s  %-16s  %-26s  %5s  %5s  %8s  %7s  %7s  %s';
+    private const string Format = '%-36s  %-16s  %-26s  %-18s  %5s  %5s  %8s  %7s  %7s  %s';
+
+    private const string SetFormat = '%-18s  %4s  %10s  %10s  %16s';
 
     #[Test]
     public function it_lists_the_newest_runs_first_with_the_sums_and_the_largest_part(): void
@@ -26,9 +28,25 @@ class ContextRunsCommandTest extends TestCase
         $this->storeRun('019b2f61-0000-7000-8000-000000000002', null, stepTwoResults: 0);
 
         $this->command('ai:context:runs')
-            ->expectsOutputToContain(sprintf(self::Format, 'Run', 'Date', 'Agent', 'User', 'Steps', 'Input', 'Output', 'Time', 'Largest part'))
-            ->expectsOutputToContain(sprintf(self::Format, '019b2f61-0000-7000-8000-000000000002', '2026-12-18 10:40', 'SupportAgent', '-', '2', '19,209', '434', '5.9 s', 'instructions (79.3%)'))
-            ->expectsOutputToContain(sprintf(self::Format, '019b2f61-0000-7000-8000-000000000001', '2026-12-18 10:38', 'SupportAgent', (string) $user->id, '2', '19,209', '434', '5.9 s', 'tool results: ListTrips (47.3%)'))
+            ->expectsOutputToContain(sprintf(self::Format, 'Run', 'Date', 'Agent', 'Tool set', 'User', 'Steps', 'Input', 'Output', 'Time', 'Largest part'))
+            ->expectsOutputToContain(sprintf(self::Format, '019b2f61-0000-7000-8000-000000000002', '2026-12-18 10:40', 'SupportAgent', '-', '-', '2', '19,209', '434', '5.9 s', 'instructions (79.3%)'))
+            ->expectsOutputToContain(sprintf(self::Format, '019b2f61-0000-7000-8000-000000000001', '2026-12-18 10:38', 'SupportAgent', '-', (string) $user->id, '2', '19,209', '434', '5.9 s', 'tool results: ListTrips (47.3%)'))
+            ->assertSuccessful();
+    }
+
+    #[Test]
+    public function it_names_the_tool_set_of_each_run_and_gives_the_mean_cost_of_each_set(): void
+    {
+        $this->storeRun('019b2f61-0000-7000-8000-000000000001', null, set: ['user-app', 'answer']);
+        $this->storeRun('019b2f61-0000-7000-8000-000000000002', null, set: ['user-app', 'answer'], stepTwoResults: 0);
+        $this->storeRun('019b2f61-0000-7000-8000-000000000003', null, set: ['driver-app', 'draft']);
+
+        $this->command('ai:context:runs')
+            ->expectsOutputToContain(sprintf(self::Format, '019b2f61-0000-7000-8000-000000000003', now()->format('Y-m-d H:i'), 'SupportAgent', 'driver-app/draft', '-', '2', '19,209', '434', '5.9 s', 'tool results: ListTrips (47.3%)'))
+            ->expectsOutputToContain('The tool sets of these runs:')
+            ->expectsOutputToContain(sprintf(self::SetFormat, 'Tool set', 'Runs', 'Steps', 'Input', 'Tool definitions'))
+            ->expectsOutputToContain(sprintf(self::SetFormat, 'driver-app/draft', '1', '2.0', '19,209', '898'))
+            ->expectsOutputToContain(sprintf(self::SetFormat, 'user-app/answer', '2', '2.0', '19,209', '1,300'))
             ->assertSuccessful();
     }
 
@@ -54,7 +72,7 @@ class ContextRunsCommandTest extends TestCase
         ContextStep::factory()->failed()->create(['step' => 2]);
 
         $this->command('ai:context:runs')
-            ->expectsOutputToContain(sprintf(self::Format, '019b2f61-0c4e-7a3b-9e11-5d2a7c8b4f10', now()->format('Y-m-d H:i'), 'SupportAgent', '-', '2!', '4,576', '254', '6.2 s', 'instructions (79.7%)'))
+            ->expectsOutputToContain(sprintf(self::Format, '019b2f61-0c4e-7a3b-9e11-5d2a7c8b4f10', now()->format('Y-m-d H:i'), 'SupportAgent', '-', '-', '2!', '4,576', '254', '6.2 s', 'instructions (79.7%)'))
             ->expectsOutputToContain('A ! after the steps marks a run with a failed step.')
             ->assertSuccessful();
     }
@@ -79,12 +97,17 @@ class ContextRunsCommandTest extends TestCase
             ->assertFailed();
     }
 
-    private function storeRun(string $id, ?int $userId, int $stepTwoResults = 19424): void
+    /**
+     * @param  array{string, string}|array{null, null}  $set  the channel and the task of the run
+     */
+    private function storeRun(string $id, ?int $userId, int $stepTwoResults = 19424, array $set = [null, null]): void
     {
-        ContextStep::factory()->create(['invocation_id' => $id, 'user_id' => $userId]);
+        ContextStep::factory()->create(['invocation_id' => $id, 'user_id' => $userId, 'channel' => $set[0], 'task' => $set[1]]);
         ContextStep::factory()->create([
             'invocation_id' => $id,
             'user_id' => $userId,
+            'channel' => $set[0],
+            'task' => $set[1],
             'step' => 2,
             'finish_reason' => 'stop',
             'input_tokens' => 14633,

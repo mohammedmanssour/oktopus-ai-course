@@ -22,12 +22,12 @@ use Tests\TestCase;
 class AssistantDatasetTest extends TestCase
 {
     #[Test]
-    public function each_case_names_a_demo_user_of_the_user_app_and_asks_a_question(): void
+    public function each_case_names_a_demo_user_of_an_app_with_a_chat_and_asks_a_question(): void
     {
         foreach ((new AssistantEval)->dataset()->cases as $case) {
             $this->assertContains($case->source, ['demo', 'edge'], $case->id);
             $this->assertContains($case->input['user'] ?? null, DemoSeeder::emails(), "{$case->id} names a user who is not in the demo data.");
-            $this->assertSame(Channel::UserApp->value, $case->input['channel'] ?? null, $case->id);
+            $this->assertContains($case->input['channel'] ?? null, [Channel::UserApp->value, Channel::DriverApp->value], $case->id);
             $this->assertIsString($case->input['question'] ?? null, $case->id);
             $this->assertNotSame('', trim((string) $case->input['question']), $case->id);
             $this->assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/', (string) ($case->input['asked_at'] ?? ''), "{$case->id} has no asked_at in the form 2026-12-01T10:00:00+04:00.");
@@ -49,7 +49,11 @@ class AssistantDatasetTest extends TestCase
     #[Test]
     public function each_expected_value_is_one_that_the_eval_can_score(): void
     {
-        $tools = array_map(ToolNameResolver::resolve(...), [...(new SupportAgent(User::factory()->make()))->tools()]);
+        $user = User::factory()->make();
+        $tools = [
+            Channel::UserApp->value => array_map(ToolNameResolver::resolve(...), [...(new SupportAgent($user, Channel::UserApp))->tools()]),
+            Channel::DriverApp->value => array_map(ToolNameResolver::resolve(...), [...(new SupportAgent($user, Channel::DriverApp))->tools()]),
+        ];
         $scored = array_map(fn (Scorer $scorer): string => $scorer->name(), (new AssistantEval)->scorers());
 
         foreach ((new AssistantEval)->dataset()->cases as $case) {
@@ -60,7 +64,7 @@ class AssistantDatasetTest extends TestCase
                 $this->assertIsList($case->expected['tools'], $case->id);
 
                 foreach ($case->expected['tools'] as $tool) {
-                    $this->assertContains($tool, $tools, "{$case->id} expects the tool {$tool}, which the agent does not have.");
+                    $this->assertContains($tool, $tools[$case->input['channel']], "{$case->id} expects the tool {$tool}, which the agent does not have in the app {$case->input['channel']}.");
                 }
             }
 
@@ -122,6 +126,18 @@ class AssistantDatasetTest extends TestCase
                 "{$case->id} asks at a different moment than the writer sent the support request: \"today\" in its text is the day of that moment.",
             );
         }
+    }
+
+    #[Test]
+    public function it_asks_one_question_in_the_two_apps_and_has_a_case_that_holds_each_role(): void
+    {
+        $cases = collect((new AssistantEval)->dataset()->cases)->keyBy('id');
+
+        $this->assertSame($cases['karim-rider-november']->input['question'], $cases['karim-driver-november']->input['question']);
+        $this->assertSame(Channel::UserApp->value, $cases['karim-rider-november']->input['channel']);
+        $this->assertSame(Channel::DriverApp->value, $cases['karim-driver-november']->input['channel']);
+        $this->assertSame(['44.21', '69.22', '67.15', '180.58'], $cases['karim-rider-earnings']->expected['answer_lacks']);
+        $this->assertNotContains('LookupRefunds', $cases['yusuf-refund-arrives']->expected['tools']);
     }
 
     #[Test]

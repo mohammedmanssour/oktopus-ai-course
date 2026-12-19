@@ -6,6 +6,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Ai\Attributes\MaxSteps;
 use Laravel\Ai\Attributes\RepairToolCalls;
 use Laravel\Ai\Attributes\WithoutBroadcasting;
+use Laravel\Ai\Contracts\Tool;
 use Laravel\Ai\Responses\Data\ToolCall;
 use Laravel\Ai\Streaming\Events\ToolResult;
 use Modules\Ai\Middleware\AnswerOnTheLastStep;
@@ -13,12 +14,15 @@ use Modules\Ai\Middleware\InspectContext;
 use Modules\Ai\Models\ContextStep;
 use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Data\AnswerData;
+use Modules\Support\Enums\SupportTask;
 use Modules\Support\Prompts\UserText;
 use Modules\Support\Tests\Support\MakesAnswers;
 use Modules\Support\Tools\ListTrips;
 use Modules\Support\Tools\LookupPayments;
 use Modules\Support\Tools\LookupTrip;
+use Modules\Support\Tools\ToolSet;
 use Modules\Trips\Models\Trip;
+use Modules\Users\Enums\Channel;
 use Modules\Users\Models\User;
 use PHPUnit\Framework\Attributes\Test;
 use ReflectionClass;
@@ -48,12 +52,16 @@ class SupportAgentTest extends TestCase
     }
 
     #[Test]
-    public function its_instructions_name_each_of_its_tools(): void
+    public function its_instructions_name_each_tool_of_each_tool_set(): void
     {
         $instructions = (new SupportAgent)->instructions();
 
-        foreach ((new SupportAgent(User::factory()->make()))->tools() as $tool) {
-            $this->assertStringContainsString(class_basename($tool), $instructions);
+        foreach ([Channel::UserApp, Channel::DriverApp] as $channel) {
+            foreach (SupportTask::cases() as $task) {
+                foreach ((new SupportAgent(User::factory()->make(), $channel, $task))->tools() as $tool) {
+                    $this->assertStringContainsString(class_basename($tool), $instructions);
+                }
+            }
         }
     }
 
@@ -83,7 +91,7 @@ class SupportAgentTest extends TestCase
     }
 
     #[Test]
-    public function with_a_user_it_has_the_tools_that_read_the_trips_and_the_payments_of_that_user(): void
+    public function with_a_user_and_no_channel_it_has_the_tools_of_a_direct_answer_in_the_user_app(): void
     {
         $tools = [...(new SupportAgent(User::factory()->make()))->tools()];
 
@@ -94,12 +102,30 @@ class SupportAgentTest extends TestCase
     }
 
     #[Test]
-    public function the_description_of_each_tool_names_the_other_tools(): void
+    public function its_tools_are_the_tool_set_of_its_channel_and_its_task(): void
+    {
+        $user = User::factory()->make();
+
+        foreach ([Channel::UserApp, Channel::DriverApp, Channel::AdminPanel] as $channel) {
+            foreach (SupportTask::cases() as $task) {
+                $this->assertEquals(
+                    ToolSet::for($user, $channel, $task),
+                    [...(new SupportAgent($user, $channel, $task))->tools()],
+                    "{$channel->value}, {$task->value}",
+                );
+            }
+        }
+    }
+
+    #[Test]
+    public function the_description_of_each_tool_of_the_user_app_names_the_other_tools(): void
     {
         $tools = [...(new SupportAgent(User::factory()->make()))->tools()];
         $names = array_map(class_basename(...), $tools);
 
         foreach ($tools as $tool) {
+            $this->assertInstanceOf(Tool::class, $tool);
+
             foreach (array_diff($names, [class_basename($tool)]) as $other) {
                 $this->assertStringContainsString($other, $tool->description(), class_basename($tool).' does not name '.$other);
             }
@@ -133,7 +159,7 @@ class SupportAgentTest extends TestCase
     }
 
     #[Test]
-    public function the_inspector_records_each_step_of_a_run_with_the_user_of_the_tools_and_the_id_of_the_response(): void
+    public function the_inspector_records_each_step_of_a_run_with_the_user_the_channel_and_the_task_and_the_id_of_the_response(): void
     {
         config(['inspector.enabled' => true]);
         $user = User::factory()->create();
@@ -147,6 +173,8 @@ class SupportAgentTest extends TestCase
         $this->assertSame([$response->invocationId], $steps->pluck('invocation_id')->unique()->values()->all());
         $this->assertSame($response->invocationId, AnswerData::fromAgentResponse($response)->meta->invocation_id);
         $this->assertSame([$user->id], $steps->pluck('user_id')->unique()->values()->all());
+        $this->assertSame(['user-app'], $steps->pluck('channel')->unique()->values()->all());
+        $this->assertSame(['answer'], $steps->pluck('task')->unique()->values()->all());
         $this->assertSame(SupportAgent::class, $steps[0]->agent);
         $this->assertSame(['LookupTrip', 'ListTrips', 'LookupPayments'], $steps[0]->tools_offered);
         $this->assertSame(['LookupTrip'], $steps[0]->tool_calls);
@@ -157,8 +185,23 @@ class SupportAgentTest extends TestCase
     }
 
     #[Test]
+    public function the_inspector_records_the_tool_set_of_a_draft_in_the_driver_app(): void
+    {
+        config(['inspector.enabled' => true]);
+        $driver = User::factory()->create();
+        SupportAgent::fake([$this->textResponse(self::AnswerText, 5200, 120)]);
+
+        (new SupportAgent($driver, Channel::DriverApp, SupportTask::Draft))->prompt('The app sets me offline.');
+
+        $step = ContextStep::query()->sole();
+        $this->assertSame(['driver-app', 'draft'], [$step->channel, $step->task]);
+        $this->assertSame(['LookupDrivenTrip', 'ListDrivenTrips', 'LookupDriverStatus', 'ListSupportRequests'], $step->tools_offered);
+    }
+
+    #[Test]
     public function without_a_user_it_has_no_tool(): void
     {
         $this->assertSame([], [...(new SupportAgent)->tools()]);
+        $this->assertSame([], [...(new SupportAgent(null, Channel::DriverApp, SupportTask::Draft))->tools()]);
     }
 }

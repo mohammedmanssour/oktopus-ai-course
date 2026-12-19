@@ -94,6 +94,7 @@ class QueueSupportRequestDraftTest extends TestCase
     #[Test]
     public function the_agent_runs_for_the_writer_of_the_support_request_and_uses_no_token_budget(): void
     {
+        config(['support.tools.deferred_loading' => false]);
         Queue::fake();
         SupportAgent::fake();
         $supportRequest = SupportRequest::factory()->create();
@@ -103,7 +104,7 @@ class QueueSupportRequestDraftTest extends TestCase
         Queue::assertPushed(BroadcastAgent::class, function (BroadcastAgent $job): bool {
             $this->assertInstanceOf(SupportAgent::class, $job->agent);
             $this->assertInstanceOf(HasTools::class, $job->agent);
-            $this->assertCount(3, [...$job->agent->tools()]);
+            $this->assertSame(['LookupTrip', 'ListTrips', 'LookupPayments', 'LookupRefunds', 'ListSupportRequests'], array_map(class_basename(...), [...$job->agent->tools()]));
             $this->assertNull($job->agent->tokenUser());
 
             return true;
@@ -111,15 +112,22 @@ class QueueSupportRequestDraftTest extends TestCase
     }
 
     #[Test]
-    public function for_a_support_request_from_the_driver_app_the_agent_has_no_tools(): void
+    public function for_a_support_request_from_the_driver_app_the_agent_has_the_draft_set_of_a_driver_after_the_job_is_serialized(): void
     {
+        config(['support.tools.deferred_loading' => false]);
         Queue::fake();
         SupportAgent::fake();
         $supportRequest = SupportRequest::factory()->create(['channel' => Channel::DriverApp]);
 
         QueueSupportRequestDraft::make()->handle(User::factory()->create(), $supportRequest);
 
-        Queue::assertPushed(BroadcastAgent::class, fn (BroadcastAgent $job): bool => $job->agent instanceof SupportAgent && [...$job->agent->tools()] === []);
+        Queue::assertPushed(BroadcastAgent::class, function (BroadcastAgent $job): bool {
+            $agent = unserialize(serialize($job))->agent;
+            $this->assertInstanceOf(SupportAgent::class, $agent);
+            $this->assertSame(['LookupDrivenTrip', 'ListDrivenTrips', 'LookupDriverStatus', 'ListSupportRequests'], array_map(class_basename(...), [...$agent->tools()]));
+
+            return true;
+        });
     }
 
     #[Test]

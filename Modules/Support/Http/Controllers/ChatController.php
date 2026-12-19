@@ -5,11 +5,16 @@ namespace Modules\Support\Http\Controllers;
 use Illuminate\Routing\Controller;
 use Modules\Support\Actions\StreamQuestion;
 use Modules\Support\Http\Requests\StoreChatMessageRequest;
+use Modules\Users\Data\CredentialData;
 use Symfony\Component\HttpFoundation\Response;
 
 class ChatController extends Controller
 {
     /**
+     * A rider asks in the user app, and a driver asks in the driver app: the two routes use this controller. The user
+     * and the channel come from the credential, and the channel selects the trips that the user can attach and the
+     * tool set of the agent (ADR 0020).
+     *
      * The chat page sends the body of `useChat` of the Vercel AI SDK, with the trip the question is about or without
      * one. The question is the text of the last message of the user: no other message of the body is read. The user
      * gets the answer as a stream, in the UI message stream protocol of the Vercel AI SDK: the steps, each tool call
@@ -24,6 +29,9 @@ class ChatController extends Controller
      */
     public function __invoke(StoreChatMessageRequest $request): Response
     {
-        return StreamQuestion::make()->handle($request->user(), $request->toDTO())->toResponse($request);
+        $credential = $request->credential();
+        assert($credential instanceof CredentialData);
+
+        return StreamQuestion::make()->handle($credential->user, $request->toDTO(), $credential->channel)->toResponse($request);
     }
 }

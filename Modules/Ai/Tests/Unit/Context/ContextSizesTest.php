@@ -11,6 +11,7 @@ use Laravel\Ai\Messages\Message;
 use Laravel\Ai\Messages\ToolResultMessage;
 use Laravel\Ai\Messages\UserMessage;
 use Laravel\Ai\PendingStep;
+use Laravel\Ai\Providers\Tools\ToolSearch;
 use Laravel\Ai\Responses\Data\ToolCall;
 use Laravel\Ai\Responses\Data\ToolResult;
 use Laravel\Ai\Tools\Request;
@@ -44,6 +45,20 @@ class ContextSizesTest extends TestCase
         $schema = '{"type":"object","properties":{"trip_id":{"type":"integer","description":"The id of the trip."}},"required":["trip_id"],"additionalProperties":false}';
 
         $this->assertSame(mb_strlen('LookupTripTool') + mb_strlen('Reads one trip.') + mb_strlen($schema), $sizes->toolDefinitions);
+    }
+
+    #[Test]
+    public function a_tool_search_is_measured_as_the_definitions_of_the_tools_that_it_wraps_and_names_them(): void
+    {
+        $lookup = $this->tool('Reads one trip.');
+        $refunds = $this->tool('Reads the refunds of one trip.');
+        $search = new ToolSearch([$lookup, $refunds]);
+
+        $one = fn (Tool $tool): int => ContextSizes::of($this->step(tools: [$tool]))->toolDefinitions;
+
+        $this->assertSame($one($lookup) + $one($lookup) + $one($refunds), ContextSizes::of($this->step(tools: [$lookup, $search]))->toolDefinitions);
+        $this->assertSame('ToolSearch(LookupTripTool, LookupTripTool)', ContextSizes::toolName($search));
+        $this->assertSame('LookupTripTool', ContextSizes::toolName($lookup));
     }
 
     #[Test]
@@ -129,7 +144,7 @@ class ContextSizesTest extends TestCase
 
     /**
      * @param  list<Message>  $messages
-     * @param  list<Tool>  $tools
+     * @param  list<Tool|ToolSearch>  $tools
      * @param  ?array<string, mixed>  $schema
      */
     private function step(array $messages = [], array $tools = [], ?array $schema = null): PendingStep

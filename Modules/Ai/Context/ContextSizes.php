@@ -9,6 +9,8 @@ use Laravel\Ai\Messages\MessageRole;
 use Laravel\Ai\Messages\ToolResultMessage;
 use Laravel\Ai\ObjectSchema;
 use Laravel\Ai\PendingStep;
+use Laravel\Ai\Providers\Tools\ProviderTool;
+use Laravel\Ai\Providers\Tools\ToolSearch;
 use Laravel\Ai\Responses\Data\ToolCall;
 use Laravel\Ai\Responses\Data\ToolResult;
 use Laravel\Ai\Tools\ToolNameResolver;
@@ -56,6 +58,17 @@ final readonly class ContextSizes
         public int $assistantMessages = 0,
         public array $toolResults = [],
     ) {}
+
+    /**
+     * The name of a tool in a row of the inspector. A ToolSearch names the tools that it wraps:
+     * `ToolSearch(LookupRefunds, ListSupportRequests)`.
+     */
+    public static function toolName(Tool|ProviderTool $tool): string
+    {
+        return $tool instanceof ToolSearch
+            ? 'ToolSearch('.implode(', ', array_map(ToolNameResolver::resolve(...), $tool->tools)).')'
+            : ToolNameResolver::resolve($tool);
+    }
 
     /**
      * Measures the step as the middleware gets it. The inspector is the last middleware, so the step is the
@@ -213,9 +226,18 @@ final readonly class ContextSizes
     /**
      * The characters of one tool definition, as the AI provider gets it: the name, the description, and the JSON
      * schema of the arguments. A provider tool, such as a web search, has no definition in the request.
+     *
+     * A ToolSearch is measured as the definitions of the tools that it wraps. The model does not read those
+     * definitions until it searches, but the AI provider adds a search tool of its own, with no text in the request.
+     * In Oktopus, a real count of the two gave 385 tokens for the search tool and 325 for the two definitions that
+     * it wrapped, so the estimate stays near the real size, a little low.
      */
     private static function toolDefinition(object $tool): int
     {
+        if ($tool instanceof ToolSearch) {
+            return array_sum(array_map(self::toolDefinition(...), $tool->tools));
+        }
+
         if (! $tool instanceof Tool) {
             return 0;
         }

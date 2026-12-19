@@ -27,16 +27,17 @@ use Modules\Support\Data\ToolCallData;
 use Modules\Support\Exceptions\AiProviderTimeoutException;
 use Modules\Support\Exceptions\AiProviderUnavailableException;
 use Modules\Support\Prompts\QuestionPrompt;
-use Modules\Support\Tools\LookupTrip;
 use Modules\Trips\Models\Trip;
 use Modules\Users\Enums\Channel;
 use Modules\Users\Models\User;
 use Throwable;
 
 /**
- * Measures SupportAgent with its tools, as the user app runs it: which tools the model called, the arguments it
- * sent, the facts in its answer, and the steps it took. Each case is a question of a demo user, with the trip
- * the user attached when there is one.
+ * Measures SupportAgent with its tools, as the chat of the user app and of the driver app runs it: which tools the
+ * model called, the arguments it sent, the facts in its answer, and the steps it took. Each case is a question of a
+ * demo user in one app, with the trip the user attached when there is one. The app of the case selects the tool set
+ * of a direct answer (ToolSet, ADR 0020) and the trips that the user can attach: a case from the driver app runs
+ * with the tools of a driver, and attaches a trip that the user drove.
  *
  * The eval reads the user and the trip from the database, as AskQuestion does, so it runs only with the demo
  * data (`php artisan db:seed`). The ids of trips are never in the dataset: a case names a trip by its request
@@ -98,6 +99,7 @@ final class AssistantEval implements AgentEval
     public function task(EvalCase $case, ?string $model): Output
     {
         $user = self::user($case);
+        $channel = self::channel($case);
         $trip = self::trip($case, $user);
         $namedTrip = self::namedTrip($case);
         $askedAt = self::askedAt($case, $user);
@@ -109,7 +111,8 @@ final class AssistantEval implements AgentEval
             $stream = StreamAnswer::make()
                 ->usingModel($model)
                 ->actingFor($user)
-                ->handle(QuestionPrompt::for(self::question($case, $namedTrip), $askedAt, $trip));
+                ->onChannel($channel)
+                ->handle(QuestionPrompt::for(self::question($case, $namedTrip), $askedAt, $trip, $channel));
 
             foreach ($stream as $event) {
                 if ($firstTextMs === null && $event instanceof TextDelta) {
@@ -129,7 +132,7 @@ final class AssistantEval implements AgentEval
         $answer = self::answerOf($stream);
 
         return Output::of(
-            self::value($answer, $trip, $namedTrip),
+            self::value($answer, $trip, $namedTrip, $channel),
             $answer->meta->input_tokens,
             $answer->meta->output_tokens,
             firstTextMs: $firstTextMs,
@@ -174,14 +177,27 @@ final class AssistantEval implements AgentEval
     }
 
     /**
-     * The demo user of the case. The tools of this module are the tools of a rider in the user app, so the eval
-     * runs only cases of that channel.
+     * The app of the case: the user app or the driver app. The admin panel has no chat.
+     *
+     * @throws DatasetNotValidException when the case names no app with a chat
+     */
+    public static function channel(EvalCase $case): Channel
+    {
+        $channel = Channel::tryFrom((string) ($case->input['channel'] ?? ''));
+
+        if (! in_array($channel, [Channel::UserApp, Channel::DriverApp], true)) {
+            throw new DatasetNotValidException("The case {$case->id} is not from the user app or the driver app. Only these apps have a chat.");
+        }
+
+        return $channel;
+    }
+
+    /**
+     * The demo user of the case.
      */
     public static function user(EvalCase $case): User
     {
-        if (($case->input['channel'] ?? null) !== Channel::UserApp->value) {
-            throw new DatasetNotValidException("The case {$case->id} is not from the user app. The assistant has tools for the user app only.");
-        }
+        self::channel($case);
 
         $email = (string) ($case->input['user'] ?? '');
         $user = User::query()->where('email', $email)->first();
@@ -216,8 +232,8 @@ final class AssistantEval implements AgentEval
     }
 
     /**
-     * The trip that the case attaches, by its request time among the trips of the user; null when the case
-     * attaches none.
+     * The trip that the case attaches, by its request time among the trips of the user in the app of the case: the
+     * trips that the user requested, or the trips that the user drove. Null when the case attaches none.
      */
     public static function trip(EvalCase $case, User $user): ?Trip
     {
@@ -227,10 +243,11 @@ final class AssistantEval implements AgentEval
             return null;
         }
 
-        $trip = $user->trips()->where('created_at', (string) $requestedAt)->first();
+        $trips = self::channel($case) === Channel::DriverApp ? $user->drivenTrips() : $user->trips();
+        $trip = $trips->where('created_at', (string) $requestedAt)->first();
 
         if ($trip === null) {
-            throw new DatasetNotValidException("The case {$case->id} attaches a trip of {$user->email} requested at {$requestedAt}, which is not in the database. Run php artisan db:seed first.");
+            throw new DatasetNotValidException("The case {$case->id} attaches a trip of {$user->email} in the app {$case->input['channel']} requested at {$requestedAt}, which is not in the database. Run php artisan db:seed first.");
         }
 
         return $trip;
@@ -281,12 +298,13 @@ final class AssistantEval implements AgentEval
     }
 
     /**
-     * The trip id of the first LookupTrip call; null when the model did not call it.
+     * The trip id of the first call of the tool that reads one trip in the app of the case: LookupTrip or
+     * LookupDrivenTrip. Null when the model did not call it.
      */
-    private static function lookedUpTripId(AnswerData $answer): ?int
+    private static function lookedUpTripId(AnswerData $answer, Channel $channel): ?int
     {
         foreach ($answer->tool_calls as $toolCall) {
-            if ($toolCall->name === class_basename(LookupTrip::class)) {
+            if ($toolCall->name === QuestionPrompt::tripTool($channel)) {
                 return isset($toolCall->arguments['trip_id']) ? (int) $toolCall->arguments['trip_id'] : null;
             }
         }
@@ -297,15 +315,15 @@ final class AssistantEval implements AgentEval
     /**
      * What the model did, as the run stores it: the text, each tool call with its arguments, the steps, and
      * whether the answer is complete. Two keys are for the scorers, in the form of the dataset: the names of the
-     * tools, and the trip id of the LookupTrip call. The trip id is `attached` when it is the id of the trip that
-     * the case attaches, and `named` when it is the id of the trip that the question names, because the ids of
-     * trips are never in the dataset.
+     * tools, and the trip id of the call of the tool that reads one trip. The trip id is `attached` when it is the
+     * id of the trip that the case attaches, and `named` when it is the id of the trip that the question names,
+     * because the ids of trips are never in the dataset.
      *
      * @return array<string, mixed>
      */
-    private static function value(AnswerData $answer, ?Trip $trip, ?Trip $namedTrip): array
+    private static function value(AnswerData $answer, ?Trip $trip, ?Trip $namedTrip, Channel $channel): array
     {
-        $tripId = self::lookedUpTripId($answer);
+        $tripId = self::lookedUpTripId($answer, $channel);
 
         return [
             'text' => $answer->text,

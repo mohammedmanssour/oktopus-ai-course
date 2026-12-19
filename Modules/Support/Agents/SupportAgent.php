@@ -12,24 +12,26 @@ use Laravel\Ai\Contracts\HasMiddleware;
 use Laravel\Ai\Contracts\HasTools;
 use Laravel\Ai\Contracts\Tool;
 use Laravel\Ai\Promptable;
+use Laravel\Ai\Providers\Tools\ToolSearch;
 use Laravel\Ai\Streaming\Events\ToolResult;
 use Modules\Ai\Middleware\AnswerOnTheLastStep;
 use Modules\Ai\Middleware\InspectContext;
 use Modules\Support\Agents\Concerns\ReadsInstructionsFile;
-use Modules\Support\Tools\ListTrips;
-use Modules\Support\Tools\LookupPayments;
-use Modules\Support\Tools\LookupTrip;
+use Modules\Support\Enums\SupportTask;
+use Modules\Support\Tools\ToolSet;
+use Modules\Users\Enums\Channel;
 use Modules\Users\Models\User;
 
 /**
  * Answers a rider or a driver who asks for help. It has its instructions, the prompt, and the tools that read
- * the data of one user: with a user, it reads the trips and the payments of that user; without one, it knows
- * no trip and no payment.
+ * the data of one user: with a user, the tool set of the channel and the task; without one, it knows no trip and no
+ * payment.
  *
- * The user comes from the action that builds the agent, and each tool starts at that user (ADR 0014). The
- * model never selects the user: it writes the arguments of a tool call, and an argument is not a credential.
- * In the questions route the user is the user of the request. In the draft flow it is the writer of the
- * support request, not the admin who asked.
+ * The user, the channel, and the task come from the action that builds the agent. Each tool starts at that user
+ * (ADR 0014), and ToolSet selects the tools from the channel and the task (ADR 0020). The model never selects the
+ * user or the tools: it writes the arguments of a tool call, and an argument is not a credential. In the chat and
+ * the questions route, the user and the channel come from the credential of the request. In the draft flow they are
+ * the writer of the support request and its channel, not the admin who asked.
  *
  * The instructions are a file, so a change of them is a change in version control with its own review.
  * instructionsVersion() names the text that wrote an answer.
@@ -44,7 +46,8 @@ use Modules\Users\Models\User;
  * request (`max_execution_time` in config/octane.php, 30 seconds): above it, PHP stops the request with a 500 first.
  *
  * MaxSteps is the most requests to the AI provider in one answer (ADR 0015). Without it, the SDK takes 1.5 times
- * the count of tools: 5 with three tools, 6 with four. The reason for 5:
+ * the count of tools: 5 with three tools, 8 with the five tools of a draft set. The limit is one number for each
+ * tool set. The reason for 5:
  * - The longest good answer that we measured took 4 steps: three pages of ListTrips, then the answer. Since the
  *   tool results have a header with the count and the sum (ADR 0019), that question takes 2 steps, and a question
  *   about one trip of a list takes 3. The limit stays 5: the fifth step is the answer of a run that wanted more.
@@ -85,7 +88,16 @@ class SupportAgent implements Agent, HasMiddleware, HasTools
     /** The user whose daily token budget the run uses. Null for a run that uses no budget. */
     private ?User $tokenUser = null;
 
-    public function __construct(private readonly ?User $user = null) {}
+    /**
+     * @param  ?User  $user  the user whose data the tools read: the user of the request, or the writer of a support request
+     * @param  Channel  $channel  the app of that user: from the credential, or the channel of the support request
+     * @param  SupportTask  $task  a direct answer to the user, or a draft answer for an admin
+     */
+    public function __construct(
+        private readonly ?User $user = null,
+        private readonly Channel $channel = Channel::UserApp,
+        private readonly SupportTask $task = SupportTask::Answer,
+    ) {}
 
     /**
      * Each step of the run counts in the daily token budget of this user, when the step ends.
@@ -106,17 +118,14 @@ class SupportAgent implements Agent, HasMiddleware, HasTools
     }
 
     /**
-     * The tools of the agent, each built for the user. An agent without a user has no tools.
+     * The tool set of the channel and the task, each tool built for the user (ToolSet, ADR 0020). An agent without a
+     * user has no tools.
      *
-     * @return list<Tool>
+     * @return list<Tool|ToolSearch>
      */
     public function tools(): iterable
     {
-        if ($this->user === null) {
-            return [];
-        }
-
-        return [new LookupTrip($this->user), new ListTrips($this->user), new LookupPayments($this->user)];
+        return ToolSet::for($this->user, $this->channel, $this->task);
     }
 
     /**
@@ -127,6 +136,6 @@ class SupportAgent implements Agent, HasMiddleware, HasTools
      */
     public function middleware(): array
     {
-        return [new AnswerOnTheLastStep, new InspectContext(self::class, $this->user?->id)];
+        return [new AnswerOnTheLastStep, new InspectContext(self::class, $this->user?->id, $this->channel->value, $this->task->value)];
     }
 }

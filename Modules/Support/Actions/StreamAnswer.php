@@ -6,12 +6,15 @@ use Laravel\Ai\Responses\StreamableAgentResponse;
 use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
 use Modules\Support\Agents\SupportAgent;
+use Modules\Support\Enums\SupportTask;
+use Modules\Users\Enums\Channel;
 use Modules\Users\Models\User;
 
 /**
  * Sends one prompt to SupportAgent and returns the answer as a stream: the events of the run, step by step, while
- * the model writes. It is the stream form of AnswerQuestion: the same agent, the same tools for the user, the same
- * step limit, and the same tokens.
+ * the model writes. It is the stream form of AnswerQuestion for a direct answer: the same agent, the same tool set
+ * of the channel, the same step limit, and the same tokens. A stream is always a direct answer to a user: a queued
+ * draft is broadcast by QueueSupportRequestDraft.
  *
  * The run starts when something reads the stream, not when this action returns. So an error of the AI provider
  * comes while the stream is read, and the reader maps it with AnswerQuestion::providerError().
@@ -30,6 +33,8 @@ class StreamAnswer
     private ?User $user = null;
 
     private ?User $tokenUser = null;
+
+    private Channel $channel = Channel::UserApp;
 
     /** The model of this call. Null: the default model of config/ai.php. */
     public function usingModel(?string $model): static
@@ -55,9 +60,17 @@ class StreamAnswer
         return $this;
     }
 
+    /** The app of the user. Without this call, it is the user app. */
+    public function onChannel(Channel $channel): static
+    {
+        $this->channel = $channel;
+
+        return $this;
+    }
+
     public function handle(string $prompt): StreamableAgentResponse
     {
-        $agent = new SupportAgent($this->user);
+        $agent = new SupportAgent($this->user, $this->channel, SupportTask::Answer);
 
         if ($this->tokenUser !== null) {
             $agent->countsTokensFor($this->tokenUser);

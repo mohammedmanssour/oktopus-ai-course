@@ -23,6 +23,8 @@ use Modules\Ai\database\factories\ContextStepFactory;
  * @property int $step the number of the step in the run, from 1
  * @property string $agent the class of the agent
  * @property ?int $user_id the user whose data the tools read; null for an agent without a user
+ * @property ?string $channel the app of the run, `user-app` or `driver-app`; null for an agent without a channel
+ * @property ?string $task what the run writes, `answer` or `draft`; null for an agent without a task
  * @property string $model
  * @property bool $is_final_step true for the last step that the step limit permits
  * @property ?string $finish_reason why the model stopped: `tool_calls`, `stop`, `length`; null for a step that failed
@@ -53,6 +55,8 @@ class ContextStep extends Model
         'step',
         'agent',
         'user_id',
+        'channel',
+        'task',
         'model',
         'is_final_step',
         'finish_reason',
