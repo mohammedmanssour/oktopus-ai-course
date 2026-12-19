@@ -7,6 +7,8 @@ use Modules\Ai\Evals\Scorers\ContainsAll;
 use Modules\Ai\Evals\Scorers\ContainsNone;
 use Modules\Ai\Evals\Scorers\Equals;
 use Modules\Ai\Evals\Scorers\ExactMatch;
+use Modules\Ai\Evals\Scorers\MaxWords;
+use Modules\Ai\Evals\Scorers\PlainText;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -147,6 +149,62 @@ class ScorerTest extends TestCase
         $this->assertNotNull($above);
         $this->assertFalse($above->passed);
         $this->assertSame(3, $above->output);
+    }
+
+    #[Test]
+    public function plain_text_passes_for_sentences_with_amounts_times_and_a_hyphen(): void
+    {
+        $score = PlainText::field('plain_text')->score(['plain_text' => "I understand that the final fare is a surprise.\n\nTrip 236 - 12 November at 14:10: estimate 90.40 AED, final fare 100.90 AED. 2 trips are paid."], ['plain_text' => true]);
+
+        $this->assertNotNull($score);
+        $this->assertTrue($score->passed);
+        $this->assertSame([], $score->expected);
+        $this->assertSame([], $score->output);
+    }
+
+    #[Test]
+    public function plain_text_fails_and_names_each_markdown_form_of_the_text(): void
+    {
+        $text = "## Your trips\n\n- Trip 261: **44.21 AED**\n2. Trip 223: 69.22 AED\n| id | final fare |\n| 199 | 67.15 |";
+
+        $score = PlainText::field('plain_text')->score(['plain_text' => $text], ['plain_text' => true]);
+
+        $this->assertNotNull($score);
+        $this->assertFalse($score->passed);
+        $this->assertSame(['heading', 'list marker', 'bold', 'table row'], $score->output);
+    }
+
+    #[Test]
+    public function plain_text_finds_a_list_marker_in_an_arabic_answer(): void
+    {
+        $this->assertSame(['list marker'], PlainText::field('plain_text')->score(['plain_text' => "رحلاتك في نوفمبر:\n- رحلة 205: 47.50 درهم\n- رحلة 255: 45.98 درهم"], ['plain_text' => true])?->output);
+    }
+
+    #[Test]
+    public function max_words_counts_the_words_between_spaces_and_fails_above_the_limit(): void
+    {
+        $atLimit = MaxWords::field('max_words')->score(['max_words' => "Your final fare was\n\n100.90 AED."], ['max_words' => 6]);
+
+        $this->assertNotNull($atLimit);
+        $this->assertTrue($atLimit->passed);
+        $this->assertSame(6, $atLimit->output);
+        $this->assertFalse(MaxWords::field('max_words')->score(['max_words' => 'Your final fare was 100.90 AED.'], ['max_words' => 5])?->passed);
+    }
+
+    #[Test]
+    public function max_words_counts_the_words_of_an_arabic_answer(): void
+    {
+        $score = MaxWords::field('max_words')->score(['max_words' => 'نأسف على الانتظار. تلغي Oktopus الرحلة عندما لا يقبلها أي سائق.'], ['max_words' => 120]);
+
+        $this->assertNotNull($score);
+        $this->assertTrue($score->passed);
+        $this->assertSame(11, $score->output);
+    }
+
+    #[Test]
+    public function max_words_does_not_count_a_marker_for_an_admin(): void
+    {
+        $this->assertSame(5, MaxWords::words("[ADMIN: safety]\nThank you for the report. [ADMIN: compare the predicted time and the real time.]"));
     }
 
     private function exactMatch(mixed $expected, mixed $output): bool

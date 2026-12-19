@@ -18,6 +18,8 @@ use Modules\Ai\Evals\Scorers\ContainsAll;
 use Modules\Ai\Evals\Scorers\ContainsNone;
 use Modules\Ai\Evals\Scorers\Equals;
 use Modules\Ai\Evals\Scorers\ExactMatch;
+use Modules\Ai\Evals\Scorers\MaxWords;
+use Modules\Ai\Evals\Scorers\PlainText;
 use Modules\Ai\Exceptions\DatasetNotValidException;
 use Modules\Support\Actions\AnswerQuestion;
 use Modules\Support\Actions\StreamAnswer;
@@ -54,8 +56,9 @@ use Throwable;
  * reason that is not in the agent.
  *
  * Each scorer is code. A scorer of the facts compares strings, as the apps show them: `100.90`. `is_complete` is
- * the flag that the app of the rider reads: false when the answer stopped at a limit. No scorer reads
- * the tone or the language of the answer. Module 24 adds a judge for that.
+ * the flag that the app of the rider reads: false when the answer stopped at a limit. `plain_text` and `max_words`
+ * are two rules of the format that code can read: the apps show markdown as it is, and a person on a phone reads
+ * the first lines. No scorer reads the tone or the language of the answer. Module 24 adds a judge for that.
  */
 final class AssistantEval implements AgentEval
 {
@@ -80,6 +83,11 @@ final class AssistantEval implements AgentEval
         return Dataset::fromFile(module_path('Support', self::DatasetPath));
     }
 
+    /**
+     * The version of the instructions of a direct answer in the user app: the combination of most cases. A case from
+     * the driver app runs with the instructions of the driver app, and its answer row names its run, whose steps
+     * name the channel (ADR 0021).
+     */
     public function instructionsVersion(): string
     {
         return (new SupportAgent)->instructionsVersion();
@@ -144,7 +152,7 @@ final class AssistantEval implements AgentEval
     /**
      * The tools compare as a list in any order, and the trip id has one correct value. The two scorers of the
      * facts read the text of the answer. The steps have a limit, and not one correct number. The flag of a
-     * complete answer has one correct value.
+     * complete answer has one correct value. The two scorers of the format read the text of the answer also.
      */
     public function scorers(): array
     {
@@ -155,6 +163,8 @@ final class AssistantEval implements AgentEval
             ContainsNone::field('answer_lacks')->in('text'),
             AtMost::field('steps'),
             ExactMatch::field('is_complete'),
+            PlainText::field('plain_text')->in('text'),
+            MaxWords::field('max_words')->in('text'),
         ];
     }
 

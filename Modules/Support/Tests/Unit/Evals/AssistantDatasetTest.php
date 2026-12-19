@@ -103,6 +103,9 @@ class AssistantDatasetTest extends TestCase
             if ($case->hasExpectedValueFor('is_complete')) {
                 $this->assertIsBool($case->expected['is_complete'], $case->id);
             }
+
+            $this->assertTrue($case->expected['plain_text'] ?? null, "{$case->id} does not check that the answer is plain text: each answer is shown as plain text.");
+            $this->assertSame(120, $case->expected['max_words'] ?? null, "{$case->id} does not check the word limit of the format rules: 120 words.");
         }
     }
 

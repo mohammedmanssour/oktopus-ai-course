@@ -22,14 +22,27 @@ class SupportRequestPromptTest extends TestCase
     }
 
     #[Test]
-    public function it_names_the_app_of_the_writer(): void
+    public function it_gives_the_task_the_facts_of_the_request_the_trip_and_the_text_of_the_writer_in_this_sequence(): void
+    {
+        $prompt = SupportRequestPrompt::for($this->supportRequest('Why is my final fare higher?', tripId: 7));
+
+        $positions = array_map(fn (string $text): int|false => strpos($prompt, $text), ['Task:', '<request_context>', '</request_context>', 'The writer attached trip 7', '<support_request>']);
+
+        $this->assertNotContains(false, $positions);
+        $sorted = $positions;
+        sort($sorted);
+        $this->assertSame($sorted, $positions);
+    }
+
+    #[Test]
+    public function it_names_the_app_and_the_role_of_the_writer_in_the_block_of_the_request(): void
     {
         $this->assertStringContainsString(
-            'from the user app, as a rider',
+            "App: the user app.\nRole of the writer: rider.\n</request_context>",
             SupportRequestPrompt::for($this->supportRequest('Hello', Channel::UserApp)),
         );
         $this->assertStringContainsString(
-            'from the driver app, as a driver',
+            "App: the driver app.\nRole of the writer: driver.\n</request_context>",
             SupportRequestPrompt::for($this->supportRequest('Hello', Channel::DriverApp)),
         );
     }
@@ -62,11 +75,11 @@ class SupportRequestPromptTest extends TestCase
     }
 
     #[Test]
-    public function it_names_the_id_of_the_support_request_before_the_writer(): void
+    public function it_names_the_id_of_the_support_request_first_in_the_block_of_the_request(): void
     {
         $prompt = SupportRequestPrompt::for($this->supportRequest('Hello'));
 
-        $this->assertStringContainsString("\n\nThis is support request 19.\nThe writer sent it from the user app", $prompt);
+        $this->assertStringContainsString("\n\n<request_context>\nSupport request: 19.\nSent on: ", $prompt);
     }
 
     #[Test]
@@ -82,7 +95,7 @@ class SupportRequestPromptTest extends TestCase
     {
         $prompt = SupportRequestPrompt::for($this->supportRequest('My trip to the airport today was too expensive.'));
 
-        $this->assertStringContainsString("as a rider.\nThe writer sent it on Thursday, 12 November 2026, at 20:02, in the time zone of the user: Asia/Dubai.\n", $prompt);
+        $this->assertStringContainsString("\nSent on: Thursday, 12 November 2026, at 20:02, in the time zone of the writer: Asia/Dubai.\n", $prompt);
     }
 
     private function supportRequest(string $body, Channel $channel = Channel::UserApp, ?int $tripId = null): SupportRequest

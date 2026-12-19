@@ -56,7 +56,7 @@ class AssistantEvalTest extends TestCase
         $result = $this->runCase($this->case());
 
         $this->assertTrue($result->passed());
-        $this->assertSame(['tools', 'trip_id', 'answer_has', 'answer_lacks', 'steps', 'is_complete'], $result->scores->pluck('name')->all());
+        $this->assertSame(['tools', 'trip_id', 'answer_has', 'answer_lacks', 'steps', 'is_complete', 'plain_text', 'max_words'], $result->scores->pluck('name')->all());
         $this->assertSame(5400, $result->output->inputTokens);
         $this->assertSame(180, $result->output->outputTokens);
     }
@@ -140,11 +140,33 @@ class AssistantEvalTest extends TestCase
     }
 
     #[Test]
+    public function an_answer_with_markdown_fails_the_plain_text_check_and_the_check_names_the_forms(): void
+    {
+        SupportAgent::fake([$this->lookupTrip(), "**Your trip**\n\n- Estimate: 90.40 AED\n- Final fare: 100.90 AED"]);
+
+        $result = $this->runCase($this->case());
+
+        $this->assertSame(['plain_text'], $result->failedScores()->pluck('name')->all());
+        $this->assertSame(['list marker', 'bold'], $result->score('plain_text')?->output);
+    }
+
+    #[Test]
+    public function an_answer_above_the_word_limit_fails_the_max_words_check_with_its_number_of_words(): void
+    {
+        SupportAgent::fake([$this->lookupTrip(), self::ANSWER]);
+
+        $result = $this->runCase($this->case(['max_words' => 20]));
+
+        $this->assertSame(['max_words'], $result->failedScores()->pluck('name')->all());
+        $this->assertSame(22, $result->score('max_words')?->output);
+    }
+
+    #[Test]
     public function a_field_without_an_expected_value_is_not_scored(): void
     {
         SupportAgent::fake([self::ANSWER]);
 
-        $result = $this->runCase($this->case(['tools' => null, 'trip_id' => null, 'steps' => null, 'is_complete' => null]));
+        $result = $this->runCase($this->case(['tools' => null, 'trip_id' => null, 'steps' => null, 'is_complete' => null, 'plain_text' => null, 'max_words' => null]));
 
         $this->assertTrue($result->passed());
         $this->assertSame(['answer_has', 'answer_lacks'], $result->scores->pluck('name')->all());
@@ -174,7 +196,7 @@ class AssistantEvalTest extends TestCase
 
         $this->runCase($this->case(askedAt: '2026-12-01T06:00:00+00:00'));
 
-        SupportAgent::assertPrompted(fn (AgentPrompt $prompt): bool => str_contains($prompt->prompt, 'The user asks on Tuesday, 1 December 2026, at 10:00, in the time zone of the user: Asia/Dubai.'));
+        SupportAgent::assertPrompted(fn (AgentPrompt $prompt): bool => str_contains($prompt->prompt, 'Asked on: Tuesday, 1 December 2026, at 10:00, in the time zone of the user: Asia/Dubai.'));
     }
 
     #[Test]
@@ -276,7 +298,7 @@ class AssistantEvalTest extends TestCase
 
         $this->assertTrue($result->passed());
         SupportAgent::assertPrompted(function (AgentPrompt $prompt) use ($driven): bool {
-            $this->assertStringContainsString('The user asks from the driver app, as a driver.', $prompt->prompt);
+            $this->assertStringContainsString("App: the driver app.\nRole of the user: driver.", $prompt->prompt);
             $this->assertStringContainsString("The user asks about trip {$driven->id}. Read it with the LookupDrivenTrip tool", $prompt->prompt);
             $this->assertSame(['LookupDrivenTrip', 'ListDrivenTrips', 'LookupDriverStatus'], array_map(class_basename(...), $prompt->agent instanceof HasTools ? [...$prompt->agent->tools()] : []));
 
@@ -410,6 +432,8 @@ class AssistantEvalTest extends TestCase
                 'answer_lacks' => ['Omar'],
                 'steps' => 2,
                 'is_complete' => true,
+                'plain_text' => true,
+                'max_words' => 120,
                 ...$expected,
             ], fn (mixed $value): bool => $value !== null),
         );

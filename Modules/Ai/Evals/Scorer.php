@@ -8,8 +8,8 @@ namespace Modules\Ai\Evals;
  *
  * A scorer class writes one method, compare(), which decides if a value is correct. The scorers of the Ai module
  * are in the Scorers folder: ExactMatch and Equals compare with the expected value, ContainsAll and ContainsNone
- * look for strings in a text, and AtMost compares two numbers. The name of a scorer is the name of its field, so
- * it is also the name of a column of ai:eval.
+ * look for strings in a text, AtMost compares two numbers, and PlainText and MaxWords read the format of a text.
+ * The name of a scorer is the name of its field, so it is also the name of a column of ai:eval.
  *
  * A scorer reads the key of the output that has the name of its field. in() names a different key: two scorers
  * can then read one key, such as the text of an answer.
@@ -61,7 +61,7 @@ abstract class Scorer
 
         return new Score(
             $this->field,
-            $expected[$this->field],
+            $this->recordedExpected($expected[$this->field]),
             $this->recorded($expected[$this->field], $output[$key]),
             $this->compare($expected[$this->field], $output[$key]),
         );
@@ -79,5 +79,15 @@ abstract class Scorer
     protected function recorded(mixed $expected, mixed $output): mixed
     {
         return $output;
+    }
+
+    /**
+     * What the score keeps as its expected value: the expected value of the case. A scorer changes it when the
+     * value of the case is a flag, and not the value that the scorer compares with. PlainText keeps an empty list:
+     * it expects no markdown form.
+     */
+    protected function recordedExpected(mixed $expected): mixed
+    {
+        return $expected;
     }
 }

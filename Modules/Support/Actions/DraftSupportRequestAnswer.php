@@ -52,7 +52,7 @@ class DraftSupportRequestAnswer
             'status' => DraftStatus::Completed,
             'text' => $answer->text,
             ...$answer->meta->toArray(),
-            'instructions_version' => (new SupportAgent)->instructionsVersion(),
+            'instructions_version' => (new SupportAgent(channel: $supportRequest->channel, task: SupportTask::Draft))->instructionsVersion(),
         ]);
 
         Log::info('The model wrote a draft answer.', [

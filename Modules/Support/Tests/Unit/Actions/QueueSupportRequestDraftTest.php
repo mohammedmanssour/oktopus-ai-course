@@ -14,8 +14,10 @@ use Laravel\Ai\Responses\Data\ToolCall;
 use Modules\Ai\Support\AiQueue;
 use Modules\Support\Actions\QueueSupportRequestDraft;
 use Modules\Support\Agents\SupportAgent;
+use Modules\Support\Agents\SupportInstructions;
 use Modules\Support\Enums\DraftFailureReason;
 use Modules\Support\Enums\DraftStatus;
+use Modules\Support\Enums\SupportTask;
 use Modules\Support\Models\QuestionTokenUsage;
 use Modules\Support\Models\SupportRequest;
 use Modules\Support\Models\SupportRequestDraft;
@@ -54,7 +56,7 @@ class QueueSupportRequestDraftTest extends TestCase
             'model' => null,
             'input_tokens' => null,
             'output_tokens' => null,
-            'instructions_version' => (new SupportAgent)->instructionsVersion(),
+            'instructions_version' => SupportInstructions::for(Channel::UserApp, SupportTask::Draft)->version(),
         ], $draft->fresh()?->only([
             'support_request_id', 'admin_id', 'status', 'failure_reason', 'text', 'is_complete', 'model', 'input_tokens', 'output_tokens', 'instructions_version',
         ]));
