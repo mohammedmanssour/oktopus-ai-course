@@ -45,6 +45,15 @@ return [
         'keep_turns' => (int) env('SUPPORT_CONVERSATION_KEEP_TURNS', 3),
 
         /*
+         * The most characters of the tool results of the kept turns (CompactConversation, ADR 0024). Above it, the
+         * results of the oldest kept turn are removed first, and their tool calls stay. Measured on the script
+         * omar-60: the kept results were 800 to 3,975 characters at the start of a turn, and 1,459 at most in
+         * hassan-short. Turn 36 called LookupTrip 14 times, and its results made the next turn start at 133% of
+         * the context limit. The value keeps each other turn of the two scripts whole.
+         */
+        'max_kept_result_characters' => (int) env('SUPPORT_CONVERSATION_MAX_KEPT_RESULT_CHARACTERS', 5000),
+
+        /*
          * The threshold of a conversation summary, as a share of the context limit. After a turn, when the
          * estimate of the next first step is at or above it, SummarizeConversation summarizes the old turns that
          * have no summary yet. Measured on the script omar-long: with 0.75, a summary was requested after 18 of 25
@@ -62,6 +71,16 @@ return [
          * with the two models again before you change this value.
          */
         'summary_model' => env('SUPPORT_CONVERSATION_SUMMARY_MODEL', 'claude-haiku-5-5'),
+
+        /*
+         * The most notes of a conversation that keep their text (ConversationNotes, ADR 0024). Above it, the
+         * oldest notes go: first the notes of the assistant, then the notes from a tool, which become pointers to
+         * their tool calls, then the notes of the user. Measured on the script omar-60: with 15, the block was
+         * 3,556 characters after turn 15 and 4,889 after turn 57, and each late check passed in three eval runs.
+         * In a first run with 30, and without pointers for data that changes, the block was 5,794 characters
+         * after turn 33. A larger value keeps more values and saves tool calls, but the block grows again.
+         */
+        'max_notes' => (int) env('SUPPORT_CONVERSATION_MAX_NOTES', 15),
     ],
 
     'tools' => [

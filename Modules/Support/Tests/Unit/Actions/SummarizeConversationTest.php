@@ -3,11 +3,16 @@
 namespace Modules\Support\Tests\Unit\Actions;
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
 use Laravel\Ai\Exceptions\ProviderOverloadedException;
 use Laravel\Ai\Messages\AssistantMessage;
+use Laravel\Ai\Messages\ToolResultMessage;
 use Laravel\Ai\Messages\UserMessage;
 use Laravel\Ai\Prompts\AgentPrompt;
+use Laravel\Ai\Responses\Data\ToolCall;
+use Laravel\Ai\Responses\Data\ToolResult;
+use Modules\Support\Actions\CheckConversationNotes;
 use Modules\Support\Actions\SummarizeConversation;
 use Modules\Support\Agents\ConversationSummaryAgent;
 use Modules\Support\Conversations\Conversation;
@@ -35,7 +40,7 @@ class SummarizeConversationTest extends TestCase
     #[Test]
     public function the_turns_before_the_kept_turns_are_summarized_and_stored(): void
     {
-        ConversationSummaryAgent::fake([$this->answer(['Turn 1: trip 101 had a final fare of 10.00 AED.'])]);
+        ConversationSummaryAgent::fake([$this->answer([$this->note(1, 'Trip 101 had a final fare of 10.00 AED.')])]);
         $conversation = $this->conversation(turns: 5);
 
         $attempt = SummarizeConversation::make()->handle($conversation);
@@ -46,7 +51,8 @@ class SummarizeConversationTest extends TestCase
         $this->assertTrue($row->is($attempt->summary));
         $this->assertSame($conversation->id, $row->conversation_id);
         $this->assertSame(3, $row->through_turn);
-        $this->assertSame(['Turn 1: trip 101 had a final fare of 10.00 AED.'], $row->summary['facts']);
+        $this->assertSame([['turn' => 1, 'source' => 'tool', 'text' => 'Trip 101 had a final fare of 10.00 AED.', 'tool' => 'LookupTrip', 'arguments' => ['trip_id' => 101]]], $row->summary['notes']);
+        $this->assertSame([1, 0, 0], [$attempt->notes, $attempt->notesChanged, $attempt->notesDropped]);
         $this->assertSame('claude-haiku-5-5', $row->model);
         $this->assertSame((new ConversationSummaryAgent)->instructionsVersion(), $row->instructions_version);
         ConversationSummaryAgent::assertPrompted(fn (AgentPrompt $prompt): bool => $prompt->model === 'claude-haiku-5-5'
@@ -56,26 +62,48 @@ class SummarizeConversationTest extends TestCase
     }
 
     #[Test]
-    public function the_second_summary_starts_after_the_first_and_adds_its_facts_after_the_stored_ones(): void
+    public function the_second_summary_starts_after_the_first_and_adds_its_notes_and_its_new_wishes_after_the_stored_ones(): void
     {
-        ConversationSummaryAgent::fake([$this->answer(['Turn 4: trip 104 had a final fare of 40.00 AED.'])]);
+        ConversationSummaryAgent::fake([[...$this->answer([$this->note(4, 'Trip 104 had a final fare of 40.00 AED.')]), 'wishes' => ['Short answers.', 'Amounts without AED.', 'Amounts without AED.']]]);
         $conversation = $this->conversation(turns: 7);
-        $first = ConversationSummary::factory()->create(['conversation_id' => $conversation->id, 'through_turn' => 3]);
+        $first = ConversationSummary::factory()->create(['conversation_id' => $conversation->id, 'through_turn' => 3, 'summary' => [...ConversationSummary::factory()->raw()['summary'], 'wishes' => ['Short answers.']]]);
 
         $attempt = SummarizeConversation::make()->handle($conversation);
 
         $this->assertSame(5, $attempt?->summary?->through_turn);
-        $this->assertSame([...$first->summary['facts'], 'Turn 4: trip 104 had a final fare of 40.00 AED.'], $attempt->summary->summary['facts']);
+        $this->assertSame([...$first->summary['notes'], ['turn' => 4, 'source' => 'tool', 'text' => 'Trip 104 had a final fare of 40.00 AED.', 'tool' => 'LookupTrip', 'arguments' => ['trip_id' => 104]]], $attempt->summary->summary['notes']);
+        $this->assertSame(['Short answers.', 'Amounts without AED.'], $attempt->summary->summary['wishes']);
         ConversationSummaryAgent::assertPrompted(fn (AgentPrompt $prompt): bool => str_contains($prompt->prompt, 'turns 4 to 5')
             && str_contains($prompt->prompt, $first->block())
             && ! str_contains($prompt->prompt, 'trip 103?'));
     }
 
     #[Test]
-    public function a_summary_with_an_invented_value_is_not_stored_and_the_log_has_no_text(): void
+    public function each_note_gets_the_source_that_its_turn_proves_and_the_log_has_the_counts_and_no_text(): void
     {
         $log = Log::spy();
-        ConversationSummaryAgent::fake([$this->answer(['Turn 1: trip 101 had a final fare of 96.69 AED.'])]);
+        ConversationSummaryAgent::fake([$this->answer([
+            $this->note(1, 'Trip 101 had a final fare of 10.00 AED.'),
+            $this->note(2, 'Oktopus refunded 96.69 AED for trip 102.'),
+            $this->note(2, 'Trip 102 had a final fare of 25.00 AED.'),
+        ])]);
+
+        $attempt = SummarizeConversation::make()->handle($this->conversation(turns: 5));
+
+        $this->assertSame([2, 1, 1], [$attempt?->notes, $attempt->notesChanged, $attempt->notesDropped]);
+        $this->assertSame(['tool', 'user'], array_column($attempt->summary->summary['notes'] ?? [], 'source'));
+        $log->shouldHaveReceived('info')->once()->withArgs(fn (string $message, array $context): bool => $context['notes'] === 2
+            && $context['notes_changed'] === 1
+            && $context['notes_dropped'] === [CheckConversationNotes::WrongTurn => 0, CheckConversationNotes::NoSource => 1]
+            && ! str_contains((string) json_encode($context), '96.69'));
+        $this->assertSame(['turn' => 2, 'source' => 'user', 'text' => 'Oktopus refunded 96.69 AED for trip 102.', 'tool' => null, 'arguments' => null], $attempt->summary->summary['notes'][1]);
+    }
+
+    #[Test]
+    public function a_summary_with_an_invented_value_in_its_text_is_not_stored_and_the_log_has_no_text(): void
+    {
+        $log = Log::spy();
+        ConversationSummaryAgent::fake([[...$this->answer([]), 'text' => 'The rider got a refund of 77.77 AED.']]);
 
         $attempt = SummarizeConversation::make()->handle($this->conversation(turns: 5));
 
@@ -84,13 +112,13 @@ class SummarizeConversationTest extends TestCase
         $this->assertSame(0, ConversationSummary::query()->count());
         $log->shouldHaveReceived('warning')->once()->withArgs(fn (string $message, array $context): bool => str_contains($message, 'values that are not in the conversation')
             && $context['invented_values'] === 1
-            && ! str_contains((string) json_encode($context), '96.69'));
+            && ! str_contains((string) json_encode($context), '77.77'));
     }
 
     #[Test]
     public function a_summary_that_is_not_valid_is_not_stored(): void
     {
-        ConversationSummaryAgent::fake([['facts' => ['Turn 1: trip 101.'], 'text' => 'Fares.']]);
+        ConversationSummaryAgent::fake([['notes' => [$this->note(1, 'Trip 101.')], 'text' => 'Fares.']]);
 
         $attempt = SummarizeConversation::make()->handle($this->conversation(turns: 5));
 
@@ -141,7 +169,8 @@ class SummarizeConversationTest extends TestCase
     }
 
     /**
-     * A conversation of turns about one trip each: turn n asks about trip 100 + n.
+     * A conversation of turns about one trip each: turn n asks about trip 100 + n and states a refund, LookupTrip reads it,
+     * and the assistant answers with its final fare.
      */
     private function conversation(int $turns): Conversation
     {
@@ -149,7 +178,9 @@ class SummarizeConversationTest extends TestCase
 
         for ($turn = 1; $turn <= $turns; $turn++) {
             $trip = 100 + $turn;
-            $history[] = new UserMessage("What was the fare of trip {$trip}?");
+            $history[] = new UserMessage("What was the fare of trip {$trip}? I think Oktopus refunded 96.69 AED.");
+            $history[] = new AssistantMessage('', new Collection([new ToolCall("call-{$turn}", 'LookupTrip', ['trip_id' => $trip])]));
+            $history[] = new ToolResultMessage(new Collection([new ToolResult("call-{$turn}", 'LookupTrip', ['trip_id' => $trip], sprintf('Trip %d. Final fare: %d.00.', $trip, $turn * 10))]));
             $history[] = new AssistantMessage(sprintf('The final fare of trip %d was %d.00 AED.', $trip, $turn * 10));
         }
 
@@ -157,11 +188,21 @@ class SummarizeConversationTest extends TestCase
     }
 
     /**
-     * @param  list<string>  $facts
-     * @return array{facts: list<string>, wishes: list<string>, open_questions: list<string>, text: string}
+     * A note that the model proposes with the source "tool" and the tool LookupTrip.
+     *
+     * @return array{turn: int, source: string, tool: ?string, text: string}
      */
-    private function answer(array $facts): array
+    private function note(int $turn, string $text): array
     {
-        return ['facts' => $facts, 'wishes' => [], 'open_questions' => [], 'text' => 'The rider asks about the fares of the trips.'];
+        return ['turn' => $turn, 'source' => 'tool', 'tool' => 'LookupTrip', 'text' => $text];
+    }
+
+    /**
+     * @param  list<array{turn: int, source: string, tool: ?string, text: string}>  $notes
+     * @return array{notes: list<array{turn: int, source: string, tool: ?string, text: string}>, wishes: list<string>, open_questions: list<string>, text: string}
+     */
+    private function answer(array $notes): array
+    {
+        return ['notes' => $notes, 'wishes' => [], 'open_questions' => [], 'text' => 'The rider asks about the fares of the trips.'];
     }
 }

@@ -31,7 +31,7 @@ class ConversationEvalTest extends TestCase
         parent::setUp();
 
         $this->omar = User::factory()->create(['email' => 'omar@oktopus.test', 'timezone' => 'Asia/Dubai']);
-        ConversationSummaryAgent::fake(fn (): array => ['facts' => [], 'wishes' => [], 'open_questions' => [], 'text' => 'The rider asks about the trips.']);
+        ConversationSummaryAgent::fake(fn (): array => ['notes' => [], 'wishes' => [], 'open_questions' => [], 'text' => 'The rider asks about the trips.']);
     }
 
     #[Test]
@@ -64,7 +64,7 @@ class ConversationEvalTest extends TestCase
         $this->assertSame(0, $result->answer['turns'][3]['removed_characters']);
         $this->assertGreaterThan(0, $result->answer['turns'][24]['removed_characters']);
         $this->assertNotSame([], $result->answer['summaries']);
-        $this->assertSame(['through_turn', 'failure', 'model', 'input_tokens', 'output_tokens'], array_keys($result->answer['summaries'][0]));
+        $this->assertSame(['through_turn', 'failure', 'model', 'input_tokens', 'output_tokens', 'notes', 'notes_changed', 'notes_dropped'], array_keys($result->answer['summaries'][0]));
         $this->assertSame(0, QuestionTokenUsage::usedToday($this->omar));
     }
 

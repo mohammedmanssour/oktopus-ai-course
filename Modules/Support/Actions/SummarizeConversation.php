@@ -13,6 +13,7 @@ use Modules\Ai\Context\Turns;
 use Modules\Support\Agents\ConversationSummaryAgent;
 use Modules\Support\Conversations\ContextLimit;
 use Modules\Support\Conversations\Conversation;
+use Modules\Support\Conversations\ConversationNote;
 use Modules\Support\Conversations\SummaryAttempt;
 use Modules\Support\Exceptions\AiProviderTimeoutException;
 use Modules\Support\Exceptions\AiProviderUnavailableException;
@@ -30,9 +31,14 @@ use Modules\Users\Models\User;
  * newest summary does not cover, and stores one row. Each later step reads the same text until the next block. A
  * summary in each step costs a request in each step, and its text changes each time.
  *
- * The model writes the facts and the wishes of the new turns only, and the action adds them after the stored ones.
- * The model reads the newest summary, so it does not write a fact two times, but it never rewrites it: a model that
- * rewrites a record drops items of it. The open questions and the text of the new row replace the old ones.
+ * The model writes the notes and the wishes of the new turns only, and the action adds them after the stored ones.
+ * The model reads the newest summary, so it does not write a note two times, but it never rewrites it: a model that
+ * rewrites a record drops items of it. A wish that the record already has is not added again. The open questions
+ * and the text of the new row replace the old ones.
+ *
+ * Code checks the source of each note against the stored messages of its turn (CheckConversationNotes, ADR 0024).
+ * A note gets the source that its turn proves, or it is dropped. The other parts must have no value that the turns
+ * do not have (CheckConversationSummary).
  *
  * The summary runs after a turn, not in the request of a step: nobody reads it live. In this module the caller is
  * RunConversationScript, between two turns, so a replay is repeatable. Module 9 puts it on the AI queue after a turn
@@ -40,8 +46,10 @@ use Modules\Users\Models\User;
  * stays the guard.
  *
  * A summary that fails is not stored, and the conversation continues: a summary that is not valid, a summary with
- * an invented value (CheckConversationSummary), and an error of the AI provider. The log line has the conversation
- * and the reason, and no text of the conversation. The summary is a cost of Oktopus: it uses no daily token budget.
+ * an invented value in its wishes, its open questions, or its text, and an error of the AI provider. A note that
+ * fails its check does not fail the summary: it is changed or dropped, and counted. The log line has the
+ * conversation, the reason, and the counts, and no text of the conversation. The summary is a cost of Oktopus:
+ * it uses no daily token budget.
  */
 class SummarizeConversation
 {
@@ -107,7 +115,7 @@ class SummarizeConversation
             return new SummaryAttempt(null, $model, $response->usage->inputTokens, $response->usage->outputTokens, SummaryAttempt::NotValid);
         }
 
-        /** @var array{facts: list<string>, wishes: list<string>, open_questions: list<string>, text: string} $summary */
+        /** @var array{notes: list<array{turn: int, source: string, tool: ?string, text: string}>, wishes: list<string>, open_questions: list<string>, text: string} $summary */
         $summary = $validator->validated();
         $invented = CheckConversationSummary::inventedValues($summary, $prompt);
 
@@ -117,12 +125,15 @@ class SummarizeConversation
             return new SummaryAttempt(null, $model, $response->usage->inputTokens, $response->usage->outputTokens, SummaryAttempt::InventedValues);
         }
 
+        $notes = CheckConversationNotes::check($summary['notes'], array_slice($turns, $from - 1, $through - $from + 1), $from);
+        $wishes = $previous->summary['wishes'] ?? [];
+
         $row = ConversationSummary::query()->create([
             'conversation_id' => $conversation->id,
             'through_turn' => $through,
             'summary' => [
-                'facts' => [...($previous->summary['facts'] ?? []), ...$summary['facts']],
-                'wishes' => [...($previous->summary['wishes'] ?? []), ...$summary['wishes']],
+                'notes' => [...($previous->summary['notes'] ?? []), ...array_map(fn (ConversationNote $note): array => $note->toArray(), $notes->notes)],
+                'wishes' => [...$wishes, ...array_values(array_diff(array_unique($summary['wishes']), $wishes))],
                 'open_questions' => $summary['open_questions'],
                 'text' => $summary['text'],
             ],
@@ -132,9 +143,9 @@ class SummarizeConversation
             'output_tokens' => $response->usage->outputTokens,
         ]);
 
-        Log::info('The model wrote a conversation summary.', [...$context, 'facts' => count($summary['facts'])]);
+        Log::info('The model wrote a conversation summary.', [...$context, 'notes' => count($notes->notes), 'notes_changed' => $notes->changed, 'notes_dropped' => $notes->dropped]);
 
-        return new SummaryAttempt($row, $model, $response->usage->inputTokens, $response->usage->outputTokens);
+        return new SummaryAttempt($row, $model, $response->usage->inputTokens, $response->usage->outputTokens, notes: count($notes->notes), notesChanged: $notes->changed, notesDropped: $notes->droppedCount());
     }
 
     /**

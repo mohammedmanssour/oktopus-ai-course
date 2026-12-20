@@ -195,6 +195,45 @@ class CompactConversationTest extends TestCase
     }
 
     /**
+     * Each result has 31 characters, so the three kept turns have 93. A maximum of 70 removes the results of the
+     * oldest kept turn only. A maximum of 0 removes each result of the kept turns, and never a result of the current
+     * turn.
+     */
+    #[Test]
+    public function above_the_maximum_the_results_of_the_oldest_kept_turn_get_the_one_line_first(): void
+    {
+        $messages = $this->conversation(turns: 4);
+
+        $turns = Turns::of((new CompactConversation(keepTurns: 3, maxKeptResultCharacters: 70))->compact($messages));
+
+        $this->assertSame(31, mb_strlen($this->results($turns[3])[0]->text()));
+        $this->assertSame(
+            [CompactConversation::RemovedResult, CompactConversation::RemovedResult, 'Trip 103: final fare 30.00 AED.', 'Trip 104: final fare 40.00 AED.'],
+            array_map(fn (array $turn): string => $this->results($turn)[0]->text(), array_slice($turns, 0, 4)),
+        );
+        $this->assertSame('The final fare of trip 102 was 20.00 AED.', $turns[1][3]->content);
+
+        $current = [
+            ...$messages,
+            new AssistantMessage('', new Collection([new ToolCall('call-5', 'LookupTrip', ['trip_id' => 105])])),
+            new ToolResultMessage(new Collection([new ToolResult('call-5', 'LookupTrip', ['trip_id' => 105], 'Trip 105: final fare 50.00 AED.')])),
+        ];
+        $turns = Turns::of((new CompactConversation(keepTurns: 3, maxKeptResultCharacters: 0))->compact($current));
+
+        $this->assertSame(CompactConversation::RemovedResult, $this->results($turns[3])[0]->text());
+        $this->assertSame('Trip 105: final fare 50.00 AED.', $this->results($turns[4])[0]->text());
+    }
+
+    #[Test]
+    public function without_a_maximum_or_below_it_the_kept_turns_stay_whole(): void
+    {
+        $messages = $this->conversation(turns: 3);
+
+        $this->assertSame($messages, (new CompactConversation(keepTurns: 3))->compact($messages));
+        $this->assertSame($messages, (new CompactConversation(keepTurns: 3, maxKeptResultCharacters: 93))->compact($messages));
+    }
+
+    /**
      * A history of turns, each with one tool call and its result, and the question of the next turn. Turn n asks
      * about trip 100 + n.
      *

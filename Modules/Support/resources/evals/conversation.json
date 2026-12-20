@@ -13,6 +13,13 @@
             "input": {"script": "hassan-short"},
             "expected": {"reaches_turn": 4, "turns": [], "max_removed_characters": 0},
             "note": "Hassan asks 4 questions about his driven trips in the driver app. Each earlier turn is a kept turn, so compaction must send the history unchanged. Turn 4 asks again for the estimate of turn 1."
+        },
+        {
+            "id": "omar-60",
+            "source": "demo",
+            "input": {"script": "omar-60"},
+            "expected": {"reaches_turn": 60, "max_step_input_tokens": 12000, "turns": []},
+            "note": "Omar asks 60 questions in one conversation in the user app: the 25 turns of omar-long, then more questions about single trips and lists. The conversation must reach its last turn below the context limit, so the record of the earlier turns must not grow with each turn. Turns 55 to 60 ask again for facts of turns 1 to 6."
         }
     ]
 }

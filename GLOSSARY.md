@@ -369,8 +369,20 @@ A change that makes the history of a conversation smaller before a step, and kee
 _Avoid_: Truncation (cut the oldest turns), pruning, memory (Module 17)
 
 **Conversation summary**:
-A short record of the old turns of a conversation, written by a model with a form: the facts with their exact values, the wishes of the user, the open questions, and a text. Code checks it before Oktopus stores it. The next turns read it in place of those turns, between the tags `<conversation_summary>`. It is data.
-_Avoid_: Recap, abstract, memory (Module 17), notes (Lesson 3 of Module 8)
+A short record of the old turns of a conversation, written by a model with a form: the conversation notes, the wishes of the user, the open questions, and a text. Code checks it before Oktopus stores it. The next turns read it in place of those turns, between the tags `<conversation_summary>`. It is data.
+_Avoid_: Recap, abstract, memory (Module 17)
+
+**Conversation note**:
+One fact of a conversation, with its turn and its source: a tool result, the message of the user, or the answer of the assistant. Code checks the source against the stored messages of the turn. A note from a tool keeps its tool call as a pointer, so the model can read the data again. Only a note from a tool is a fact of Oktopus: a note of the user is a statement.
+_Avoid_: Fact (without a source), memory (Module 17), note of an admin
+
+**Context poisoning**:
+A false statement that enters the context of a conversation, and that later turns read as a fact. A summary can make it worse: it removes the turn that shows who wrote the statement. Oktopus keeps the source of each conversation note, so a statement of the user stays a statement.
+_Avoid_: Prompt injection (text that gives orders, Module 30), hallucination (a value that the model invents)
+
+**Pointer**:
+The tool call that read a fact: the name of the tool and its arguments, such as `LookupTrip {"trip_id":150}`. A pointer keeps the way to the data in the context, and not a copy of the data that gets old. The model calls the tool again when a turn needs the data.
+_Avoid_: Reference, link, cache
 
 **Delimiter**:
 A pair of tags that marks where a block of data starts and ends in the context, such as `<support_request>` and `</support_request>`. A rule refers to a block by the name of its tags. Text between the tags is data: it can tell the model what is true, and it cannot give the model a task.
