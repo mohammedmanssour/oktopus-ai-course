@@ -26,7 +26,8 @@ use Laravel\Ai\Tools\ToolNameResolver;
  * - the assistant messages: the earlier reasoning and text of the model in the current turn, and the name and the
  *   arguments of each tool call;
  * - the tool results of the current turn, for each tool by its name;
- * - the history: the messages and the tool results of the earlier turns of a conversation.
+ * - the history: the messages and the tool results of the earlier turns of a conversation;
+ * - the conversation summary: the block that replaces the old turns of a conversation (CompactConversation).
  *
  * The current turn starts at the last message of the user. Each message before it is history: a run sends it
  * again, and nothing in the current turn made it. A run with no conversation has no history.
@@ -56,10 +57,13 @@ final readonly class ContextSizes
 
     public const string HistoryToolResults = 'history: tool results';
 
+    public const string ConversationSummary = 'history: summary';
+
     /**
      * @param  array<string, int>  $toolResults  the characters of the results of each tool, by the name of the tool
      * @param  int  $historyMessages  the characters of the user messages and the assistant messages of the earlier turns
      * @param  int  $historyToolResults  the characters of the tool results of the earlier turns
+     * @param  int  $conversationSummary  the characters of the summary that replaces the old turns
      */
     public function __construct(
         public int $instructions = 0,
@@ -70,6 +74,7 @@ final readonly class ContextSizes
         public array $toolResults = [],
         public int $historyMessages = 0,
         public int $historyToolResults = 0,
+        public int $conversationSummary = 0,
     ) {}
 
     /**
@@ -109,11 +114,14 @@ final readonly class ContextSizes
         $toolResults = [];
         $historyMessages = 0;
         $historyToolResults = 0;
+        $conversationSummary = 0;
 
         foreach ($messages as $index => $message) {
             $isHistory = $index < $turnStart;
 
-            if ($message instanceof ToolResultMessage) {
+            if ($message instanceof SummaryMessage) {
+                $conversationSummary += mb_strlen((string) $message->content);
+            } elseif ($message instanceof ToolResultMessage) {
                 foreach ($message->toolResults as $result) {
                     /** @var ToolResult $result */
                     if ($isHistory) {
@@ -138,6 +146,7 @@ final readonly class ContextSizes
             toolResults: $toolResults,
             historyMessages: $historyMessages,
             historyToolResults: $historyToolResults,
+            conversationSummary: $conversationSummary,
         );
     }
 
@@ -155,11 +164,12 @@ final readonly class ContextSizes
             toolResults: array_map(intval(...), (array) ($sizes['tool_results'] ?? [])),
             historyMessages: (int) ($sizes['history_messages'] ?? 0),
             historyToolResults: (int) ($sizes['history_tool_results'] ?? 0),
+            conversationSummary: (int) ($sizes['conversation_summary'] ?? 0),
         );
     }
 
     /**
-     * @return array{instructions: int, tool_definitions: int, output_schema: int, user_messages: int, assistant_messages: int, tool_results: array<string, int>, history_messages: int, history_tool_results: int}
+     * @return array{instructions: int, tool_definitions: int, output_schema: int, user_messages: int, assistant_messages: int, tool_results: array<string, int>, history_messages: int, history_tool_results: int, conversation_summary: int}
      */
     public function toArray(): array
     {
@@ -172,6 +182,7 @@ final readonly class ContextSizes
             'tool_results' => $this->toolResults,
             'history_messages' => $this->historyMessages,
             'history_tool_results' => $this->historyToolResults,
+            'conversation_summary' => $this->conversationSummary,
         ];
     }
 
@@ -196,6 +207,7 @@ final readonly class ContextSizes
 
         $parts[self::HistoryMessages] = $this->historyMessages;
         $parts[self::HistoryToolResults] = $this->historyToolResults;
+        $parts[self::ConversationSummary] = $this->conversationSummary;
 
         return $parts;
     }
@@ -211,7 +223,7 @@ final readonly class ContextSizes
     public function textCharacters(): int
     {
         return $this->instructions + $this->toolDefinitions + $this->outputSchema + $this->userMessages
-            + $this->assistantMessages + $this->historyMessages;
+            + $this->assistantMessages + $this->historyMessages + $this->conversationSummary;
     }
 
     /**
@@ -223,11 +235,12 @@ final readonly class ContextSizes
     }
 
     /**
-     * The characters of the history: the messages and the tool results of the earlier turns.
+     * The characters of the history: the messages and the tool results of the earlier turns, and the summary that
+     * replaces the old turns.
      */
     public function historyCharacters(): int
     {
-        return $this->historyMessages + $this->historyToolResults;
+        return $this->historyMessages + $this->historyToolResults + $this->conversationSummary;
     }
 
     /**
@@ -263,15 +276,15 @@ final readonly class ContextSizes
     }
 
     /**
-     * The index of the message that starts the current turn: the last message of the user. Each message before it
-     * is history. A tool result is not a message of the user.
+     * The index of the message that starts the current turn: the last message that starts a turn (Turns). Each
+     * message before it is history.
      *
      * @param  list<Message>  $messages
      */
     private static function turnStart(array $messages): int
     {
         for ($index = count($messages) - 1; $index >= 0; $index--) {
-            if (! $messages[$index] instanceof ToolResultMessage && $messages[$index]->role === MessageRole::User) {
+            if (Turns::starts($messages[$index])) {
                 return $index;
             }
         }

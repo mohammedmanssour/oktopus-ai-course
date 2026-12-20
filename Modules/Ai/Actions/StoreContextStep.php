@@ -7,6 +7,7 @@ use Laravel\Ai\PendingStep;
 use Laravel\Ai\Responses\Data\ToolCall;
 use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
+use Modules\Ai\Context\CompactedSteps;
 use Modules\Ai\Context\ContextSizes;
 use Modules\Ai\Context\LimitedRuns;
 use Modules\Ai\Models\ContextStep;
@@ -15,7 +16,7 @@ use Throwable;
 /**
  * Stores one row of the context inspector: one step of a run, with its response or with the exception that
  * ended it. The row takes names and numbers from the step, and never a text. A step that LimitContext ended at
- * the context limit is marked.
+ * the context limit is marked, and a step that CompactConversation changed has the characters that it removed.
  */
 class StoreContextStep
 {
@@ -55,6 +56,8 @@ class StoreContextStep
             'model' => $step->model,
             'is_final_step' => $step->isFinalStep,
             'limited' => app(LimitedRuns::class)->hasStep($step->invocationId, $step->number),
+            'removed_characters' => app(CompactedSteps::class)->removedCharacters($step->invocationId, $step->number),
+            'summary_through_turn' => app(CompactedSteps::class)->summaryThroughTurn($step->invocationId, $step->number),
             'finish_reason' => $response?->finishReason->value,
             'error' => $error,
             'input_tokens' => $response?->usage->inputTokens ?? 0,

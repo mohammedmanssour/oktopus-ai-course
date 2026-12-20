@@ -10,6 +10,7 @@ use Modules\Ai\Console\EvalCommand;
 use Modules\Ai\Console\EvalCompareCommand;
 use Modules\Ai\Console\EvalRunsCommand;
 use Modules\Ai\Console\EvalShowCommand;
+use Modules\Ai\Context\CompactedSteps;
 use Modules\Ai\Context\LimitedRuns;
 use Modules\Ai\Evals\EvalRegistry;
 use Modules\Ai\Support\Pricing;
@@ -41,6 +42,7 @@ class AiServiceProvider extends ServiceProvider
 
         $this->app->singleton(EvalRegistry::class);
         $this->app->scoped(LimitedRuns::class);
+        $this->app->scoped(CompactedSteps::class);
         $this->app->bind(Pricing::class, fn (): Pricing => new Pricing((array) config('prices.models')));
     }
 

@@ -17,11 +17,13 @@ use Laravel\Ai\Promptable;
 use Laravel\Ai\Providers\Tools\ToolSearch;
 use Laravel\Ai\Streaming\Events\ToolResult;
 use Modules\Ai\Middleware\AnswerOnTheLastStep;
+use Modules\Ai\Middleware\CompactConversation;
 use Modules\Ai\Middleware\InspectContext;
 use Modules\Ai\Middleware\LimitContext;
 use Modules\Support\Conversations\ContextLimit;
 use Modules\Support\Conversations\Conversation;
 use Modules\Support\Enums\SupportTask;
+use Modules\Support\Models\ConversationSummary;
 use Modules\Support\Tools\ToolSet;
 use Modules\Users\Enums\Channel;
 use Modules\Users\Models\User;
@@ -51,7 +53,8 @@ use Modules\Users\Models\User;
  * prompt, in each step. The history comes from the action that builds the agent, never from the client. Without a
  * conversation, the model gets the instructions and the prompt, and nothing from an earlier run. A conversation
  * has a context limit (ContextLimit, ADR 0022): the action refuses a turn that starts above it, and LimitContext
- * ends a run that grows above it with an answer.
+ * ends a run that grows above it with an answer. CompactConversation makes the history smaller in each step (ADR
+ * 0023): the old tool results get one line, and the newest conversation summary replaces the turns that it covers.
  *
  * MaxTokens is the most the model may write in one answer; without it the SDK lets Anthropic write 64,000 tokens.
  * Timeout is the seconds the app waits for the AI provider, for each step. It must stay below the time limit of a
@@ -100,6 +103,9 @@ class SupportAgent implements Agent, Conversational, HasMiddleware, HasTools
     /** The conversation that the run continues. Null for a run with no history. */
     private ?Conversation $conversation = null;
 
+    /** The newest summary of the conversation, read one time for each run: false before it is read. */
+    private ConversationSummary|false|null $summary = false;
+
     /**
      * @param  ?User  $user  the user whose data the tools read: the user of the request, or the writer of a support request
      * @param  Channel  $channel  the app of that user: from the credential, or the channel of the support request
@@ -135,6 +141,7 @@ class SupportAgent implements Agent, Conversational, HasMiddleware, HasTools
     public function continues(Conversation $conversation): static
     {
         $this->conversation = $conversation;
+        $this->summary = false;
 
         return $this;
     }
@@ -178,9 +185,27 @@ class SupportAgent implements Agent, Conversational, HasMiddleware, HasTools
     }
 
     /**
-     * The middleware of each step. On the last step, the model answers and calls no tool. A step above the context
-     * limit does the same (ADR 0022). The context inspector is last, so it records the step that the AI provider
-     * gets.
+     * The compaction of the history of the conversation (ADR 0023): the kept turns of the configuration, and the
+     * newest stored summary of the conversation. The check of the context limit before the stream measures the
+     * messages that it gives, so the check and the first step agree.
+     */
+    public function compaction(): CompactConversation
+    {
+        if ($this->summary === false) {
+            $this->summary = $this->conversation === null ? null : ConversationSummary::latestFor($this->conversation->id);
+        }
+
+        return new CompactConversation(
+            (int) config('support.conversations.keep_turns'),
+            $this->summary?->block(),
+            $this->summary === null ? 0 : $this->summary->through_turn,
+        );
+    }
+
+    /**
+     * The middleware of each step. On the last step, the model answers and calls no tool. CompactConversation makes
+     * the history smaller before the context limit measures it, and a step above the limit ends the run with an
+     * answer (ADR 0022, ADR 0023). The context inspector is last, so it records the step that the AI provider gets.
      *
      * @return list<object>
      */
@@ -188,6 +213,7 @@ class SupportAgent implements Agent, Conversational, HasMiddleware, HasTools
     {
         return [
             new AnswerOnTheLastStep,
+            $this->compaction(),
             new LimitContext(ContextLimit::tokens()),
             new InspectContext(self::class, $this->user?->id, $this->channel->value, $this->task->value, $this->conversation?->id, $this->conversation?->turn),
         ];

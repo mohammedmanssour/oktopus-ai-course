@@ -13,6 +13,7 @@ use Modules\Support\Actions\RunConversationScript;
 use Modules\Support\Conversations\ContextLimit;
 use Modules\Support\Conversations\ConversationRun;
 use Modules\Support\Conversations\ConversationScript;
+use Modules\Support\Conversations\SummaryAttempt;
 use Modules\Support\Conversations\TurnResult;
 use Modules\Support\Enums\ConversationStop;
 use Modules\Support\Exceptions\ConversationScriptNotValidException;
@@ -26,6 +27,10 @@ use Modules\Support\Models\QuestionTokenUsage;
  * The column Limit is the share of the context limit that the context uses after the turn (ContextLimit, ADR
  * 0022). A turn whose first step is above the limit does not run: the run ends with the state "conversation full",
  * as the chat route answers 409. A ! after the steps marks an answer that is not complete.
+ *
+ * The column Summary names the conversation summary that was made after the turn (SummarizeConversation, ADR
+ * 0023): the turns that it covers, or "refused" for a summary that Oktopus did not store. The cost of a run
+ * includes the summaries, with the price of their model.
  *
  * Each turn is one request to the AI provider or more, and each request sends the whole history again. So the
  * command asks before it starts, and it adds the cost of each turn: it stops before the next turn when the sum
@@ -47,13 +52,17 @@ class ConversationCommand extends Command
 {
     use ConfirmableTrait;
 
-    private const string Format = '%4s  %5s  %10s  %8s  %6s  %8s  %5s  %s';
+    private const string Format = '%4s  %5s  %10s  %8s  %6s  %8s  %5s  %-7s  %s';
+
+    private Pricing $pricing;
 
     /**
      * Execute the console command.
      */
     public function handle(Pricing $pricing): int
     {
+        $this->pricing = $pricing;
+
         try {
             $script = ConversationScript::named((string) $this->argument('script'));
             $user = $script->user();
@@ -128,7 +137,7 @@ class ConversationCommand extends Command
             return self::FAILURE;
         }
 
-        $this->line(sprintf(self::Format, 'Turn', 'Steps', 'First step', 'Input', 'Output', 'Cost', 'Limit', 'Tools'));
+        $this->line(sprintf(self::Format, 'Turn', 'Steps', 'First step', 'Input', 'Output', 'Cost', 'Limit', 'Summary', 'Tools'));
 
         $costUsd = 0.0;
 
@@ -139,7 +148,7 @@ class ConversationCommand extends Command
             $countBudget,
             function (TurnResult $turn) use ($pricing, $model, $maxCost, &$costUsd): bool {
                 $cost = $pricing->cost($model, $turn->answer->meta->input_tokens, $turn->answer->meta->output_tokens);
-                $costUsd += $cost;
+                $costUsd += $cost + ($turn->summary === null ? 0.0 : $this->summaryCost([$turn->summary]));
 
                 $this->line(sprintf(
                     self::Format,
@@ -150,6 +159,11 @@ class ConversationCommand extends Command
                     number_format($turn->answer->meta->output_tokens),
                     $this->usd($cost),
                     number_format($turn->contextShare * 100).'%',
+                    match (true) {
+                        $turn->summary === null => '-',
+                        $turn->summary->summary === null => 'refused',
+                        default => '1-'.$turn->summary->summary->through_turn,
+                    },
                     $turn->tools() === [] ? '-' : implode(', ', $turn->tools()),
                 ));
 
@@ -186,6 +200,9 @@ class ConversationCommand extends Command
             $this->line($stop);
         }
 
+        $summaries = $run->summaries();
+        $summaryCost = $this->summaryCost($summaries);
+
         $this->line(sprintf(
             'Turns: %d of %d. Steps: %d. Input tokens: %s. Output tokens: %s. Cost: %s.',
             $run->lastTurn(),
@@ -193,8 +210,21 @@ class ConversationCommand extends Command
             $run->steps(),
             number_format($run->inputTokens()),
             number_format($run->outputTokens()),
-            $this->usd($costUsd),
+            $this->usd($costUsd - $summaryCost),
         ));
+
+        if ($summaries !== []) {
+            $this->line(sprintf(
+                'Conversation summaries: %d, %d stored. Input tokens: %s. Output tokens: %s. Cost: %s, with %s. The cost of the run with the summaries: %s.',
+                count($summaries),
+                count(array_filter($summaries, fn (SummaryAttempt $attempt): bool => $attempt->summary !== null)),
+                number_format(array_sum(array_map(fn (SummaryAttempt $attempt): int => $attempt->inputTokens, $summaries))),
+                number_format(array_sum(array_map(fn (SummaryAttempt $attempt): int => $attempt->outputTokens, $summaries))),
+                $this->usd($summaryCost),
+                implode(', ', array_unique(array_map(fn (SummaryAttempt $attempt): string => $attempt->model, $summaries))),
+                $this->usd($costUsd),
+            ));
+        }
 
         if ($run->turns !== []) {
             $first = $run->turns[0];
@@ -217,6 +247,16 @@ class ConversationCommand extends Command
         }
 
         $this->line(sprintf('Conversation %s. Read its turns with ai:context:conversation %s.', $run->conversationId, $run->conversationId));
+    }
+
+    /**
+     * The cost of the requests for a conversation summary, each at the price of its model.
+     *
+     * @param  list<SummaryAttempt>  $summaries
+     */
+    private function summaryCost(array $summaries): float
+    {
+        return array_sum(array_map(fn (SummaryAttempt $attempt): float => $this->pricing->cost($attempt->model, $attempt->inputTokens, $attempt->outputTokens), $summaries));
     }
 
     private function usd(float $amount): string

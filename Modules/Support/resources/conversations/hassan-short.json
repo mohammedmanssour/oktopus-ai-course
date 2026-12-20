@@ -1,0 +1,11 @@
+{
+    "user": "hassan@oktopus.test",
+    "channel": "driver-app",
+    "starts_at": "2026-12-01T10:00:00+04:00",
+    "turns": [
+        {"after_minutes": 0, "text": "Why was the final fare of my last completed trip higher than the estimate?", "expected": {"answer_has": ["52.78", "57.86"]}},
+        {"after_minutes": 2, "text": "How long did that trip take?"},
+        {"after_minutes": 1, "text": "What is my status now?"},
+        {"after_minutes": 2, "text": "What was the estimate of the trip from my first question?", "expected": {"answer_has": ["52.78"]}}
+    ]
+}

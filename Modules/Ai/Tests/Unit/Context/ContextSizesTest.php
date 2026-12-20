@@ -16,6 +16,7 @@ use Laravel\Ai\Responses\Data\ToolCall;
 use Laravel\Ai\Responses\Data\ToolResult;
 use Laravel\Ai\Tools\Request;
 use Modules\Ai\Context\ContextSizes;
+use Modules\Ai\Context\SummaryMessage;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
@@ -58,6 +59,20 @@ class ContextSizesTest extends TestCase
         $this->assertSame($sizes->historyMessages + 300, $sizes->historyCharacters());
         $this->assertSame(420, $sizes->toolResultCharacters());
         $this->assertSame($sizes->total() - 420, $sizes->textCharacters());
+    }
+
+    #[Test]
+    public function a_conversation_summary_is_its_own_part_of_the_history_and_starts_no_turn(): void
+    {
+        $sizes = ContextSizes::of($this->step(messages: [
+            new SummaryMessage(str_repeat('s', 500)),
+            new UserMessage('And in October?'),
+        ]));
+
+        $this->assertSame([500, 0, 15], [$sizes->conversationSummary, $sizes->historyMessages, $sizes->userMessages]);
+        $this->assertSame(500, $sizes->historyCharacters());
+        $this->assertSame(500, $sizes->parts()[ContextSizes::ConversationSummary]);
+        $this->assertSame(500, ContextSizes::fromArray($sizes->toArray())->conversationSummary);
     }
 
     #[Test]
@@ -172,6 +187,7 @@ class ContextSizesTest extends TestCase
             'tool results: LookupPayments' => 1764,
             'history: messages' => 0,
             'history: tool results' => 0,
+            'history: summary' => 0,
         ], $tokens);
     }
 

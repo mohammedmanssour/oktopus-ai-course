@@ -16,14 +16,18 @@ use Modules\Ai\Models\ContextStep;
  *
  * The input tokens of the first step are the size of the context at the start of the turn. The share of the
  * history is an estimate from the characters, as each part of ai:context:show: the messages and the tool results
- * of the earlier turns, in each step of the turn. ai:context:show prints one turn step by step.
+ * of the earlier turns, and the conversation summary, in each step of the turn. ai:context:show prints one turn
+ * step by step.
+ *
+ * Two columns show the compaction of the history (CompactConversation, ADR 0023): the characters that the first
+ * step of the turn did not send, and the turns that its conversation summary covers.
  */
 #[Signature('ai:context:conversation
     {conversation : The id of the conversation}')]
-#[Description('Show one conversation turn by turn: the steps, the tokens, the share of the history, and the largest part of the context.')]
+#[Description('Show one conversation turn by turn: the steps, the tokens, the share of the history, its compaction, and the largest part of the context.')]
 class ContextConversationCommand extends Command
 {
-    private const string Format = '%4s  %5s  %10s  %8s  %6s  %7s  %-30s  %s';
+    private const string Format = '%4s  %5s  %10s  %8s  %6s  %7s  %7s  %7s  %-30s  %s';
 
     /**
      * Execute the console command.
@@ -58,12 +62,12 @@ class ContextConversationCommand extends Command
             number_format($rows->sum('output_tokens')),
         ));
         $this->newLine();
-        $this->line(sprintf(self::Format, 'Turn', 'Steps', 'First step', 'Input', 'Output', 'History', 'Largest part', 'Run'));
+        $this->line(sprintf(self::Format, 'Turn', 'Steps', 'First step', 'Input', 'Output', 'History', 'Removed', 'Summary', 'Largest part', 'Run'));
 
         foreach ($turns as $number => $turn) {
             /** @var ContextRun $turn */
             $parts = $turn->estimatedTokensByPart();
-            $history = ($parts[ContextSizes::HistoryMessages] ?? 0) + ($parts[ContextSizes::HistoryToolResults] ?? 0);
+            $history = ($parts[ContextSizes::HistoryMessages] ?? 0) + ($parts[ContextSizes::HistoryToolResults] ?? 0) + ($parts[ContextSizes::ConversationSummary] ?? 0);
             $largest = $turn->largestPart();
             $limited = count(array_filter($turn->steps, fn (ContextStep $step): bool => $step->limited)) > 0;
 
@@ -75,6 +79,8 @@ class ContextConversationCommand extends Command
                 number_format($turn->inputTokens()),
                 number_format($turn->outputTokens()),
                 $turn->inputTokens() === 0 ? '-' : number_format($history / $turn->inputTokens() * 100, 1).'%',
+                number_format($turn->first()->removed_characters),
+                $turn->first()->summary_through_turn === null ? '-' : '1-'.$turn->first()->summary_through_turn,
                 $largest === null ? '-' : sprintf('%s (%s%%)', $largest['part'], number_format($largest['share'] * 100, 1)),
                 $turn->first()->invocation_id,
             ));
@@ -82,6 +88,7 @@ class ContextConversationCommand extends Command
 
         $this->newLine();
         $this->line('A * after the steps marks a turn that the context limit ended, and a ! marks a failed step. The shares are estimates: read one turn with ai:context:show and the id of its run.');
+        $this->line('Removed: the characters of the history that compaction removed from the first step. Summary: the turns that its conversation summary replaces.');
 
         return self::SUCCESS;
     }

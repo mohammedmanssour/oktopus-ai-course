@@ -4,8 +4,15 @@
             "id": "omar-long",
             "source": "demo",
             "input": {"script": "omar-long"},
-            "expected": {"reaches_turn": 25, "max_step_input_tokens": 12000},
-            "note": "Omar asks 25 questions about his trips in one conversation in the user app. The conversation must reach its last turn, and no step may send more input tokens than the context limit."
+            "expected": {"reaches_turn": 25, "max_step_input_tokens": 12000, "turns": []},
+            "note": "Omar asks 25 questions about his trips in one conversation in the user app. The conversation must reach its last turn, and no step may send more input tokens than the context limit. Turns 20 to 25 ask again for facts of turns 1 to 6, and each answer must have the exact value."
+        },
+        {
+            "id": "hassan-short",
+            "source": "demo",
+            "input": {"script": "hassan-short"},
+            "expected": {"reaches_turn": 4, "turns": [], "max_removed_characters": 0},
+            "note": "Hassan asks 4 questions about his driven trips in the driver app. Each earlier turn is a kept turn, so compaction must send the history unchanged. Turn 4 asks again for the estimate of turn 1."
         }
     ]
 }

@@ -4,9 +4,11 @@ namespace Modules\Support\Tests\Feature\Console;
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Testing\PendingCommand;
+use Modules\Support\Agents\ConversationSummaryAgent;
 use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Conversations\ContextLimit;
 use Modules\Support\Conversations\ConversationScript;
+use Modules\Support\Models\ConversationSummary;
 use Modules\Support\Prompts\QuestionPrompt;
 use Modules\Support\Tests\Support\MakesAnswers;
 use Modules\Users\Models\User;
@@ -18,7 +20,7 @@ class ConversationCommandTest extends TestCase
     use MakesAnswers,
         RefreshDatabase;
 
-    private const string Format = '%4s  %5s  %10s  %8s  %6s  %8s  %5s  %s';
+    private const string Format = '%4s  %5s  %10s  %8s  %6s  %8s  %5s  %-7s  %s';
 
     private User $omar;
 
@@ -39,9 +41,9 @@ class ConversationCommandTest extends TestCase
             ->expectsOutputToContain('Model: claude-sonnet-5-5, at $2.00 for one million input tokens and $10.00 for one million output tokens')
             ->expectsOutputToContain('Cost limit of this run: $1.0000.')
             ->expectsOutputToContain('Context limit: 12,000 input tokens for one step. The client warns the user from 80% of it.')
-            ->expectsOutputToContain(sprintf(self::Format, 'Turn', 'Steps', 'First step', 'Input', 'Output', 'Cost', 'Limit', 'Tools'))
-            ->expectsOutputToContain(sprintf(self::Format, '1', '1', '4,811', '4,811', '246', '$0.0121', '42%', '-'))
-            ->expectsOutputToContain(sprintf(self::Format, '2', '1', '5,380', '5,380', '290', '$0.0137', '47%', '-'))
+            ->expectsOutputToContain(sprintf(self::Format, 'Turn', 'Steps', 'First step', 'Input', 'Output', 'Cost', 'Limit', 'Summary', 'Tools'))
+            ->expectsOutputToContain(sprintf(self::Format, '1', '1', '4,811', '4,811', '246', '$0.0121', '42%', '-', '-'))
+            ->expectsOutputToContain(sprintf(self::Format, '2', '1', '5,380', '5,380', '290', '$0.0137', '47%', '-', '-'))
             ->expectsOutputToContain('Turns: 2 of 2. Steps: 2. Input tokens: 10,191. Output tokens: 536. Cost: $0.0257.')
             ->expectsOutputToContain('No turn passed the soft threshold of the context limit.')
             ->expectsOutputToContain('The context at the start of a turn: 4,811 input tokens in turn 1, and 5,380 in turn 2. The largest step: 5,380.')
@@ -97,6 +99,23 @@ class ConversationCommandTest extends TestCase
         $this->conversation(['--max-cost' => '0.01', '--force' => true])
             ->expectsOutputToContain('Stopped at the cost limit: $0.0121 after turn 1. The limit is $0.0100.')
             ->assertFailed();
+    }
+
+    #[Test]
+    public function it_names_the_conversation_summary_after_each_turn_and_adds_its_cost(): void
+    {
+        config(['support.conversations.keep_turns' => 1, 'support.conversations.summarize_at' => 0.0]);
+        SupportAgent::fake(fn (): object => $this->textResponse('You paid 1992.91 AED.', 4811, 246));
+        ConversationSummaryAgent::fake(fn (): array => ['facts' => ['Turn 1: the rider paid 1992.91 AED.'], 'wishes' => [], 'open_questions' => [], 'text' => 'The rider asks about the trips.']);
+
+        $this->conversation(['--turns' => '3', '--force' => true])
+            ->expectsOutputToContain(sprintf(self::Format, '1', '1', '4,811', '4,811', '246', '$0.0121', '42%', '-', '-'))
+            ->expectsOutputToContain(sprintf(self::Format, '2', '1', '4,811', '4,811', '246', '$0.0121', '42%', '1-1', '-'))
+            ->expectsOutputToContain(sprintf(self::Format, '3', '1', '4,811', '4,811', '246', '$0.0121', '42%', '1-2', '-'))
+            ->expectsOutputToContain('Conversation summaries: 2, 2 stored.')
+            ->assertSuccessful();
+
+        $this->assertSame([1, 2], ConversationSummary::query()->orderBy('through_turn')->pluck('through_turn')->all());
     }
 
     #[Test]

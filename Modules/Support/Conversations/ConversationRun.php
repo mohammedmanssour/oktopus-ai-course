@@ -49,6 +49,24 @@ final readonly class ConversationRun
     }
 
     /**
+     * The requests for a conversation summary in the run, stored or refused, in the sequence of the turns.
+     *
+     * @return list<SummaryAttempt>
+     */
+    public function summaries(): array
+    {
+        return array_values(array_filter(array_map(fn (TurnResult $turn): ?SummaryAttempt => $turn->summary, $this->turns)));
+    }
+
+    /**
+     * The characters of the history that compaction removed, in the first step of each turn.
+     */
+    public function removedCharacters(): int
+    {
+        return array_sum(array_map(fn (TurnResult $turn): int => $turn->removedCharacters, $this->turns));
+    }
+
+    /**
      * The input tokens of the largest step of the run.
      */
     public function largestStepInputTokens(): int

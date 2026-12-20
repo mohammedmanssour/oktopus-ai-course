@@ -2,7 +2,9 @@
 
 namespace Modules\Support\Tests\Unit\Conversations;
 
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Collection;
+use Laravel\Ai\Messages\AssistantMessage;
 use Laravel\Ai\Messages\UserMessage;
 use Laravel\Ai\Responses\AgentResponse;
 use Laravel\Ai\Responses\Data\FinishReason;
@@ -15,6 +17,7 @@ use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Conversations\ContextLimit;
 use Modules\Support\Conversations\Conversation;
 use Modules\Support\Exceptions\ConversationFullException;
+use Modules\Support\Models\ConversationSummary;
 use Modules\Users\Enums\Channel;
 use Modules\Users\Models\User;
 use PHPUnit\Framework\Attributes\Test;
@@ -22,6 +25,8 @@ use Tests\TestCase;
 
 class ContextLimitTest extends TestCase
 {
+    use RefreshDatabase;
+
     private const string Prompt = 'How much did I pay in total?';
 
     #[Test]
@@ -44,6 +49,24 @@ class ContextLimitTest extends TestCase
 
         $this->assertSame(ContextEstimate::tokens(ContextSizes::measure($agent->instructions(), [...$agent->tools()], [new UserMessage(self::Prompt)])), $withoutHistory);
         $this->assertEqualsWithDelta(1050, $withHistory - $withoutHistory, 1);
+    }
+
+    #[Test]
+    public function the_estimate_measures_the_history_after_compaction_with_the_newest_summary(): void
+    {
+        config(['support.conversations.keep_turns' => 1]);
+        $history = [];
+
+        foreach (range(1, 4) as $turn) {
+            array_push($history, new UserMessage("Question {$turn}."), new AssistantMessage(str_repeat('a', 2700)));
+        }
+
+        $conversation = new Conversation('019b2f61-0c4e-7a3b-9e11-5d2a7c8b4f77', $history, 5);
+        $before = ContextLimit::estimate(null, Channel::UserApp, self::Prompt, $conversation);
+        ConversationSummary::factory()->create(['conversation_id' => $conversation->id, 'through_turn' => 3]);
+        $after = ContextLimit::estimate(null, Channel::UserApp, self::Prompt, $conversation);
+
+        $this->assertGreaterThan(2500, $before - $after);
     }
 
     #[Test]

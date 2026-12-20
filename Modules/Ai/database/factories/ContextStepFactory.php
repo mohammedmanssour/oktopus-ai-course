@@ -31,6 +31,8 @@ class ContextStepFactory extends Factory
             'model' => 'claude-sonnet-5-5',
             'is_final_step' => false,
             'limited' => false,
+            'removed_characters' => 0,
+            'summary_through_turn' => null,
             'finish_reason' => 'tool_calls',
             'error' => null,
             'input_tokens' => 4576,

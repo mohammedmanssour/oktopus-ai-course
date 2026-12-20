@@ -11,6 +11,7 @@ use Modules\Ai\Evals\EvalRunner;
 use Modules\Ai\Evals\Scorer;
 use Modules\Ai\Exceptions\DatasetNotValidException;
 use Modules\Support\Actions\RunConversationScript;
+use Modules\Support\Agents\ConversationSummaryAgent;
 use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Conversations\ConversationScript;
 use Modules\Support\Evals\ConversationEval;
@@ -33,6 +34,7 @@ class ConversationEvalTest extends TestCase
         parent::setUp();
 
         $this->omar = User::factory()->create(['email' => 'omar@oktopus.test', 'timezone' => 'Asia/Dubai']);
+        ConversationSummaryAgent::fake(fn (): array => ['facts' => [], 'wishes' => [], 'open_questions' => [], 'text' => 'The rider asks about the trips.']);
     }
 
     #[Test]
@@ -41,7 +43,7 @@ class ConversationEvalTest extends TestCase
         $eval = app(EvalRegistry::class)->find('conversation');
 
         $this->assertInstanceOf(ConversationEval::class, $eval);
-        $this->assertSame(['reaches_turn', 'max_step_input_tokens', 'turns'], array_map(fn (Scorer $scorer): string => $scorer->name(), $eval->scorers()));
+        $this->assertSame(['reaches_turn', 'max_step_input_tokens', 'turns', 'max_removed_characters'], array_map(fn (Scorer $scorer): string => $scorer->name(), $eval->scorers()));
         $this->assertSame((new SupportAgent)->instructionsVersion(), $eval->instructionsVersion());
     }
 
@@ -56,28 +58,33 @@ class ConversationEvalTest extends TestCase
         $this->assertSame(['reaches_turn', 'max_step_input_tokens'], $result->scores->pluck('name')->all());
         $this->assertSame([25 * 5400, 25 * 180, 25], [$result->output->inputTokens, $result->output->outputTokens, $result->output->steps]);
         $this->assertNull($result->output->invocationId);
-        $this->assertSame(['conversation_id', 'script', 'script_version', 'last_turn', 'stop', 'turns', 'max_step_input_tokens', 'failed_turn_checks'], array_keys((array) $result->output->value));
+        $this->assertSame(['conversation_id', 'script', 'script_version', 'last_turn', 'stop', 'summaries', 'turns', 'max_step_input_tokens', 'failed_turn_checks', 'max_removed_characters'], array_keys((array) $result->output->value));
         $this->assertSame(['omar-long', 25, null], [$result->output->value['script'], $result->output->value['last_turn'], $result->output->value['stop']]);
         $this->assertSame(
             ['turn' => 25, 'steps' => 1, 'first_step_input_tokens' => 5400, 'input_tokens' => 5400, 'output_tokens' => 180, 'context_share' => 0.47, 'is_complete' => true],
-            $result->output->value['turns'][24],
+            array_diff_key($result->output->value['turns'][24], ['removed_characters' => true]),
         );
+        $this->assertSame(0, $result->output->value['turns'][3]['removed_characters']);
+        $this->assertGreaterThan(0, $result->output->value['turns'][24]['removed_characters']);
+        $this->assertNotSame([], $result->output->value['summaries']);
+        $this->assertSame(['through_turn', 'failure', 'model', 'input_tokens', 'output_tokens'], array_keys($result->output->value['summaries'][0]));
         $this->assertSame(0, QuestionTokenUsage::usedToday($this->omar));
     }
 
     #[Test]
     public function a_conversation_that_is_full_before_its_last_turn_fails_and_names_the_turn_that_it_reached(): void
     {
-        config(['support.conversations.context_limit' => 5300]);
-        SupportAgent::fake(fn (): object => $this->textResponse(str_repeat('a', 300), 5400, 180));
+        // No summary: the history grows until the conversation is full.
+        config(['support.conversations.context_limit' => 5500, 'support.conversations.summarize_at' => 2.0]);
+        SupportAgent::fake(fn (): object => $this->textResponse(str_repeat('a', 300), 5600, 180));
 
-        $result = $this->runCase($this->case(['reaches_turn' => 25, 'max_step_input_tokens' => 5300]));
+        $result = $this->runCase($this->case(['reaches_turn' => 25, 'max_step_input_tokens' => 5500]));
 
         $this->assertFalse($result->passed());
         $this->assertSame('conversation_full', $result->output->value['stop']);
         $this->assertLessThan(25, $result->output->value['last_turn']);
         $this->assertSame([25, $result->output->value['last_turn'], false], [$result->score('reaches_turn')?->expected, $result->score('reaches_turn')?->output, $result->score('reaches_turn')?->passed]);
-        $this->assertSame([5300, 5400, false], [$result->score('max_step_input_tokens')?->expected, $result->score('max_step_input_tokens')?->output, $result->score('max_step_input_tokens')?->passed]);
+        $this->assertSame([5500, 5600, false], [$result->score('max_step_input_tokens')?->expected, $result->score('max_step_input_tokens')?->output, $result->score('max_step_input_tokens')?->passed]);
     }
 
     #[Test]
@@ -96,10 +103,29 @@ class ConversationEvalTest extends TestCase
     {
         SupportAgent::fake(fn (): string => self::AnswerText);
 
-        $result = $this->runCase($this->case(['reaches_turn' => 2, 'turns' => []]));
+        $result = $this->runCase($this->case(['reaches_turn' => 25, 'turns' => []]));
 
-        $this->assertTrue($result->passed(), 'The script omar-long has no check of a turn in this lesson.');
-        $this->assertSame([[], []], [$result->score('turns')?->expected, $result->score('turns')?->output]);
+        $this->assertFalse($result->passed());
+        $this->assertSame(
+            ['turn 20: answer_has', 'turn 21: answer_has', 'turn 22: answer_has', 'turn 23: answer_has', 'turn 24: answer_has', 'turn 25: answer_has'],
+            $result->score('turns')?->output,
+        );
+    }
+
+    #[Test]
+    public function a_conversation_that_compaction_changed_fails_a_case_that_expects_no_change(): void
+    {
+        SupportAgent::fake(fn (): string => self::AnswerText);
+
+        $compacted = $this->runCase($this->case(['max_removed_characters' => 0]));
+
+        // Each turn of the script is a kept turn: compaction changes nothing.
+        config(['support.conversations.keep_turns' => 25]);
+        $unchanged = $this->runCase($this->case(['max_removed_characters' => 0]));
+
+        $this->assertFalse($compacted->score('max_removed_characters')?->passed);
+        $this->assertGreaterThan(0, $compacted->score('max_removed_characters')->output);
+        $this->assertTrue($unchanged->score('max_removed_characters')?->passed);
     }
 
     #[Test]
@@ -151,6 +177,14 @@ class ConversationEvalTest extends TestCase
 
             if ($case->hasExpectedValueFor('max_step_input_tokens')) {
                 $this->assertSame((int) config('support.conversations.context_limit'), $case->expected['max_step_input_tokens'], "{$case->id} does not expect the context limit.");
+            }
+
+            if ($case->hasExpectedValueFor('turns')) {
+                $this->assertSame([], $case->expected['turns'], "{$case->id} does not expect an empty list of failed checks of the turns.");
+            }
+
+            if ($case->hasExpectedValueFor('max_removed_characters')) {
+                $this->assertIsInt($case->expected['max_removed_characters'], $case->id);
             }
         }
     }

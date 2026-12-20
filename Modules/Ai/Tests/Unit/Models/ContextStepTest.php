@@ -58,7 +58,7 @@ class ContextStepTest extends TestCase
     {
         $step = ContextStep::factory()->make();
 
-        $this->assertSame(['instructions' => 3645, 'tool definitions' => 815, 'output schema' => 0, 'user messages' => 116, 'assistant messages' => 0, 'history: messages' => 0, 'history: tool results' => 0], $step->estimatedTokens());
+        $this->assertSame(['instructions' => 3645, 'tool definitions' => 815, 'output schema' => 0, 'user messages' => 116, 'assistant messages' => 0, 'history: messages' => 0, 'history: tool results' => 0, 'history: summary' => 0], $step->estimatedTokens());
         $this->assertSame(4576, array_sum($step->estimatedTokens()));
     }
 
