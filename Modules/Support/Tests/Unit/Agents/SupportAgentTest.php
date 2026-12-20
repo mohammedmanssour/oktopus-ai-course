@@ -13,9 +13,12 @@ use Laravel\Ai\Responses\Data\ToolCall;
 use Laravel\Ai\Streaming\Events\ToolResult;
 use Modules\Ai\Middleware\AnswerOnTheLastStep;
 use Modules\Ai\Middleware\InspectContext;
+use Modules\Ai\Middleware\LimitContext;
 use Modules\Ai\Models\ContextStep;
 use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Agents\SupportInstructions;
+use Modules\Support\Conversations\ContextLimit;
+use Modules\Support\Conversations\Conversation;
 use Modules\Support\Data\AnswerData;
 use Modules\Support\Enums\SupportTask;
 use Modules\Support\Prompts\UserText;
@@ -158,9 +161,52 @@ class SupportAgentTest extends TestCase
     {
         $middleware = (new SupportAgent)->middleware();
 
-        $this->assertCount(2, $middleware);
+        $this->assertCount(3, $middleware);
         $this->assertInstanceOf(AnswerOnTheLastStep::class, $middleware[0]);
-        $this->assertInstanceOf(InspectContext::class, $middleware[1]);
+        $this->assertEquals(new LimitContext(ContextLimit::tokens()), $middleware[1]);
+        $this->assertInstanceOf(InspectContext::class, $middleware[2]);
+    }
+
+    #[Test]
+    public function without_a_conversation_it_has_no_history(): void
+    {
+        $this->assertSame([], (new SupportAgent)->messages());
+    }
+
+    #[Test]
+    public function with_a_conversation_the_model_gets_the_history_before_the_prompt_and_the_inspector_names_the_conversation_and_the_turn(): void
+    {
+        config(['inspector.enabled' => true]);
+        $user = User::factory()->create();
+        $conversation = Conversation::start()->after('How much did I pay in October?', $this->agentResponse('You paid 720.26 AED in October.'));
+        SupportAgent::fake([self::AnswerText]);
+
+        $agent = (new SupportAgent($user))->continues($conversation);
+        $agent->prompt('And in November?');
+
+        $this->assertSame($conversation->history, $agent->messages());
+        $step = ContextStep::query()->sole();
+        $this->assertSame([$conversation->id, 2], [$step->conversation_id, $step->turn]);
+        $this->assertSame(mb_strlen('How much did I pay in October?') + mb_strlen('You paid 720.26 AED in October.'), $step->sizes['history_messages']);
+        $this->assertSame(mb_strlen('And in November?'), $step->sizes['user_messages']);
+    }
+
+    #[Test]
+    public function a_step_above_the_context_limit_ends_the_run_with_an_answer_that_is_not_complete(): void
+    {
+        config(['inspector.enabled' => true, 'support.conversations.context_limit' => 100]);
+        $user = User::factory()->create();
+        $trip = Trip::factory()->for($user, 'rider')->paid()->create();
+        SupportAgent::fake([self::AnswerText, new ToolCall('call-1', 'LookupTrip', ['trip_id' => $trip->id])]);
+
+        $response = (new SupportAgent($user))->prompt('Why is my fare higher?');
+
+        $answer = AnswerData::fromAgentResponse($response, SupportAgent::MaxSteps);
+        $this->assertSame(1, $answer->meta->steps);
+        $this->assertTrue($answer->meta->reached_context_limit);
+        $this->assertFalse($answer->meta->reached_step_limit);
+        $this->assertFalse($answer->meta->is_complete);
+        $this->assertTrue(ContextStep::query()->sole()->limited);
     }
 
     #[Test]

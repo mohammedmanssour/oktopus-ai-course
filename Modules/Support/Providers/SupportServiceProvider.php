@@ -7,9 +7,11 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Modules\Ai\Evals\EvalRegistry;
+use Modules\Support\Console\ConversationCommand;
 use Modules\Support\Console\DraftSetCommand;
 use Modules\Support\Console\TriageCommand;
 use Modules\Support\Evals\AssistantEval;
+use Modules\Support\Evals\ConversationEval;
 use Modules\Support\Evals\TriageEval;
 
 /**
@@ -32,9 +34,10 @@ class SupportServiceProvider extends ServiceProvider
         $this->limitTriages();
 
         if ($this->app->runningInConsole()) {
-            $this->commands([DraftSetCommand::class, TriageCommand::class]);
+            $this->commands([ConversationCommand::class, DraftSetCommand::class, TriageCommand::class]);
             $this->app->make(EvalRegistry::class)->register(TriageEval::class);
             $this->app->make(EvalRegistry::class)->register(AssistantEval::class);
+            $this->app->make(EvalRegistry::class)->register(ConversationEval::class);
         }
     }
 

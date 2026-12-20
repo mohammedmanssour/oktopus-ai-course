@@ -2,6 +2,7 @@
 
 namespace Modules\Ai\Tests\Unit\Evals;
 
+use Modules\Ai\Evals\Scorers\AtLeast;
 use Modules\Ai\Evals\Scorers\AtMost;
 use Modules\Ai\Evals\Scorers\ContainsAll;
 use Modules\Ai\Evals\Scorers\ContainsNone;
@@ -149,6 +150,19 @@ class ScorerTest extends TestCase
         $this->assertNotNull($above);
         $this->assertFalse($above->passed);
         $this->assertSame(3, $above->output);
+    }
+
+    #[Test]
+    public function at_least_passes_at_the_number_and_fails_below_it(): void
+    {
+        $this->assertTrue(AtLeast::field('reaches_turn')->score(['reaches_turn' => 25], ['reaches_turn' => 25])?->passed);
+        $this->assertTrue(AtLeast::field('reaches_turn')->score(['reaches_turn' => 26], ['reaches_turn' => 25])?->passed);
+
+        $below = AtLeast::field('reaches_turn')->score(['reaches_turn' => 9], ['reaches_turn' => 25]);
+
+        $this->assertNotNull($below);
+        $this->assertFalse($below->passed);
+        $this->assertSame(9, $below->output);
     }
 
     #[Test]

@@ -14,6 +14,28 @@ return [
         'daily_token_budget' => (int) env('SUPPORT_DAILY_TOKEN_BUDGET', 60000),
     ],
 
+    'conversations' => [
+        /*
+         * The context limit: the most input tokens of one step of a conversation (ContextLimit, ADR 0022). A turn
+         * whose first step is above it gets a 409 with the code `conversation_full`, and a run that grows above
+         * it ends with an answer (LimitContext).
+         *
+         * The limit comes from a cost, not from the context window of the model. A run has 5 steps at most
+         * (SupportAgent::MaxSteps), so one turn sends 5 times the limit at most: 60,000 input tokens. That is the
+         * daily token budget of a user, and $0.12 with claude-sonnet-5-5 at $2.00 for one million input tokens.
+         * Measured on the script omar-long without a limit: the context was 4,811 tokens in turn 1 and 20,194 in
+         * turn 25, and the conversation cost 533,430 input tokens. Calculate again when the step limit, the
+         * budget, or the model changes.
+         */
+        'context_limit' => (int) env('SUPPORT_CONTEXT_LIMIT', 12000),
+
+        /*
+         * The soft threshold, as a share of the context limit. Above it, the `finish` part of the stream has
+         * `isAlmostFull` true, and the client warns the user.
+         */
+        'warn_at' => (float) env('SUPPORT_CONTEXT_WARN_AT', 0.8),
+    ],
+
     'tools' => [
         /*
          * Deferred tool loading for the tools of a draft answer that only an admin reads (ToolSet, ADR 0020):

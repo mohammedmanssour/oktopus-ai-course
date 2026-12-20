@@ -1,0 +1,32 @@
+{
+    "user": "omar@oktopus.test",
+    "channel": "user-app",
+    "starts_at": "2026-12-01T10:00:00+04:00",
+    "turns": [
+        {"after_minutes": 0, "text": "How much did I pay in total since I joined Oktopus?"},
+        {"after_minutes": 2, "text": "What was the final fare of my trip on 18 October?"},
+        {"after_minutes": 1, "text": "Which payments did I make for that trip?"},
+        {"after_minutes": 2, "text": "My trip on 30 September was cancelled. Why?"},
+        {"after_minutes": 3, "text": "What were the estimate and the final fare of my first trip with Oktopus?"},
+        {"after_minutes": 1, "text": "Why was the final fare of my trip on 3 September higher than the estimate?"},
+        {"after_minutes": 2, "text": "From now on, please give me amounts as numbers only, without the word AED."},
+        {"after_minutes": 1, "text": "How does Oktopus calculate a final fare?"},
+        {"after_minutes": 3, "text": "List my trips of November."},
+        {"after_minutes": 1, "text": "And the trips of October?"},
+        {"after_minutes": 2, "text": "Which of those was the most expensive?"},
+        {"after_minutes": 1, "text": "And the cheapest completed one?"},
+        {"after_minutes": 3, "text": "How long did my trip on 6 November take?"},
+        {"after_minutes": 2, "text": "How many of my trips were cancelled, and on which dates?"},
+        {"after_minutes": 1, "text": "What was the cancellation reason of the trip on 23 November?"},
+        {"after_minutes": 2, "text": "Did I pay the full fare of my trip on 9 November?"},
+        {"after_minutes": 3, "text": "Which of my trips in September had the highest final fare?"},
+        {"after_minutes": 1, "text": "How far was that trip?"},
+        {"after_minutes": 2, "text": "How much did I pay in total in October?"},
+        {"after_minutes": 3, "text": "What was the final fare of the first trip I asked about?"},
+        {"after_minutes": 1, "text": "Why was that September trip cancelled?"},
+        {"after_minutes": 2, "text": "What was the estimate of my first trip with Oktopus?"},
+        {"after_minutes": 1, "text": "How much higher than the estimate was the final fare on 3 September?"},
+        {"after_minutes": 2, "text": "Which of my October trips was the most expensive?"},
+        {"after_minutes": 3, "text": "How much did I pay in total?"}
+    ]
+}

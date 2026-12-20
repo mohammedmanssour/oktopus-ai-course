@@ -8,6 +8,7 @@ use Laravel\Ai\Exceptions\ProviderConnectionException;
 use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
 use Modules\Support\Agents\SupportAgent;
+use Modules\Support\Conversations\Conversation;
 use Modules\Support\Data\AnswerData;
 use Modules\Support\Enums\SupportTask;
 use Modules\Support\Exceptions\AiProviderTimeoutException;
@@ -25,8 +26,9 @@ use Throwable;
  * The token user is a second decision: with one, each step of the run counts in the daily token budget of that user
  * when the step ends (RecordStepTokenUsage); without one, the run uses no budget, as a draft answer does. Each call is one run of the agent: one request to the AI provider,
  * plus one for each round of tool calls, at most SupportAgent::MaxSteps, and each request costs money. An answer
- * at the step limit has `is_complete` false and `reached_step_limit` true in its meta. The call has no memory:
- * the model gets the instructions of SupportAgent and this prompt, and nothing from an earlier call.
+ * at the step limit has `is_complete` false and `reached_step_limit` true in its meta. Without a conversation,
+ * the call has no memory: the model gets the instructions of SupportAgent and this prompt, and nothing from an
+ * earlier call. With a conversation, the model gets its history before the prompt.
  * Without a model, the call uses the default model of config/ai.php. A model changes it for this call only.
  * An error of the AI provider becomes an exception of the app, with the error of the provider behind it.
  * The setters change one call: make() gives a new action each time.
@@ -45,6 +47,8 @@ class AnswerQuestion
     private Channel $channel = Channel::UserApp;
 
     private SupportTask $task = SupportTask::Answer;
+
+    private ?Conversation $conversation = null;
 
     /** The model of this call. Null: the default model of config/ai.php. */
     public function usingModel(?string $model): static
@@ -86,9 +90,21 @@ class AnswerQuestion
         return $this;
     }
 
+    /** The conversation that the run continues. Without this call, the run has no history. */
+    public function continuing(Conversation $conversation): static
+    {
+        $this->conversation = $conversation;
+
+        return $this;
+    }
+
     public function handle(string $prompt): AnswerData
     {
         $agent = new SupportAgent($this->user, $this->channel, $this->task);
+
+        if ($this->conversation !== null) {
+            $agent->continues($this->conversation);
+        }
 
         if ($this->tokenUser !== null) {
             $agent->countsTokensFor($this->tokenUser);

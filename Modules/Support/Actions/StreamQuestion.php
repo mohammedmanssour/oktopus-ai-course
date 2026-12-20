@@ -8,6 +8,7 @@ use Laravel\Ai\Responses\StreamedAgentResponse;
 use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
 use Modules\Support\Agents\SupportAgent;
+use Modules\Support\Conversations\ContextLimit;
 use Modules\Support\Data\AnswerData;
 use Modules\Support\Data\QuestionData;
 use Modules\Support\Streaming\SupportChatProtocol;
@@ -21,16 +22,18 @@ use Throwable;
  * comes from the credential of the request: it selects the trips that the user can attach and the tool set.
  *
  * The order is the contract. PrepareQuestion runs before the stream exists: a trip of another user throws
- * ModelNotFoundException, and a user at the budget throws TokenBudgetExceededException, so the route answers 404
- * or 429 and the model gets no request. After that, the route sends the status 200 and the stream starts. An
+ * ModelNotFoundException, a full conversation throws ConversationFullException, and a user at the budget throws
+ * TokenBudgetExceededException, so the route answers 404, 409, or 429 and the model gets no request. After that, the route sends the status 200 and the stream starts. An
  * error of the AI provider after the start cannot change the status: it becomes a part of the stream.
  *
  * The action records no usage. The agent counts its tokens for this user, and RecordStepTokenUsage adds each step
  * to the budget when the step ends. A user who closes the stream ends the run before then(): the steps that ended
  * are in the budget, and the log has no line for the answer.
  *
- * After the last event of the run (then()), the action writes the log lines and gives the protocol the two values
- * of the `finish` part: `isComplete` and `tokensLeftToday`. A run that fails after the start writes a warning with
+ * After the last event of the run (then()), the action writes the log lines and gives the protocol the values of
+ * the `finish` part: `isComplete`, `tokensLeftToday`, and the share of the context limit that the context uses
+ * (ContextLimit, ADR 0022). The route has no stored conversation before Module 9, so the share is the share of this
+ * one question. A run that fails after the start writes a warning with
  * the user and the class of the exception (catch()).
  */
 class StreamQuestion
@@ -55,7 +58,9 @@ class StreamQuestion
 
                 LogAnswer::make()->handle($user, $answer);
 
-                $protocol->finishWith($answer->meta->is_complete, PrepareQuestion::tokensLeftToday($user));
+                $contextShare = ContextLimit::shareAfter($response);
+
+                $protocol->finishWith($answer->meta->is_complete, PrepareQuestion::tokensLeftToday($user), $contextShare, ContextLimit::isAlmostFull($contextShare));
             })
             ->catch(function (Throwable $exception) use ($user): void {
                 Log::warning('A streamed answer failed after the stream started.', [

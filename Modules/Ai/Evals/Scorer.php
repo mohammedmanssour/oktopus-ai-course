@@ -8,7 +8,7 @@ namespace Modules\Ai\Evals;
  *
  * A scorer class writes one method, compare(), which decides if a value is correct. The scorers of the Ai module
  * are in the Scorers folder: ExactMatch and Equals compare with the expected value, ContainsAll and ContainsNone
- * look for strings in a text, AtMost compares two numbers, and PlainText and MaxWords read the format of a text.
+ * look for strings in a text, AtMost and AtLeast compare two numbers, and PlainText and MaxWords read the format of a text.
  * The name of a scorer is the name of its field, so it is also the name of a column of ai:eval.
  *
  * A scorer reads the key of the output that has the name of its field. in() names a different key: two scorers

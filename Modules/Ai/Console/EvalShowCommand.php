@@ -64,6 +64,7 @@ class EvalShowCommand extends Command
         }
 
         $this->cases($run);
+        $this->turns($run);
 
         return self::SUCCESS;
     }
@@ -93,6 +94,48 @@ class EvalShowCommand extends Command
 
             if ($result->invocation_id !== null) {
                 $this->line(sprintf('  %-30s  %s. Read its steps with ai:context:show %s.', '', $this->steps($result->steps), $result->invocation_id));
+            }
+        }
+    }
+
+    /**
+     * The turns of each case that is a conversation: an eval that runs a conversation stores the tokens of each
+     * turn in the answer of the case, with the id of the conversation.
+     */
+    private function turns(EvalRun $run): void
+    {
+        $format = '  %4s  %5s  %10s  %8s  %6s  %5s';
+
+        foreach ($run->caseResults()->orderBy('id')->get() as $result) {
+            $turns = $result->answer['turns'] ?? null;
+
+            if (! is_array($turns) || $turns === []) {
+                continue;
+            }
+
+            $this->newLine();
+            $this->line(sprintf(
+                'Turns of %s: the last turn is %d%s.',
+                $result->case_id,
+                count($turns),
+                isset($result->answer['stop']) ? sprintf(', and the conversation stopped with the state %s', $result->answer['stop']) : '',
+            ));
+            $this->line(sprintf($format, 'Turn', 'Steps', 'First step', 'Input', 'Output', 'Limit'));
+
+            foreach ($turns as $turn) {
+                $this->line(sprintf(
+                    $format,
+                    $turn['turn'],
+                    $turn['steps'].(($turn['is_complete'] ?? true) ? '' : '!'),
+                    number_format((int) $turn['first_step_input_tokens']),
+                    number_format((int) $turn['input_tokens']),
+                    number_format((int) $turn['output_tokens']),
+                    number_format((float) ($turn['context_share'] ?? 0) * 100).'%',
+                ));
+            }
+
+            if (isset($result->answer['conversation_id'])) {
+                $this->line(sprintf('  Read the context of each turn with ai:context:conversation %s.', $result->answer['conversation_id']));
             }
         }
     }

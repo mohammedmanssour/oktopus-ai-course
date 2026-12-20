@@ -58,7 +58,34 @@ class ChatControllerTest extends TestCase
         $this->assertSame(['inputTokens' => 5400, 'outputTokens' => 180], array_intersect_key($finish['messageMetadata']['usage'], ['inputTokens' => 0, 'outputTokens' => 0]));
         $this->assertTrue($finish['messageMetadata']['isComplete']);
         $this->assertSame(10000 - 5580, $finish['messageMetadata']['tokensLeftToday']);
+        $this->assertSame(['contextShare' => 0.47, 'isAlmostFull' => false], $finish['messageMetadata']['conversation']);
         $this->assertSame('[DONE]', $done);
+    }
+
+    #[Test]
+    public function above_the_soft_threshold_of_the_context_limit_the_finish_part_says_that_the_conversation_is_almost_full(): void
+    {
+        SupportAgent::fake([$this->textResponse(self::AnswerText, 9700, 180)]);
+
+        $finish = array_slice($this->parts($this->chat(User::factory()->create())->assertOk()), -2)[0];
+
+        $this->assertIsArray($finish);
+        $this->assertSame(['contextShare' => 0.82, 'isAlmostFull' => true], $finish['messageMetadata']['conversation']);
+    }
+
+    #[Test]
+    public function a_turn_above_the_context_limit_gives_409_with_a_code_before_the_stream_and_before_the_budget_check(): void
+    {
+        config(['support.conversations.context_limit' => 100]);
+        SupportAgent::fake([$this->textResponse()]);
+        $user = User::factory()->create();
+        RecordTokenUsage::make()->handle($user, 9000, 1000);
+
+        $this->chat($user)
+            ->assertConflict()
+            ->assertExactJson(['message' => 'This conversation is full. Start a new conversation to ask your next question.', 'code' => 'conversation_full']);
+
+        SupportAgent::assertNeverPrompted();
     }
 
     #[Test]
