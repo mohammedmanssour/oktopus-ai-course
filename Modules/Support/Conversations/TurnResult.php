@@ -8,7 +8,8 @@ use Modules\Support\Data\AnswerData;
 /**
  * What one turn of a conversation script gave: the answer, and the tokens of its run. The input tokens of the
  * first step are the size of the context at the start of the turn: the instructions, the tool definitions, the
- * history, and the prompt.
+ * history after compaction, and the prompt. The turn also has what compaction removed from its first step, and the
+ * conversation summary that was made after it.
  */
 final readonly class TurnResult
 {
@@ -17,6 +18,8 @@ final readonly class TurnResult
      * @param  int  $firstStepInputTokens  the input tokens of the first step of the run
      * @param  int  $largestStepInputTokens  the input tokens of the largest step of the run
      * @param  float  $contextShare  the share of the context limit that the context uses after the turn (ContextLimit)
+     * @param  int  $removedCharacters  the characters of the history that compaction removed from the first step
+     * @param  ?SummaryAttempt  $summary  the conversation summary made after the turn; null when none was due
      */
     public function __construct(
         public int $turn,
@@ -24,12 +27,14 @@ final readonly class TurnResult
         public int $firstStepInputTokens,
         public int $largestStepInputTokens,
         public float $contextShare = 0.0,
+        public int $removedCharacters = 0,
+        public ?SummaryAttempt $summary = null,
     ) {}
 
     /**
      * @param  iterable<int, Step>  $steps  the steps of the run of the turn
      */
-    public static function of(int $turn, AnswerData $answer, iterable $steps, float $contextShare = 0.0): self
+    public static function of(int $turn, AnswerData $answer, iterable $steps, float $contextShare = 0.0, int $removedCharacters = 0, ?SummaryAttempt $summary = null): self
     {
         $inputs = [];
 
@@ -37,7 +42,7 @@ final readonly class TurnResult
             $inputs[] = $step->usage->inputTokens;
         }
 
-        return new self($turn, $answer, $inputs[0] ?? 0, $inputs === [] ? 0 : max($inputs), $contextShare);
+        return new self($turn, $answer, $inputs[0] ?? 0, $inputs === [] ? 0 : max($inputs), $contextShare, $removedCharacters, $summary);
     }
 
     /**

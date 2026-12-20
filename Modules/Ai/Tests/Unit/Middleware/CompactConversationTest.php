@@ -1,0 +1,233 @@
+<?php
+
+namespace Modules\Ai\Tests\Unit\Middleware;
+
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Collection;
+use Laravel\Ai\Gateway\StepResponse;
+use Laravel\Ai\Gateway\StepResult;
+use Laravel\Ai\Messages\AssistantMessage;
+use Laravel\Ai\Messages\Message;
+use Laravel\Ai\Messages\ToolResultMessage;
+use Laravel\Ai\Messages\UserMessage;
+use Laravel\Ai\PendingStep;
+use Laravel\Ai\Responses\Data\FinishReason;
+use Laravel\Ai\Responses\Data\Meta;
+use Laravel\Ai\Responses\Data\TextUsage;
+use Laravel\Ai\Responses\Data\ToolCall;
+use Laravel\Ai\Responses\Data\ToolResult;
+use Modules\Ai\Context\CompactedSteps;
+use Modules\Ai\Context\ContextSizes;
+use Modules\Ai\Context\SummaryMessage;
+use Modules\Ai\Context\Turns;
+use Modules\Ai\Middleware\CompactConversation;
+use Modules\Ai\Middleware\InspectContext;
+use Modules\Ai\Models\ContextStep;
+use PHPUnit\Framework\Attributes\Test;
+use Tests\TestCase;
+
+class CompactConversationTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private const string InvocationId = '019b2f61-0c4e-7a3b-9e11-5d2a7c8b4f10';
+
+    private const string Summary = "<conversation_summary>\nTurn 1: trip 150 had a final fare of 112.60 AED.\n</conversation_summary>";
+
+    #[Test]
+    public function a_history_with_no_old_turn_passes_unchanged(): void
+    {
+        $pending = $this->step($this->conversation(turns: 3));
+
+        $this->assertSame($pending, $this->passedOn($pending, new CompactConversation(keepTurns: 3)));
+        $this->assertSame(0, app(CompactedSteps::class)->removedCharacters(self::InvocationId, 1));
+    }
+
+    #[Test]
+    public function an_old_tool_result_gets_the_one_line_and_its_tool_call_stays(): void
+    {
+        $messages = $this->conversation(turns: 4);
+
+        $compacted = (new CompactConversation(keepTurns: 2))->compact($messages);
+        $turns = Turns::of($compacted);
+
+        $this->assertCount(5, $turns);
+        $this->assertSame(CompactConversation::RemovedResult, $this->results($turns[0])[0]->result);
+        $this->assertSame(CompactConversation::RemovedResult, $this->results($turns[1])[0]->result);
+        $this->assertSame('call-1', $this->results($turns[0])[0]->id);
+        $this->assertInstanceOf(AssistantMessage::class, $turns[0][1]);
+        $this->assertSame('LookupTrip', $turns[0][1]->toolCalls->first()->name);
+        $this->assertSame(['trip_id' => 101], $turns[0][1]->toolCalls->first()->arguments);
+        $this->assertSame('Trip 103: final fare 30.00 AED.', $this->results($turns[2])[0]->result);
+    }
+
+    #[Test]
+    public function the_kept_turns_and_the_current_turn_are_unchanged(): void
+    {
+        $messages = $this->conversation(turns: 6);
+
+        $compacted = (new CompactConversation(keepTurns: 2, summary: self::Summary, summaryThroughTurn: 2))->compact($messages);
+
+        // Turns 5 and 6 of the history are kept, and turn 7 of the current question is its own turn: the last nine messages.
+        $this->assertSame(array_slice($messages, -9), array_slice($compacted, -9));
+    }
+
+    #[Test]
+    public function with_a_summary_the_summarized_turns_are_gone_and_the_summary_is_first(): void
+    {
+        $messages = $this->conversation(turns: 6);
+
+        $compacted = (new CompactConversation(keepTurns: 2, summary: self::Summary, summaryThroughTurn: 3))->compact($messages);
+
+        $this->assertInstanceOf(SummaryMessage::class, $compacted[0]);
+        $this->assertSame(self::Summary, $compacted[0]->content);
+        $this->assertSame('What was the fare of trip 104?', $compacted[1]->content);
+        $this->assertInstanceOf(ToolResultMessage::class, $compacted[3]);
+        $this->assertSame(CompactConversation::RemovedResult, $compacted[3]->toolResults->first()->result);
+        $this->assertCount(4, Turns::of($compacted));
+    }
+
+    #[Test]
+    public function a_summary_never_removes_a_kept_turn(): void
+    {
+        $messages = $this->conversation(turns: 4);
+
+        $compacted = (new CompactConversation(keepTurns: 3, summary: self::Summary, summaryThroughTurn: 4))->compact($messages);
+
+        $this->assertSame('What was the fare of trip 102?', $compacted[1]->content);
+        $this->assertCount(4, Turns::of($compacted));
+    }
+
+    #[Test]
+    public function each_step_of_one_turn_gets_the_same_start(): void
+    {
+        $middleware = new CompactConversation(keepTurns: 2, summary: self::Summary, summaryThroughTurn: 2);
+        $history = $this->conversation(turns: 6);
+        $firstStep = $middleware->compact($history);
+        $secondStep = $middleware->compact([
+            ...$history,
+            new AssistantMessage('', new Collection([new ToolCall('call-7', 'LookupTrip', ['trip_id' => 107])])),
+            new ToolResultMessage(new Collection([new ToolResult('call-7', 'LookupTrip', ['trip_id' => 107], 'Trip 107.')])),
+        ]);
+
+        $this->assertEquals($firstStep, array_slice($secondStep, 0, count($firstStep)));
+    }
+
+    #[Test]
+    public function each_tool_call_keeps_its_result(): void
+    {
+        $compacted = (new CompactConversation(keepTurns: 1, summary: self::Summary, summaryThroughTurn: 2))->compact($this->conversation(turns: 6));
+
+        $calls = [];
+        $results = [];
+
+        foreach ($compacted as $message) {
+            if ($message instanceof AssistantMessage) {
+                array_push($calls, ...$message->toolCalls->map(fn (ToolCall $call): string => $call->id)->all());
+            }
+
+            if ($message instanceof ToolResultMessage) {
+                array_push($results, ...$message->toolResults->map(fn (ToolResult $result): string => $result->id)->all());
+            }
+        }
+
+        $this->assertSame(['call-3', 'call-4', 'call-5', 'call-6'], $calls);
+        $this->assertSame($calls, $results);
+    }
+
+    #[Test]
+    public function the_step_gets_the_compacted_messages_and_the_inspector_records_what_was_removed(): void
+    {
+        config(['inspector.enabled' => true]);
+        $messages = $this->conversation(turns: 6);
+        $middleware = new CompactConversation(keepTurns: 2, summary: self::Summary, summaryThroughTurn: 2);
+        $response = new StepResponse('Trip 107 cost 25.00 AED.', [], FinishReason::Stop, new TextUsage(3100, 40), new Meta('anthropic', 'claude-sonnet-5-5'));
+        $inspector = new InspectContext('Modules\Support\Agents\SupportAgent');
+
+        $passed = $this->passedOn($this->step($messages), $middleware);
+        $middleware->handle($this->step($messages), fn (PendingStep $step): StepResult => $inspector->handle($step, fn (): StepResult => new StepResult($response)))->response();
+
+        $removed = ContextSizes::measure(null, [], $messages)->total() - ContextSizes::measure(null, [], $passed->messages)->total();
+        $this->assertEquals($middleware->compact($messages), $passed->messages);
+        $this->assertGreaterThan(0, $removed);
+
+        $row = ContextStep::query()->sole();
+        $this->assertSame($removed, $row->removed_characters);
+        $this->assertSame(2, $row->summary_through_turn);
+        $this->assertSame(mb_strlen(self::Summary), $row->contextSizes()->conversationSummary);
+    }
+
+    /**
+     * The step that the middleware gives to the next layer.
+     */
+    private function passedOn(PendingStep $pending, CompactConversation $middleware): PendingStep
+    {
+        $passed = null;
+
+        $middleware->handle($pending, function (PendingStep $step) use (&$passed): StepResult {
+            $passed = $step;
+
+            return StepResult::stop();
+        });
+
+        $this->assertInstanceOf(PendingStep::class, $passed);
+
+        return $passed;
+    }
+
+    /**
+     * @param  list<Message>  $messages
+     */
+    private function step(array $messages): PendingStep
+    {
+        return new PendingStep(
+            number: 1,
+            isFinalStep: false,
+            provider: 'anthropic',
+            model: 'claude-sonnet-5-5',
+            instructions: 'You are the support assistant of Oktopus.',
+            messages: $messages,
+            tools: [],
+            schema: null,
+            options: null,
+            invocationId: self::InvocationId,
+        );
+    }
+
+    /**
+     * A history of turns, each with one tool call and its result, and the question of the next turn. Turn n asks
+     * about trip 100 + n.
+     *
+     * @return list<Message>
+     */
+    private function conversation(int $turns): array
+    {
+        $messages = [];
+
+        for ($turn = 1; $turn <= $turns; $turn++) {
+            $trip = 100 + $turn;
+            $messages[] = new UserMessage("What was the fare of trip {$trip}?");
+            $messages[] = new AssistantMessage('', new Collection([new ToolCall("call-{$turn}", 'LookupTrip', ['trip_id' => $trip])]));
+            $messages[] = new ToolResultMessage(new Collection([new ToolResult("call-{$turn}", 'LookupTrip', ['trip_id' => $trip], sprintf('Trip %d: final fare %d.00 AED.', $trip, $turn * 10))]));
+            $messages[] = new AssistantMessage(sprintf('The final fare of trip %d was %d.00 AED.', $trip, $turn * 10));
+        }
+
+        $messages[] = new UserMessage('What was the fare of trip '.(101 + $turns).'?');
+
+        return $messages;
+    }
+
+    /**
+     * The tool results of the third message of a turn.
+     *
+     * @param  list<Message>  $turn
+     * @return list<ToolResult>
+     */
+    private function results(array $turn): array
+    {
+        $message = $turn[2];
+        $this->assertInstanceOf(ToolResultMessage::class, $message);
+
+        return array_values($message->toolResults->all());
+    }
+}

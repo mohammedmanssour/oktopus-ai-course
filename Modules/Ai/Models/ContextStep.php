@@ -30,6 +30,8 @@ use Modules\Ai\database\factories\ContextStepFactory;
  * @property string $model
  * @property bool $is_final_step true for the last step that the step limit permits
  * @property bool $limited true when LimitContext ended the run in this step, at the context limit
+ * @property int $removed_characters the characters of the history that CompactConversation removed from this step
+ * @property ?int $summary_through_turn the last turn that the conversation summary of this step covers, or null
  * @property ?string $finish_reason why the model stopped: `tool_calls`, `stop`, `length`; null for a step that failed
  * @property ?string $error the class of the exception of a step that failed
  * @property int $input_tokens
@@ -65,6 +67,8 @@ class ContextStep extends Model
         'model',
         'is_final_step',
         'limited',
+        'removed_characters',
+        'summary_through_turn',
         'finish_reason',
         'error',
         'input_tokens',
@@ -85,6 +89,8 @@ class ContextStep extends Model
         return [
             'is_final_step' => 'boolean',
             'limited' => 'boolean',
+            'removed_characters' => 'integer',
+            'summary_through_turn' => 'integer',
             'tools_offered' => 'array',
             'tool_calls' => 'array',
             'sizes' => 'array',

@@ -34,6 +34,34 @@ return [
          * `isAlmostFull` true, and the client warns the user.
          */
         'warn_at' => (float) env('SUPPORT_CONTEXT_WARN_AT', 0.8),
+
+        /*
+         * The newest turns of the history that compaction keeps whole: each word and each tool result
+         * (CompactConversation, ADR 0023). A follow-up question, such as "and the one before it?", needs them.
+         * Measured on the script omar-long: with 3, each follow-up question of the script (turns 11, 12, and 18)
+         * found the turn that it refers to in the kept turns, and the context at turn 25 was 8,815 input tokens.
+         * Each kept turn costs its tool results in each step, so measure again before you make it larger.
+         */
+        'keep_turns' => (int) env('SUPPORT_CONVERSATION_KEEP_TURNS', 3),
+
+        /*
+         * The threshold of a conversation summary, as a share of the context limit. After a turn, when the
+         * estimate of the next first step is at or above it, SummarizeConversation summarizes the old turns that
+         * have no summary yet. Measured on the script omar-long: with 0.75, a summary was requested after 18 of 25
+         * turns. The record of facts grows with each summary, so from turn 10 the context stayed above 0.75, and
+         * a summary was due after most turns. A value near warn_at leaves no room before the warning.
+         */
+        'summarize_at' => (float) env('SUPPORT_CONVERSATION_SUMMARIZE_AT', 0.75),
+
+        /*
+         * The model that writes the conversation summary (ConversationSummaryAgent). The summary is a cost of
+         * Oktopus, not of the daily token budget of the user. Measured on the eval conversation: with
+         * claude-haiku-5-5, three runs passed each check, and 50 of 55 summaries passed the rules, for
+         * approximately $0.01 for each run of omar-long. With claude-sonnet-5-5, each summary passed, but the
+         * summaries cost $0.20 for one run, and the record had 48 facts in place of 26. Run ai:eval conversation
+         * with the two models again before you change this value.
+         */
+        'summary_model' => env('SUPPORT_CONVERSATION_SUMMARY_MODEL', 'claude-haiku-5-5'),
     ],
 
     'tools' => [

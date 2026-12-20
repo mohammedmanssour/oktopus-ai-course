@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Laravel\Ai\Contracts\Agent;
 use Modules\Shared\Support\Money;
+use Modules\Support\Agents\ConversationSummaryAgent;
 use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Agents\SupportRequestTriageAgent;
 
@@ -27,6 +28,7 @@ abstract class TestCase extends BaseTestCase
     public const array Agents = [
         SupportAgent::class,
         SupportRequestTriageAgent::class,
+        ConversationSummaryAgent::class,
     ];
 
     protected function setUp(): void

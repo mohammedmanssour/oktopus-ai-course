@@ -3,16 +3,19 @@
 namespace Modules\Support\Actions;
 
 use Closure;
+use Illuminate\Support\Facades\Log;
 use Laravel\Ai\Responses\StreamableAgentResponse;
 use Laravel\Ai\Responses\StreamedAgentResponse;
 use LogicException;
 use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
+use Modules\Ai\Context\CompactedSteps;
 use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Conversations\ContextLimit;
 use Modules\Support\Conversations\Conversation;
 use Modules\Support\Conversations\ConversationRun;
 use Modules\Support\Conversations\ConversationScript;
+use Modules\Support\Conversations\SummaryAttempt;
 use Modules\Support\Conversations\TurnResult;
 use Modules\Support\Data\AnswerData;
 use Modules\Support\Enums\ConversationStop;
@@ -21,6 +24,8 @@ use Modules\Support\Exceptions\AiProviderUnavailableException;
 use Modules\Support\Exceptions\ConversationFullException;
 use Modules\Support\Exceptions\TokenBudgetExceededException;
 use Modules\Support\Prompts\QuestionPrompt;
+use Modules\Users\Enums\Channel;
+use Modules\Users\Models\User;
 use Throwable;
 
 /**
@@ -34,6 +39,11 @@ use Throwable;
  *
  * Before each turn, the run checks the context limit, as PrepareQuestion does (ContextLimit, ADR 0022): a turn
  * whose first step is above the limit does not run, and the run ends with the state "conversation full".
+ *
+ * After each turn, the run makes the conversation summary when one is due (SummarizeConversation, ADR 0023). In the
+ * chat, the summary runs after the turn, and a fast user can start the next turn first. Here it runs between two
+ * turns, so each replay of a script gets its summaries at the same turns. A summary that fails does not stop the
+ * run: the next turn runs with the first stage of compaction.
  *
  * Without the budget, the run uses no daily token budget, as an eval. With the budget, each step counts for the
  * user of the script, and the run checks the budget before each turn, as PrepareQuestion does: the run then ends
@@ -91,8 +101,16 @@ class RunConversationScript
             }
 
             $response = self::responseOf($stream);
-            $results[] = $result = TurnResult::of($index + 1, AnswerData::fromAgentResponse($response, SupportAgent::MaxSteps), $response->steps, ContextLimit::shareAfter($response));
             $conversation = $conversation->after($prompt, $response);
+
+            $results[] = $result = TurnResult::of(
+                $index + 1,
+                AnswerData::fromAgentResponse($response, SupportAgent::MaxSteps),
+                $response->steps,
+                ContextLimit::shareAfter($response),
+                app(CompactedSteps::class)->removedCharacters($response->invocationId, 0),
+                self::summarize($user, $script->channel, $conversation),
+            );
 
             if ($afterTurn !== null && $afterTurn($result) === false && $index + 1 < count($scriptTurns)) {
                 return new ConversationRun($conversation->id, $results, count($scriptTurns), ConversationStop::Caller);
@@ -100,6 +118,28 @@ class RunConversationScript
         }
 
         return new ConversationRun($conversation->id, $results, count($scriptTurns));
+    }
+
+    /**
+     * The conversation summary after a turn, when one is due. An error of the AI provider does not stop the
+     * conversation: the log has the conversation and the class of the exception, and the next turn tries again.
+     */
+    private static function summarize(User $user, Channel $channel, Conversation $conversation): ?SummaryAttempt
+    {
+        if (! SummarizeConversation::isDue($user, $channel, $conversation)) {
+            return null;
+        }
+
+        try {
+            return SummarizeConversation::make()->handle($conversation);
+        } catch (AiProviderTimeoutException|AiProviderUnavailableException $exception) {
+            Log::warning('The conversation summary failed at the AI provider. The conversation continues without it.', [
+                'conversation_id' => $conversation->id,
+                'exception' => $exception::class,
+            ]);
+
+            return null;
+        }
     }
 
     /**

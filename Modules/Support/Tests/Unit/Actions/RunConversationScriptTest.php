@@ -3,15 +3,19 @@
 namespace Modules\Support\Tests\Unit\Actions;
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Log;
 use Laravel\Ai\Exceptions\ProviderConnectionException;
+use Laravel\Ai\Exceptions\ProviderOverloadedException;
 use Laravel\Ai\Responses\Data\ToolCall;
 use Modules\Ai\Models\ContextStep;
 use Modules\Support\Actions\RunConversationScript;
+use Modules\Support\Agents\ConversationSummaryAgent;
 use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Conversations\ContextLimit;
 use Modules\Support\Conversations\ConversationScript;
 use Modules\Support\Conversations\TurnResult;
 use Modules\Support\Enums\ConversationStop;
+use Modules\Support\Exceptions\AiProviderUnavailableException;
 use Modules\Support\Models\QuestionTokenUsage;
 use Modules\Support\Prompts\QuestionPrompt;
 use Modules\Support\Tests\Support\MakesAnswers;
@@ -165,6 +169,38 @@ class RunConversationScriptTest extends TestCase
     /**
      * Turn 1 reads the trip and answers. Turns 2 and 3 answer from the history.
      */
+    #[Test]
+    public function a_conversation_summary_is_made_between_two_turns_and_the_next_turn_reads_it(): void
+    {
+        config(['support.conversations.keep_turns' => 1, 'support.conversations.summarize_at' => 0.0]);
+        $this->fakeThreeTurns();
+        ConversationSummaryAgent::fake(fn (): array => ['facts' => ['Turn 1: the final fare was 46.07 AED.'], 'wishes' => [], 'open_questions' => [], 'text' => 'The rider asks about a trip.']);
+
+        $run = RunConversationScript::make()->handle($this->script);
+
+        $this->assertSame([null, 1, 2], array_map(fn (TurnResult $turn): ?int => $turn->summary?->summary?->through_turn, $run->turns));
+        $this->assertCount(2, $run->summaries());
+        $this->assertSame(0, $run->turns[1]->removedCharacters);
+        $this->assertGreaterThan(0, $run->turns[2]->removedCharacters);
+        $this->assertSame(1, ContextStep::query()->where('turn', 3)->value('summary_through_turn'));
+    }
+
+    #[Test]
+    public function a_summary_that_fails_at_the_ai_provider_does_not_stop_the_conversation(): void
+    {
+        config(['support.conversations.keep_turns' => 1, 'support.conversations.summarize_at' => 0.0]);
+        $this->fakeThreeTurns();
+        ConversationSummaryAgent::fake(fn () => throw ProviderOverloadedException::forProvider('anthropic'));
+        $log = Log::spy();
+
+        $run = RunConversationScript::make()->handle($this->script);
+
+        $this->assertNull($run->stop);
+        $this->assertSame(3, $run->lastTurn());
+        $this->assertSame([], $run->summaries());
+        $log->shouldHaveReceived('warning')->twice()->withArgs(fn (string $message, array $context): bool => str_contains($message, 'The conversation summary failed') && $context['exception'] === AiProviderUnavailableException::class);
+    }
+
     private function fakeThreeTurns(): void
     {
         SupportAgent::fake([

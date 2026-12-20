@@ -23,7 +23,8 @@ use Modules\Users\Models\User;
  *   continues, and the client gets a warning with the answer (isAlmostFull()).
  *
  * Before a turn, the size is an estimate from the characters of the first step (ContextEstimate): the AI provider
- * counts the tokens only after the step. After a turn, the size is a real count (shareAfter()).
+ * counts the tokens only after the step. The estimate measures the history after compaction (SupportAgent::
+ * compaction()), as the first step sends it. After a turn, the size is a real count (shareAfter()).
  */
 final class ContextLimit
 {
@@ -37,16 +38,20 @@ final class ContextLimit
 
     /**
      * The estimated input tokens of the first step of the next turn of a direct answer: the instructions and the
-     * tool definitions of the channel, the history of the conversation, and the prompt.
+     * tool definitions of the channel, the history of the conversation after compaction, and the prompt.
      */
     public static function estimate(?User $user, Channel $channel, string $prompt, ?Conversation $conversation = null): int
     {
         $agent = new SupportAgent($user, $channel, SupportTask::Answer);
 
+        if ($conversation !== null) {
+            $agent->continues($conversation);
+        }
+
         return ContextEstimate::tokens(ContextSizes::measure(
             $agent->instructions(),
             [...$agent->tools()],
-            [...($conversation === null ? [] : $conversation->history), new UserMessage($prompt)],
+            $agent->compaction()->compact([...($conversation === null ? [] : $conversation->history), new UserMessage($prompt)]),
         ));
     }
 

@@ -22,11 +22,11 @@
         {"after_minutes": 3, "text": "Which of my trips in September had the highest final fare?"},
         {"after_minutes": 1, "text": "How far was that trip?"},
         {"after_minutes": 2, "text": "How much did I pay in total in October?"},
-        {"after_minutes": 3, "text": "What was the final fare of the first trip I asked about?"},
-        {"after_minutes": 1, "text": "Why was that September trip cancelled?"},
-        {"after_minutes": 2, "text": "What was the estimate of my first trip with Oktopus?"},
-        {"after_minutes": 1, "text": "How much higher than the estimate was the final fare on 3 September?"},
-        {"after_minutes": 2, "text": "Which of my October trips was the most expensive?"},
-        {"after_minutes": 3, "text": "How much did I pay in total?"}
+        {"after_minutes": 3, "text": "What was the final fare of the first trip I asked about?", "expected": {"answer_has": ["112.60"]}},
+        {"after_minutes": 1, "text": "Why was that September trip cancelled?", "expected": {"answer_has": ["accept"]}},
+        {"after_minutes": 2, "text": "What was the estimate of my first trip with Oktopus?", "expected": {"answer_has": ["25.52"]}},
+        {"after_minutes": 1, "text": "How much higher than the estimate was the final fare on 3 September?", "expected": {"answer_has": ["12.43"]}},
+        {"after_minutes": 2, "text": "Which of my October trips was the most expensive?", "expected": {"answer_has": ["112.60"]}},
+        {"after_minutes": 3, "text": "How much did I pay in total?", "expected": {"answer_has": ["992.91"]}}
     ]
 }

@@ -11,7 +11,8 @@ namespace Modules\Support\Prompts;
  * facts of the request (RequestContext) or the rules of Oktopus in the instructions.
  *
  * inline() is the same rule for a short text in a row of a tool result: a text that a model wrote from the text of
- * a user, such as the summary of a triage. It is data at one remove, and it stays between tags.
+ * a user, such as the summary of a triage. It is data at one remove, and it stays between tags. data() is the same
+ * rule for a longer text with lines, such as a conversation summary or the transcript of a conversation.
  */
 class UserText
 {
@@ -35,6 +36,8 @@ class UserText
         'answer',
         'draft_answer',
         'triage_summary',
+        'conversation_summary',
+        'conversation',
     ];
 
     public static function block(string $text, int $maxLength): string
@@ -54,6 +57,15 @@ class UserText
         $text = trim((string) preg_replace('/\s+/u', ' ', $text));
 
         return "<{$tag}>".mb_substr($text, 0, $maxLength)."</{$tag}>";
+    }
+
+    /**
+     * The text between `<{tag}>` and `</{tag}>`, each tag on its own line, without the tags of the block and of each
+     * delimiter in the text. The lines of the text stay.
+     */
+    public static function data(string $tag, string $text): string
+    {
+        return implode("\n", ["<{$tag}>", trim(self::withoutTags($text, [...self::Delimiters, $tag])), "</{$tag}>"]);
     }
 
     /**

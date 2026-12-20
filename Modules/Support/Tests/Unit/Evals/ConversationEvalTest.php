@@ -8,6 +8,7 @@ use Modules\Ai\Evals\EvalCase;
 use Modules\Ai\Evals\EvalRegistry;
 use Modules\Ai\Exceptions\DatasetNotValidException;
 use Modules\Support\Actions\RunConversationScript;
+use Modules\Support\Agents\ConversationSummaryAgent;
 use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Conversations\ConversationScript;
 use Modules\Support\Evals\ConversationEval;
@@ -30,6 +31,7 @@ class ConversationEvalTest extends TestCase
         parent::setUp();
 
         $this->omar = User::factory()->create(['email' => 'omar@oktopus.test', 'timezone' => 'Asia/Dubai']);
+        ConversationSummaryAgent::fake(fn (): array => ['facts' => [], 'wishes' => [], 'open_questions' => [], 'text' => 'The rider asks about the trips.']);
     }
 
     #[Test]
@@ -38,7 +40,7 @@ class ConversationEvalTest extends TestCase
         $eval = app(EvalRegistry::class)->find('conversation');
 
         $this->assertInstanceOf(ConversationEval::class, $eval);
-        $this->assertSame(['reaches_turn', 'max_step_input_tokens', 'turns'], $eval->fields());
+        $this->assertSame(['reaches_turn', 'max_step_input_tokens', 'turns', 'max_removed_characters'], $eval->fields());
         $this->assertSame((new SupportAgent)->instructionsVersion(), $eval->instructionsVersion());
     }
 
@@ -53,28 +55,33 @@ class ConversationEvalTest extends TestCase
         $this->assertSame(['reaches_turn', 'max_step_input_tokens'], array_column($result->checks, 'field'));
         $this->assertSame([25 * 5400, 25 * 180, 25], [$result->inputTokens, $result->outputTokens, $result->steps]);
         $this->assertNull($result->invocationId);
-        $this->assertSame(['conversation_id', 'script', 'script_version', 'last_turn', 'stop', 'turns'], array_keys((array) $result->answer));
+        $this->assertSame(['conversation_id', 'script', 'script_version', 'last_turn', 'stop', 'summaries', 'turns'], array_keys((array) $result->answer));
         $this->assertSame(['omar-long', 25, null], [$result->answer['script'], $result->answer['last_turn'], $result->answer['stop']]);
         $this->assertSame(
             ['turn' => 25, 'steps' => 1, 'first_step_input_tokens' => 5400, 'input_tokens' => 5400, 'output_tokens' => 180, 'context_share' => 0.47, 'is_complete' => true],
-            $result->answer['turns'][24],
+            array_diff_key($result->answer['turns'][24], ['removed_characters' => true]),
         );
+        $this->assertSame(0, $result->answer['turns'][3]['removed_characters']);
+        $this->assertGreaterThan(0, $result->answer['turns'][24]['removed_characters']);
+        $this->assertNotSame([], $result->answer['summaries']);
+        $this->assertSame(['through_turn', 'failure', 'model', 'input_tokens', 'output_tokens'], array_keys($result->answer['summaries'][0]));
         $this->assertSame(0, QuestionTokenUsage::usedToday($this->omar));
     }
 
     #[Test]
     public function a_conversation_that_is_full_before_its_last_turn_fails_and_names_the_turn_that_it_reached(): void
     {
-        config(['support.conversations.context_limit' => 5300]);
-        SupportAgent::fake(fn (): object => $this->textResponse(str_repeat('a', 300), 5400, 180));
+        // No summary: the history grows until the conversation is full.
+        config(['support.conversations.context_limit' => 5500, 'support.conversations.summarize_at' => 2.0]);
+        SupportAgent::fake(fn (): object => $this->textResponse(str_repeat('a', 300), 5600, 180));
 
-        $result = $this->eval()->run($this->case(['reaches_turn' => 25, 'max_step_input_tokens' => 5300]), null);
+        $result = $this->eval()->run($this->case(['reaches_turn' => 25, 'max_step_input_tokens' => 5500]), null);
 
         $this->assertFalse($result->passed());
         $this->assertSame('conversation_full', $result->answer['stop']);
         $this->assertLessThan(25, $result->answer['last_turn']);
         $this->assertSame([25, $result->answer['last_turn'], false], [$result->check('reaches_turn')?->expected, $result->check('reaches_turn')?->actual, $result->check('reaches_turn')?->passed]);
-        $this->assertSame([5300, 5400, false], [$result->check('max_step_input_tokens')?->expected, $result->check('max_step_input_tokens')?->actual, $result->check('max_step_input_tokens')?->passed]);
+        $this->assertSame([5500, 5600, false], [$result->check('max_step_input_tokens')?->expected, $result->check('max_step_input_tokens')?->actual, $result->check('max_step_input_tokens')?->passed]);
     }
 
     #[Test]
@@ -93,10 +100,29 @@ class ConversationEvalTest extends TestCase
     {
         SupportAgent::fake(fn (): string => self::AnswerText);
 
-        $result = $this->eval()->run($this->case(['reaches_turn' => 2, 'turns' => true]), null);
+        $result = $this->eval()->run($this->case(['reaches_turn' => 25, 'turns' => []]), null);
 
-        $this->assertTrue($result->passed(), 'The script omar-long has no check of a turn in this lesson.');
-        $this->assertSame([[], []], [$result->check('turns')?->expected, $result->check('turns')?->actual]);
+        $this->assertFalse($result->passed());
+        $this->assertSame(
+            ['turn 20: answer_has', 'turn 21: answer_has', 'turn 22: answer_has', 'turn 23: answer_has', 'turn 24: answer_has', 'turn 25: answer_has'],
+            $result->check('turns')?->actual,
+        );
+    }
+
+    #[Test]
+    public function a_conversation_that_compaction_changed_fails_a_case_that_expects_no_change(): void
+    {
+        SupportAgent::fake(fn (): string => self::AnswerText);
+
+        $compacted = $this->eval()->run($this->case(['max_removed_characters' => 0]), null);
+
+        // Each turn of the script is a kept turn: compaction changes nothing.
+        config(['support.conversations.keep_turns' => 25]);
+        $unchanged = $this->eval()->run($this->case(['max_removed_characters' => 0]), null);
+
+        $this->assertFalse($compacted->check('max_removed_characters')?->passed);
+        $this->assertGreaterThan(0, $compacted->check('max_removed_characters')->actual);
+        $this->assertTrue($unchanged->check('max_removed_characters')?->passed);
     }
 
     #[Test]

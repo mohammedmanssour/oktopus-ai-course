@@ -12,6 +12,7 @@ use Laravel\Ai\PendingStep;
 use Laravel\Ai\Responses\Data\ToolCall;
 use Laravel\Ai\Streaming\Events\ToolResult;
 use Modules\Ai\Middleware\AnswerOnTheLastStep;
+use Modules\Ai\Middleware\CompactConversation;
 use Modules\Ai\Middleware\InspectContext;
 use Modules\Ai\Middleware\LimitContext;
 use Modules\Ai\Models\ContextStep;
@@ -21,6 +22,7 @@ use Modules\Support\Conversations\ContextLimit;
 use Modules\Support\Conversations\Conversation;
 use Modules\Support\Data\AnswerData;
 use Modules\Support\Enums\SupportTask;
+use Modules\Support\Models\ConversationSummary;
 use Modules\Support\Prompts\UserText;
 use Modules\Support\Tests\Support\MakesAnswers;
 use Modules\Support\Tools\ListTrips;
@@ -157,14 +159,26 @@ class SupportAgentTest extends TestCase
     }
 
     #[Test]
-    public function on_the_last_step_it_answers_and_calls_no_tool_and_the_context_inspector_is_the_last_middleware(): void
+    public function on_the_last_step_it_answers_and_calls_no_tool_and_compaction_comes_before_the_limit_and_the_inspector(): void
     {
         $middleware = (new SupportAgent)->middleware();
 
-        $this->assertCount(3, $middleware);
+        $this->assertCount(4, $middleware);
         $this->assertInstanceOf(AnswerOnTheLastStep::class, $middleware[0]);
-        $this->assertEquals(new LimitContext(ContextLimit::tokens()), $middleware[1]);
-        $this->assertInstanceOf(InspectContext::class, $middleware[2]);
+        $this->assertEquals(new CompactConversation((int) config('support.conversations.keep_turns')), $middleware[1]);
+        $this->assertEquals(new LimitContext(ContextLimit::tokens()), $middleware[2]);
+        $this->assertInstanceOf(InspectContext::class, $middleware[3]);
+    }
+
+    #[Test]
+    public function the_compaction_of_a_conversation_has_its_newest_summary(): void
+    {
+        $conversation = Conversation::start();
+        $summary = ConversationSummary::factory()->create(['conversation_id' => $conversation->id, 'through_turn' => 6]);
+        ConversationSummary::factory()->create(['through_turn' => 9]);
+
+        $this->assertEquals(new CompactConversation(3, $summary->block(), 6), (new SupportAgent)->continues($conversation)->compaction());
+        $this->assertEquals(new CompactConversation(3), (new SupportAgent)->continues(Conversation::start())->compaction());
     }
 
     #[Test]

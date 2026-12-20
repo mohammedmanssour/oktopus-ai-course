@@ -64,7 +64,7 @@ class InspectContextTest extends TestCase
         $this->assertSame([14633, 180, 0, 0], [$row->input_tokens, $row->output_tokens, $row->cache_read_tokens, $row->cache_write_tokens]);
         $this->assertSame([], $row->tools_offered);
         $this->assertSame(['ListTrips', 'ListTrips'], $row->tool_calls);
-        $this->assertSame(['instructions' => 33, 'tool_definitions' => 0, 'output_schema' => 0, 'user_messages' => 19, 'assistant_messages' => 0, 'tool_results' => [], 'history_messages' => 0, 'history_tool_results' => 0], $row->sizes);
+        $this->assertSame(['instructions' => 33, 'tool_definitions' => 0, 'output_schema' => 0, 'user_messages' => 19, 'assistant_messages' => 0, 'tool_results' => [], 'history_messages' => 0, 'history_tool_results' => 0, 'conversation_summary' => 0], $row->sizes);
     }
 
     #[Test]
@@ -173,7 +173,7 @@ class InspectContextTest extends TestCase
             $this->assertSame(ProviderConnectionException::class, $row->error);
             $this->assertNull($row->finish_reason);
             $this->assertSame([0, 0], [$row->input_tokens, $row->output_tokens]);
-            $this->assertSame(['instructions' => 33, 'tool_definitions' => 0, 'output_schema' => 0, 'user_messages' => 19, 'assistant_messages' => 0, 'tool_results' => [], 'history_messages' => 0, 'history_tool_results' => 0], $row->sizes);
+            $this->assertSame(['instructions' => 33, 'tool_definitions' => 0, 'output_schema' => 0, 'user_messages' => 19, 'assistant_messages' => 0, 'tool_results' => [], 'history_messages' => 0, 'history_tool_results' => 0, 'conversation_summary' => 0], $row->sizes);
         }
     }
 

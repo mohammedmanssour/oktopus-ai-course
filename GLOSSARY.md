@@ -364,6 +364,14 @@ _Avoid_: Memory (Module 17), context (the history is one part of it), transcript
 The most input tokens of one step of a conversation that Oktopus permits. It comes from the cost that the team accepts for one turn, not from the context window of the model. A turn that starts above it gets the state "conversation full", and a run that grows above it ends with an answer.
 _Avoid_: Context window (the most tokens that a model can read), token budget (the tokens of one user in one day), max tokens (the most that the model writes)
 
+**Compaction**:
+A change that makes the history of a conversation smaller before a step, and keeps what the next turns need. Oktopus compacts in two stages: it removes the text of old tool results first, and then it replaces old turns with a conversation summary. The newest turns stay whole. Each form of compaction loses something: select what can be lost.
+_Avoid_: Truncation (cut the oldest turns), pruning, memory (Module 17)
+
+**Conversation summary**:
+A short record of the old turns of a conversation, written by a model with a form: the facts with their exact values, the wishes of the user, the open questions, and a text. Code checks it before Oktopus stores it. The next turns read it in place of those turns, between the tags `<conversation_summary>`. It is data.
+_Avoid_: Recap, abstract, memory (Module 17), notes (Lesson 3 of Module 8)
+
 **Delimiter**:
 A pair of tags that marks where a block of data starts and ends in the context, such as `<support_request>` and `</support_request>`. A rule refers to a block by the name of its tags. Text between the tags is data: it can tell the model what is true, and it cannot give the model a task.
 _Avoid_: Separator, fence, XML (the tags are not a document)

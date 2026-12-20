@@ -14,6 +14,7 @@ use Modules\Support\Actions\RunConversationScript;
 use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Conversations\ConversationRun;
 use Modules\Support\Conversations\ConversationScript;
+use Modules\Support\Conversations\SummaryAttempt;
 use Modules\Support\Conversations\TurnResult;
 use Modules\Support\Enums\ConversationStop;
 use Modules\Support\Exceptions\ConversationScriptNotValidException;
@@ -28,10 +29,13 @@ use Modules\Support\Exceptions\ConversationScriptNotValidException;
  * - `turns`: each check of each turn of the script passed. A turn of a script can have the checks `answer_has`,
  *   `answer_lacks`, and `tools`, as a case of the eval `assistant`. The actual value names each check that failed,
  *   with its turn: `turn 20: answer_has`. A turn that did not run has no check: `reaches_turn` scores it.
+ * - `max_removed_characters`: compaction removed no more characters than this number from the first steps of the
+ *   conversation (ADR 0023). A short conversation must be sent unchanged: its case expects 0.
  *
  * One case is many requests: each turn has one step or more. The command ai:eval counts cases and checks its cost
  * limit between two cases, so the eval checks the same limit after each turn (evals.max_cost_per_run_usd): a
- * conversation that reaches it stops, and `reaches_turn` fails.
+ * conversation that reaches it stops, and `reaches_turn` fails. The cost of a turn includes the conversation summary
+ * that was made after it, at the price of its model.
  *
  * The eval uses no daily token budget. It reads the user from the database, so it runs only with the demo data.
  */
@@ -40,7 +44,7 @@ final class ConversationEval implements AgentEval
     public const string DatasetPath = 'resources/evals/conversation.json';
 
     /** @var list<string> */
-    public const array Fields = ['reaches_turn', 'max_step_input_tokens', 'turns'];
+    public const array Fields = ['reaches_turn', 'max_step_input_tokens', 'turns', 'max_removed_characters'];
 
     /** @var list<string> the checks that a turn of a script can have */
     public const array TurnChecks = ['answer_has', 'answer_lacks', 'tools'];
@@ -86,7 +90,8 @@ final class ConversationEval implements AgentEval
         $costUsd = 0.0;
 
         $run = RunConversationScript::make()->handle($script, $model, afterTurn: function (TurnResult $turn) use ($model, $maxCost, &$costUsd): bool {
-            $costUsd += $this->pricing->cost($model, $turn->answer->meta->input_tokens, $turn->answer->meta->output_tokens);
+            $costUsd += $this->pricing->cost($model, $turn->answer->meta->input_tokens, $turn->answer->meta->output_tokens)
+                + ($turn->summary === null ? 0.0 : $this->pricing->cost($turn->summary->model, $turn->summary->inputTokens, $turn->summary->outputTokens));
 
             return $costUsd < $maxCost;
         });
@@ -155,6 +160,7 @@ final class ConversationEval implements AgentEval
                 'reaches_turn' => Check::atLeast($field, (int) $case->expected[$field], $run->lastTurn()),
                 'max_step_input_tokens' => Check::atMost($field, (int) $case->expected[$field], $run->largestStepInputTokens()),
                 'turns' => new Check($field, [], $failed = self::failedTurnChecks($script, $run), $failed === []),
+                'max_removed_characters' => Check::atMost($field, (int) $case->expected[$field], $run->removedCharacters()),
             };
         }
 
@@ -189,8 +195,9 @@ final class ConversationEval implements AgentEval
     }
 
     /**
-     * What the conversation did, as the run stores it: the turn that it reached, why it stopped, and the tokens of
-     * each turn. The text of each answer stays out: 25 answers of one rider are not a row of an eval.
+     * What the conversation did, as the run stores it: the turn that it reached, why it stopped, the tokens of each
+     * turn, its compaction, and the conversation summaries. The text of each answer and of each summary stays out:
+     * 25 answers of one rider are not a row of an eval.
      *
      * @return array<string, mixed>
      */
@@ -202,6 +209,13 @@ final class ConversationEval implements AgentEval
             'script_version' => $script->version,
             'last_turn' => $run->lastTurn(),
             'stop' => $run->stop?->value,
+            'summaries' => array_map(fn (SummaryAttempt $attempt): array => [
+                'through_turn' => $attempt->summary?->through_turn,
+                'failure' => $attempt->failure,
+                'model' => $attempt->model,
+                'input_tokens' => $attempt->inputTokens,
+                'output_tokens' => $attempt->outputTokens,
+            ], $run->summaries()),
             'turns' => array_map(fn (TurnResult $turn): array => [
                 'turn' => $turn->turn,
                 'steps' => $turn->answer->meta->steps,
@@ -210,6 +224,7 @@ final class ConversationEval implements AgentEval
                 'output_tokens' => $turn->answer->meta->output_tokens,
                 'context_share' => $turn->contextShare,
                 'is_complete' => $turn->answer->meta->is_complete,
+                'removed_characters' => $turn->removedCharacters,
             ], $run->turns),
         ];
     }
