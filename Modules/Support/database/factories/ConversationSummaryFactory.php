@@ -24,9 +24,9 @@ class ConversationSummaryFactory extends Factory
             'conversation_id' => (string) Str::uuid7(),
             'through_turn' => 4,
             'summary' => [
-                'facts' => [
-                    'Turn 1: the rider paid 1992.91 AED in total for 37 completed trips.',
-                    'Turn 2: trip 150 on 18 October had a final fare of 112.60 AED.',
+                'notes' => [
+                    ['turn' => 1, 'source' => 'tool', 'text' => 'The rider paid 1992.91 AED in total for 37 completed trips.', 'tool' => 'ListTrips', 'arguments' => []],
+                    ['turn' => 2, 'source' => 'tool', 'text' => 'Trip 150 on 18 October had a final fare of 112.60 AED.', 'tool' => 'LookupTrip', 'arguments' => ['trip_id' => 150]],
                 ],
                 'wishes' => [],
                 'open_questions' => [],

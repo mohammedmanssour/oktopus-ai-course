@@ -13,17 +13,20 @@ use Laravel\Ai\Contracts\HasStructuredOutput;
 use Laravel\Ai\Promptable;
 use Modules\Ai\Middleware\InspectContext;
 use Modules\Support\Agents\Concerns\ReadsInstructionsFile;
+use Modules\Support\Enums\NoteSource;
 
 /**
  * Writes the summary of the old turns of a conversation (ADR 0023). SupportAgent reads the summary in place of those
  * turns. It has its instructions, the summary before it, and the turns, and no tool: it reads no data of Oktopus.
  *
- * The answer has a form, not a free paragraph. A free paragraph keeps the subject and loses the exact values. A list
- * of facts, each with its turn and its values, gives each value a place. The wishes of the user and the open
- * questions have their own lists, because a later answer must obey them. CheckConversationSummary then refuses a
- * summary with a value that is not in the turns.
+ * The answer has a form, not a free paragraph. Each fact is a note with its turn and its source (ADR 0024): a tool
+ * result, the message of the user, or the answer of the assistant. A note from a tool names the tool, so the model
+ * of the conversation can read the data again. The wishes of the user and the open questions have their own lists,
+ * because a later answer must obey them. CheckConversationNotes then checks the source of each note against the
+ * stored messages, and CheckConversationSummary refuses a summary with a value in the other parts that is not in
+ * the turns.
  *
- * The model writes the facts and the wishes of the new turns only. SummarizeConversation adds them to the stored
+ * The model writes the notes and the wishes of the new turns only. SummarizeConversation adds them to the stored
  * ones: a model that rewrites the record of the earlier turns drops items of it, and nothing in the code knows.
  *
  * The AI provider guarantees the keys. It does not guarantee the limits: validationRules() checks them again, from
@@ -45,8 +48,11 @@ class ConversationSummaryAgent implements Agent, HasMiddleware, HasStructuredOut
     /** The most characters of the text of the summary. */
     public const int MaxTextLength = 600;
 
-    /** The most characters of one item of a list: one fact in one sentence. */
+    /** The most characters of one wish or one open question. */
     public const int MaxItemLength = 400;
+
+    /** The most characters of the text of one note: one fact in one sentence, without the values of other facts. */
+    public const int MaxNoteLength = 200;
 
     /**
      * @return array<string, mixed>
@@ -54,9 +60,14 @@ class ConversationSummaryAgent implements Agent, HasMiddleware, HasStructuredOut
     public function schema(JsonSchema $schema): array
     {
         return [
-            'facts' => $schema->array()
-                ->items($schema->string()->max(self::MaxItemLength))
-                ->description('Each fact of the new turns that a later question can need, the oldest first. Each one is one sentence that starts with "Turn N: " and has its exact values.')
+            'notes' => $schema->array()
+                ->items($schema->object([
+                    'turn' => $schema->integer()->min(1)->description('The number of the turn of the fact.')->required(),
+                    'source' => $schema->string()->enum(array_column(NoteSource::cases(), 'value'))->description('Where the values of the note are: "tool" for a tool result, "user" for the message of the user, "assistant" for the answer of the assistant.')->required(),
+                    'tool' => $schema->string()->nullable()->description('The name of the tool whose result has the values, such as LookupTrip. Null when the source is not "tool".')->required(),
+                    'text' => $schema->string()->max(self::MaxNoteLength)->description('The fact in one sentence, with its exact values, without the turn.')->required(),
+                ])->withoutAdditionalProperties())
+                ->description('Each fact of the new turns that a later question can need, the oldest first.')
                 ->required(),
             'wishes' => $schema->array()
                 ->items($schema->string()->max(self::MaxItemLength))
@@ -86,7 +97,7 @@ class ConversationSummaryAgent implements Agent, HasMiddleware, HasStructuredOut
             ...ValidationRules::for($factory->object($this->schema($factory))),
 
             // In Laravel, "required" also refuses an empty array, and most conversations have no wish.
-            'facts' => ['present', 'list'],
+            'notes' => ['present', 'list'],
             'wishes' => ['present', 'list'],
             'open_questions' => ['present', 'list'],
         ];

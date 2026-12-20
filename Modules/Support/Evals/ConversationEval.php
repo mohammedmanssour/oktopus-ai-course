@@ -201,6 +201,9 @@ final class ConversationEval implements AgentEval
                 'model' => $attempt->model,
                 'input_tokens' => $attempt->inputTokens,
                 'output_tokens' => $attempt->outputTokens,
+                'notes' => $attempt->notes,
+                'notes_changed' => $attempt->notesChanged,
+                'notes_dropped' => $attempt->notesDropped,
             ], $run->summaries()),
             'turns' => array_map(fn (TurnResult $turn): array => [
                 'turn' => $turn->turn,

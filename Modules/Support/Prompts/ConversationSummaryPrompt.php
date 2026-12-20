@@ -78,7 +78,7 @@ final class ConversationSummaryPrompt
      * The text of the user in a prompt of QuestionPrompt: the text between the tags `<support_request>`. A message
      * without the tags is the text of the user.
      */
-    private static function question(string $prompt): string
+    public static function question(string $prompt): string
     {
         return preg_match('/'.preg_quote(UserText::OpeningTag, '/').'\s*(.*?)\s*'.preg_quote(UserText::ClosingTag, '/').'/s', $prompt, $match) === 1
             ? $match[1]

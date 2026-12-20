@@ -101,18 +101,23 @@ class ConversationCommandTest extends TestCase
             ->assertFailed();
     }
 
+    /**
+     * The first summary covers turn 1. The answer of the assistant has the amount, and no tool ran, so the note of
+     * the model is a note of the assistant. The second summary covers turn 2 only, so its note of turn 1 is dropped.
+     */
     #[Test]
-    public function it_names_the_conversation_summary_after_each_turn_and_adds_its_cost(): void
+    public function it_names_the_conversation_summary_after_each_turn_and_adds_its_cost_and_its_notes(): void
     {
         config(['support.conversations.keep_turns' => 1, 'support.conversations.summarize_at' => 0.0]);
         SupportAgent::fake(fn (): object => $this->textResponse('You paid 1992.91 AED.', 4811, 246));
-        ConversationSummaryAgent::fake(fn (): array => ['facts' => ['Turn 1: the rider paid 1992.91 AED.'], 'wishes' => [], 'open_questions' => [], 'text' => 'The rider asks about the trips.']);
+        ConversationSummaryAgent::fake(fn (): array => ['notes' => [['turn' => 1, 'source' => 'tool', 'tool' => 'ListTrips', 'text' => 'The rider paid 1992.91 AED.']], 'wishes' => [], 'open_questions' => [], 'text' => 'The rider asks about the trips.']);
 
         $this->conversation(['--turns' => '3', '--force' => true])
             ->expectsOutputToContain(sprintf(self::Format, '1', '1', '4,811', '4,811', '246', '$0.0121', '42%', '-', '-'))
             ->expectsOutputToContain(sprintf(self::Format, '2', '1', '4,811', '4,811', '246', '$0.0121', '42%', '1-1', '-'))
             ->expectsOutputToContain(sprintf(self::Format, '3', '1', '4,811', '4,811', '246', '$0.0121', '42%', '1-2', '-'))
             ->expectsOutputToContain('Conversation summaries: 2, 2 stored.')
+            ->expectsOutputToContain('Conversation notes: 1 stored. Code changed the source of 1, and dropped 1.')
             ->assertSuccessful();
 
         $this->assertSame([1, 2], ConversationSummary::query()->orderBy('through_turn')->pluck('through_turn')->all());

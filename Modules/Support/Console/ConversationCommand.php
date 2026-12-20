@@ -30,7 +30,8 @@ use Modules\Support\Models\QuestionTokenUsage;
  *
  * The column Summary names the conversation summary that was made after the turn (SummarizeConversation, ADR
  * 0023): the turns that it covers, or "refused" for a summary that Oktopus did not store. The cost of a run
- * includes the summaries, with the price of their model.
+ * includes the summaries, with the price of their model. After the run, the command prints the notes of the
+ * summaries: the notes that Oktopus stored, and the notes whose source code changed or that code dropped (ADR 0024).
  *
  * Each turn is one request to the AI provider or more, and each request sends the whole history again. So the
  * command asks before it starts, and it adds the cost of each turn: it stops before the next turn when the sum
@@ -223,6 +224,12 @@ class ConversationCommand extends Command
                 $this->usd($summaryCost),
                 implode(', ', array_unique(array_map(fn (SummaryAttempt $attempt): string => $attempt->model, $summaries))),
                 $this->usd($costUsd),
+            ));
+            $this->line(sprintf(
+                'Conversation notes: %d stored. Code changed the source of %d, and dropped %d.',
+                array_sum(array_map(fn (SummaryAttempt $attempt): int => $attempt->notes, $summaries)),
+                array_sum(array_map(fn (SummaryAttempt $attempt): int => $attempt->notesChanged, $summaries)),
+                array_sum(array_map(fn (SummaryAttempt $attempt): int => $attempt->notesDropped, $summaries)),
             ));
         }
 

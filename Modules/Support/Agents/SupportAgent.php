@@ -185,9 +185,10 @@ class SupportAgent implements Agent, Conversational, HasMiddleware, HasTools
     }
 
     /**
-     * The compaction of the history of the conversation (ADR 0023): the kept turns of the configuration, and the
-     * newest stored summary of the conversation. The check of the context limit before the stream measures the
-     * messages that it gives, so the check and the first step agree.
+     * The compaction of the history of the conversation (ADR 0023, ADR 0024): the kept turns and the maximum of
+     * their tool results from the configuration, and the newest stored summary of the conversation. The check of
+     * the context limit before the stream measures the messages that it gives, so the check and the first step
+     * agree.
      */
     public function compaction(): CompactConversation
     {
@@ -199,6 +200,7 @@ class SupportAgent implements Agent, Conversational, HasMiddleware, HasTools
             (int) config('support.conversations.keep_turns'),
             $this->summary?->block(),
             $this->summary === null ? 0 : $this->summary->through_turn,
+            (int) config('support.conversations.max_kept_result_characters'),
         );
     }
 

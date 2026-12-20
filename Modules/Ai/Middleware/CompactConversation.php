@@ -25,6 +25,11 @@ use Modules\Ai\Context\Turns;
  * such as "and the one before it?", needs them. The middleware changes the text of a result, and it never removes
  * one message of a pair: the AI provider refuses a tool call without its result.
  *
+ * The tool results of the kept turns have a maximum of characters (ADR 0024). A turn can read much data: one
+ * question read 14 trips, one call for each trip, and the next turns sent the 14 results again. Above the maximum,
+ * the results of the oldest kept turn get the one line first, then the results of the next one. The answers of
+ * the kept turns stay, so a follow-up question still has them. The results of the current turn always stay.
+ *
  * compact() is a function of the messages, the summary, and the count of kept turns only. So each step of a turn
  * gets the same start, and the check of the context limit before the stream (ContextLimit) measures the messages
  * that the first step sends. The SDK gives the middleware the whole history in each step: withMessages() changes the
@@ -41,11 +46,13 @@ final class CompactConversation
      * @param  int  $keepTurns  the newest turns of the history that stay whole
      * @param  ?string  $summary  the block of the conversation summary, or null
      * @param  int  $summaryThroughTurn  the last turn that the summary covers, from 1
+     * @param  ?int  $maxKeptResultCharacters  the most characters of the tool results of the kept turns; null for no maximum
      */
     public function __construct(
         private readonly int $keepTurns,
         private readonly ?string $summary = null,
         private readonly int $summaryThroughTurn = 0,
+        private readonly ?int $maxKeptResultCharacters = null,
     ) {}
 
     public function handle(PendingStep $step, Closure $next): StepResult
@@ -67,8 +74,8 @@ final class CompactConversation
     }
 
     /**
-     * The messages that a step sends: the summary, the old turns without their tool results, the kept turns, and the
-     * current turn.
+     * The messages that a step sends: the summary, the old turns without their tool results, the kept turns with their
+     * tool results up to the maximum, and the current turn.
      *
      * @param  array<int, Message>  $messages  the history, the prompt of the current turn, and the messages of its run
      * @return list<Message>
@@ -81,9 +88,10 @@ final class CompactConversation
         $oldTurns = max(0, count($turns) - 1 - $this->keepTurns);
         $summarized = $this->summary === null ? 0 : min($this->summaryThroughTurn, $oldTurns);
         $compacted = $summarized > 0 ? [new SummaryMessage($this->summary)] : [];
+        $withoutResults = $this->keptTurnsWithoutResults($turns, $oldTurns);
 
         foreach (array_slice($turns, $summarized) as $index => $turn) {
-            $isOld = $summarized + $index < $oldTurns;
+            $isOld = $summarized + $index < $oldTurns || isset($withoutResults[$summarized + $index]);
 
             foreach ($turn as $message) {
                 $compacted[] = $isOld && $message instanceof ToolResultMessage ? self::withoutResults($message) : $message;
@@ -91,6 +99,61 @@ final class CompactConversation
         }
 
         return $compacted;
+    }
+
+    /**
+     * The kept turns whose tool results get the one line, so that the results of the kept turns are below the
+     * maximum: the oldest first. The keys are the indexes of the turns.
+     *
+     * @param  list<non-empty-list<Message>>  $turns
+     * @return array<int, true>
+     */
+    private function keptTurnsWithoutResults(array $turns, int $oldTurns): array
+    {
+        if ($this->maxKeptResultCharacters === null) {
+            return [];
+        }
+
+        $sizes = [];
+
+        for ($index = $oldTurns; $index < count($turns) - 1; $index++) {
+            $sizes[$index] = self::resultCharacters($turns[$index]);
+        }
+
+        $withoutResults = [];
+
+        foreach ($sizes as $index => $size) {
+            if (array_sum($sizes) <= $this->maxKeptResultCharacters) {
+                break;
+            }
+
+            if ($size > 0) {
+                $withoutResults[$index] = true;
+                $sizes[$index] = 0;
+            }
+        }
+
+        return $withoutResults;
+    }
+
+    /**
+     * The characters of the tool results of one turn.
+     *
+     * @param  list<Message>  $turn
+     */
+    private static function resultCharacters(array $turn): int
+    {
+        $characters = 0;
+
+        foreach ($turn as $message) {
+            if ($message instanceof ToolResultMessage) {
+                foreach ($message->toolResults as $result) {
+                    $characters += mb_strlen($result->text());
+                }
+            }
+        }
+
+        return $characters;
     }
 
     /**

@@ -82,6 +82,21 @@ class SupportInstructionsTest extends TestCase
         $this->assertStringContainsString('`<request_context>`', $text);
     }
 
+    /**
+     * The groups of the notes of a conversation summary have their rules in their titles (ConversationNotes). Rule 8
+     * tells the model to obey them, and that only the values of a tool are facts of Oktopus (ADR 0024).
+     */
+    #[Test]
+    #[DataProvider('channelsAndTasks')]
+    public function each_combination_has_the_rule_of_the_sources_of_the_notes(Channel $channel, SupportTask $task): void
+    {
+        $text = SupportInstructions::for($channel, $task)->text;
+
+        $this->assertStringContainsString('`<conversation_summary>`', $text);
+        $this->assertStringContainsString('Only the values that a tool read are facts of Oktopus. A note of the user is a statement', $text);
+        $this->assertStringNotContainsString('You can repeat the facts that the person wrote.', $text);
+    }
+
     #[Test]
     public function a_rider_answer_has_no_text_of_the_driver_tools_no_draft_rule_and_no_draft_example(): void
     {

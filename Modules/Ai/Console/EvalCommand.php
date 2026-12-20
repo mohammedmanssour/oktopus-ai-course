@@ -25,7 +25,8 @@ use Modules\Ai\Support\Pricing;
  *
  * The estimate can be wrong. The runner adds the cost of each case and stops before the next request when the
  * sum reaches the limit of a run (evals.max_cost_per_run_usd, or --max-cost). A run that stops is stored with
- * the status stopped_at_limit, and its score covers the cases that ran.
+ * the status stopped_at_limit, and its score covers the cases that ran. The option sets the configuration value
+ * for this run: an eval whose case is many requests, such as a conversation, checks the same limit inside a case.
  *
  * An error of the AI provider does not stop the run: its case is not scored, the run continues, and the
  * command exits with a failure code. A run with errors does not decide a change.
@@ -84,6 +85,7 @@ class EvalCommand extends Command
         }
 
         $maxCost = (float) $maxCost;
+        config(['evals.max_cost_per_run_usd' => $maxCost]);
         $model = $eval->model($this->option('model'));
 
         if (! $pricing->knows($model)) {

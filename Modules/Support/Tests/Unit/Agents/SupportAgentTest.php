@@ -165,7 +165,7 @@ class SupportAgentTest extends TestCase
 
         $this->assertCount(4, $middleware);
         $this->assertInstanceOf(AnswerOnTheLastStep::class, $middleware[0]);
-        $this->assertEquals(new CompactConversation((int) config('support.conversations.keep_turns')), $middleware[1]);
+        $this->assertEquals(new CompactConversation((int) config('support.conversations.keep_turns'), maxKeptResultCharacters: (int) config('support.conversations.max_kept_result_characters')), $middleware[1]);
         $this->assertEquals(new LimitContext(ContextLimit::tokens()), $middleware[2]);
         $this->assertInstanceOf(InspectContext::class, $middleware[3]);
     }
@@ -177,8 +177,8 @@ class SupportAgentTest extends TestCase
         $summary = ConversationSummary::factory()->create(['conversation_id' => $conversation->id, 'through_turn' => 6]);
         ConversationSummary::factory()->create(['through_turn' => 9]);
 
-        $this->assertEquals(new CompactConversation(3, $summary->block(), 6), (new SupportAgent)->continues($conversation)->compaction());
-        $this->assertEquals(new CompactConversation(3), (new SupportAgent)->continues(Conversation::start())->compaction());
+        $this->assertEquals(new CompactConversation(3, $summary->block(), 6, 5000), (new SupportAgent)->continues($conversation)->compaction());
+        $this->assertEquals(new CompactConversation(3, maxKeptResultCharacters: 5000), (new SupportAgent)->continues(Conversation::start())->compaction());
     }
 
     #[Test]

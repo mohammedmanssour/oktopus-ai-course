@@ -306,6 +306,8 @@ class EvalCommandTest extends TestCase
             ->expectsOutputToContain('Cost limit of this run: $0.5000.')
             ->expectsConfirmation('Are you sure you want to run this command?', 'no')
             ->assertFailed();
+
+        $this->assertSame(0.5, config('evals.max_cost_per_run_usd'), 'An eval with many requests in one case checks the limit of the option.');
     }
 
     #[Test]

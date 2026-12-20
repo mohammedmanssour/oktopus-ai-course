@@ -45,7 +45,7 @@ class CheckConversationSummaryTest extends TestCase
     #[Test]
     public function each_part_of_the_summary_is_checked(): void
     {
-        $summary = ['facts' => [], 'wishes' => ['Amounts without the word AED from turn 7.'], 'open_questions' => ['The fare of trip 999.'], 'text' => 'The rider asked about 3 trips.'];
+        $summary = ['wishes' => ['Amounts without the word AED from turn 7.'], 'open_questions' => ['The fare of trip 999.'], 'text' => 'The rider asked about 3 trips.'];
 
         $this->assertSame(['7', '999', '3'], CheckConversationSummary::inventedValues($summary, self::Source));
     }
@@ -57,11 +57,13 @@ class CheckConversationSummaryTest extends TestCase
     }
 
     /**
-     * @param  list<string>  $facts
-     * @return array{facts: list<string>, wishes: list<string>, open_questions: list<string>, text: string}
+     * A summary with these sentences in its text. The notes have their own check (CheckConversationNotes).
+     *
+     * @param  list<string>  $sentences
+     * @return array{wishes: list<string>, open_questions: list<string>, text: string}
      */
-    private function summary(array $facts): array
+    private function summary(array $sentences): array
     {
-        return ['facts' => $facts, 'wishes' => [], 'open_questions' => [], 'text' => 'The rider asks about the fare of a trip.'];
+        return ['wishes' => [], 'open_questions' => [], 'text' => implode(' ', $sentences)];
     }
 }

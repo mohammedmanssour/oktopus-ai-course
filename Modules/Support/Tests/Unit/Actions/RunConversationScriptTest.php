@@ -174,7 +174,7 @@ class RunConversationScriptTest extends TestCase
     {
         config(['support.conversations.keep_turns' => 1, 'support.conversations.summarize_at' => 0.0]);
         $this->fakeThreeTurns();
-        ConversationSummaryAgent::fake(fn (): array => ['facts' => ['Turn 1: the final fare was 46.07 AED.'], 'wishes' => [], 'open_questions' => [], 'text' => 'The rider asks about a trip.']);
+        ConversationSummaryAgent::fake(fn (): array => ['notes' => [['turn' => 1, 'source' => 'tool', 'tool' => 'LookupTrip', 'text' => 'The final fare was 46.07 AED.']], 'wishes' => [], 'open_questions' => [], 'text' => 'The rider asks about a trip.']);
 
         $run = RunConversationScript::make()->handle($this->script);
 
