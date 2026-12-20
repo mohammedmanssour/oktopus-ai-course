@@ -1,0 +1,11 @@
+{
+    "cases": [
+        {
+            "id": "omar-long",
+            "source": "demo",
+            "input": {"script": "omar-long"},
+            "expected": {"reaches_turn": 25, "max_step_input_tokens": 12000},
+            "note": "Omar asks 25 questions about his trips in one conversation in the user app. The conversation must reach its last turn, and no step may send more input tokens than the context limit."
+        }
+    ]
+}

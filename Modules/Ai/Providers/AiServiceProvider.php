@@ -3,12 +3,14 @@
 namespace Modules\Ai\Providers;
 
 use Illuminate\Support\ServiceProvider;
+use Modules\Ai\Console\ContextConversationCommand;
 use Modules\Ai\Console\ContextRunsCommand;
 use Modules\Ai\Console\ContextShowCommand;
 use Modules\Ai\Console\EvalCommand;
 use Modules\Ai\Console\EvalCompareCommand;
 use Modules\Ai\Console\EvalRunsCommand;
 use Modules\Ai\Console\EvalShowCommand;
+use Modules\Ai\Context\LimitedRuns;
 use Modules\Ai\Evals\EvalRegistry;
 use Modules\Ai\Support\Pricing;
 
@@ -19,7 +21,11 @@ use Modules\Ai\Support\Pricing;
  * (config/prices.php).
  *
  * It has the context inspector (ADR 0018): the middleware InspectContext that each agent has last, the table
- * context_steps, and the commands ai:context:runs and ai:context:show (config/inspector.php).
+ * context_steps, and the commands ai:context:runs, ai:context:show and ai:context:conversation
+ * (config/inspector.php).
+ *
+ * It has the parts of the context limit that each agent can use (ADR 0022): the estimate of the tokens of a step
+ * before the request (ContextEstimate), and the middleware LimitContext that ends a run above the limit.
  */
 class AiServiceProvider extends ServiceProvider
 {
@@ -34,6 +40,7 @@ class AiServiceProvider extends ServiceProvider
         $this->mergeConfigFrom(module_path($this->moduleName, 'config/inspector.php'), 'inspector');
 
         $this->app->singleton(EvalRegistry::class);
+        $this->app->scoped(LimitedRuns::class);
         $this->app->bind(Pricing::class, fn (): Pricing => new Pricing((array) config('prices.models')));
     }
 
@@ -49,6 +56,7 @@ class AiServiceProvider extends ServiceProvider
                 EvalCompareCommand::class,
                 ContextRunsCommand::class,
                 ContextShowCommand::class,
+                ContextConversationCommand::class,
             ]);
         }
     }

@@ -38,6 +38,52 @@ class ContextSizesTest extends TestCase
     }
 
     #[Test]
+    public function each_message_before_the_last_message_of_the_user_is_history(): void
+    {
+        $sizes = ContextSizes::of($this->step(messages: [
+            new UserMessage('How much did I pay?'),
+            new AssistantMessage('', new Collection([new ToolCall('call-1', 'ListTrips', ['limit' => 20])])),
+            new ToolResultMessage(new Collection([new ToolResult('call-1', 'ListTrips', ['limit' => 20], str_repeat('a', 300))])),
+            new AssistantMessage('You paid 1992.91 AED.'),
+            new UserMessage('And in October?'),
+            new AssistantMessage('', new Collection([new ToolCall('call-2', 'ListTrips', ['from' => '2026-10-01'])])),
+            new ToolResultMessage(new Collection([new ToolResult('call-2', 'ListTrips', ['from' => '2026-10-01'], str_repeat('b', 120))])),
+        ]));
+
+        $this->assertSame(19 + strlen('ListTrips') + strlen('{"limit":20}') + 21, $sizes->historyMessages);
+        $this->assertSame(300, $sizes->historyToolResults);
+        $this->assertSame(15, $sizes->userMessages);
+        $this->assertSame(strlen('ListTrips') + strlen('{"from":"2026-10-01"}'), $sizes->assistantMessages);
+        $this->assertSame(['ListTrips' => 120], $sizes->toolResults);
+        $this->assertSame($sizes->historyMessages + 300, $sizes->historyCharacters());
+        $this->assertSame(420, $sizes->toolResultCharacters());
+        $this->assertSame($sizes->total() - 420, $sizes->textCharacters());
+    }
+
+    #[Test]
+    public function a_run_with_one_message_of_the_user_has_no_history(): void
+    {
+        $sizes = ContextSizes::of($this->step(messages: [
+            new UserMessage('How much did I pay?'),
+            new ToolResultMessage(new Collection([new ToolResult('call-1', 'ListTrips', [], str_repeat('a', 300))])),
+        ]));
+
+        $this->assertSame(0, $sizes->historyCharacters());
+        $this->assertSame(['ListTrips' => 300], $sizes->toolResults);
+    }
+
+    #[Test]
+    public function the_parts_of_a_request_can_be_measured_before_a_step_exists(): void
+    {
+        $messages = [new UserMessage('How much did I pay?'), new AssistantMessage('You paid 1992.91 AED.'), new UserMessage('And in October?')];
+
+        $this->assertEquals(
+            ContextSizes::of($this->step(messages: $messages, tools: [$this->tool('Reads one trip.')])),
+            ContextSizes::measure('Be useful.', [$this->tool('Reads one trip.')], $messages),
+        );
+    }
+
+    #[Test]
     public function a_tool_definition_is_the_name_the_description_and_the_schema_of_the_arguments(): void
     {
         $sizes = ContextSizes::of($this->step(tools: [$this->tool('Reads one trip.')]));
@@ -124,6 +170,8 @@ class ContextSizesTest extends TestCase
             'assistant messages' => 0,
             'tool results: ListTrips' => 7128,
             'tool results: LookupPayments' => 1764,
+            'history: messages' => 0,
+            'history: tool results' => 0,
         ], $tokens);
     }
 
@@ -136,10 +184,10 @@ class ContextSizesTest extends TestCase
     #[Test]
     public function the_array_of_a_row_gives_the_same_sizes(): void
     {
-        $sizes = new ContextSizes(instructions: 9302, toolDefinitions: 2869, outputSchema: 12, userMessages: 250, assistantMessages: 68, toolResults: ['ListTrips' => 15424]);
+        $sizes = new ContextSizes(instructions: 9302, toolDefinitions: 2869, outputSchema: 12, userMessages: 250, assistantMessages: 68, toolResults: ['ListTrips' => 15424], historyMessages: 900, historyToolResults: 1100);
 
         $this->assertEquals($sizes, ContextSizes::fromArray($sizes->toArray()));
-        $this->assertSame(27925, $sizes->total());
+        $this->assertSame(29925, $sizes->total());
     }
 
     /**

@@ -7,7 +7,9 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use LogicException;
 use Modules\Support\Actions\PrepareQuestion;
 use Modules\Support\Actions\RecordTokenUsage;
+use Modules\Support\Conversations\Conversation;
 use Modules\Support\Data\QuestionData;
+use Modules\Support\Exceptions\ConversationFullException;
 use Modules\Support\Exceptions\TokenBudgetExceededException;
 use Modules\Support\Prompts\QuestionPrompt;
 use Modules\Support\Tests\Support\MakesAnswers;
@@ -66,6 +68,42 @@ class PrepareQuestionTest extends TestCase
         $prompt = PrepareQuestion::make()->handle(User::factory()->create(), $this->question());
 
         $this->assertStringContainsString('The user attached no trip.', $prompt);
+    }
+
+    #[Test]
+    public function a_question_that_continues_a_conversation_below_the_context_limit_passes(): void
+    {
+        $user = User::factory()->create();
+        $conversation = Conversation::start()->after('How much did I pay in October?', $this->agentResponse('You paid 720.26 AED in October.'));
+
+        $this->assertSame(QuestionPrompt::for(self::QUESTION, $user->now()), PrepareQuestion::make()->handle($user, $this->question(), conversation: $conversation));
+    }
+
+    #[Test]
+    public function a_conversation_whose_next_turn_is_above_the_context_limit_is_full_before_the_budget_check(): void
+    {
+        $user = User::factory()->create();
+        RecordTokenUsage::make()->handle($user, 400, 600);
+        $conversation = Conversation::start()->after('How much did I pay in October?', $this->agentResponse(str_repeat('a', 40000)));
+
+        try {
+            PrepareQuestion::make()->handle($user, $this->question(), conversation: $conversation);
+            $this->fail('A full conversation did not throw.');
+        } catch (ConversationFullException $exception) {
+            $this->assertSame(409, $exception->getStatusCode());
+            $this->assertSame(['message' => 'This conversation is full. Start a new conversation to ask your next question.', 'code' => 'conversation_full'], $exception->render()->getData(true));
+        }
+    }
+
+    #[Test]
+    public function a_trip_of_another_user_is_not_found_before_the_check_of_the_context_limit(): void
+    {
+        config(['support.conversations.context_limit' => 100]);
+        $trip = Trip::factory()->paid()->create();
+
+        $this->expectException(ModelNotFoundException::class);
+
+        PrepareQuestion::make()->handle(User::factory()->create(), $this->question($trip->id));
     }
 
     #[Test]

@@ -5,6 +5,7 @@ namespace Modules\Support\Data;
 use Laravel\Ai\Responses\AgentResponse as SdkAgentResponse;
 use Laravel\Ai\Responses\Data\FinishReason;
 use Laravel\Ai\Responses\Data\Step;
+use Modules\Ai\Context\LimitedRuns;
 use MohammedManssour\DTO\Concerns\AsDTO;
 
 /**
@@ -25,8 +26,8 @@ class AgentMetaData
     public int $output_tokens;
 
     /**
-     * False when the answer stopped at a limit: the output limit, in the middle of the text, or the step limit,
-     * before the model read everything it asked for. The app shows such an answer as partial.
+     * False when the answer stopped at a limit: the output limit, in the middle of the text, or the step limit or
+     * the context limit, before the model read everything it asked for. The app shows such an answer as partial.
      */
     public bool $is_complete;
 
@@ -38,6 +39,9 @@ class AgentMetaData
 
     /** True when the run used the last step that the agent permits: the model had no tool on that step. */
     public bool $reached_step_limit = false;
+
+    /** True when LimitContext ended the run at the context limit: the model had no tool on that step (ADR 0022). */
+    public bool $reached_context_limit = false;
 
     /**
      * The id of the run, as the SDK gives it. The context inspector stores each step of the run with this id, so
@@ -54,16 +58,18 @@ class AgentMetaData
         $steps = max(1, $response->steps->count());
         $reachedStepLimit = $response->steps->last()?->finishReason === FinishReason::ToolCalls
             || ($maxSteps !== null && $steps >= $maxSteps);
+        $reachedContextLimit = app(LimitedRuns::class)->has($response->invocationId);
 
         return static::fromArray([
             'model' => $response->meta->model,
             'input_tokens' => $response->usage->inputTokens,
             'output_tokens' => $response->usage->outputTokens,
-            'is_complete' => ! $reachedStepLimit
+            'is_complete' => ! $reachedStepLimit && ! $reachedContextLimit
                 && $response->steps->doesntContain(fn (Step $step): bool => $step->finishReason === FinishReason::Length),
             'steps' => $steps,
             'tool_calls' => $response->toolCalls->count(),
             'reached_step_limit' => $reachedStepLimit,
+            'reached_context_limit' => $reachedContextLimit,
             'invocation_id' => $response->invocationId,
         ]);
     }

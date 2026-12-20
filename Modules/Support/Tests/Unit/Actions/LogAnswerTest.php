@@ -32,6 +32,7 @@ class LogAnswerTest extends TestCase
             'steps' => 1,
             'tool_calls' => 0,
             'reached_step_limit' => false,
+            'reached_context_limit' => false,
             'invocation_id' => '019b2f61-0c4e-7a3b-9e11-5d2a7c8b4f10',
         ]);
         Log::shouldReceive('warning')->never();

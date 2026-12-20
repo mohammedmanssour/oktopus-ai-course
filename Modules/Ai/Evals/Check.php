@@ -75,6 +75,14 @@ final class Check
     }
 
     /**
+     * Passes when the actual number is not below the expected one.
+     */
+    public static function atLeast(string $field, int $expected, int $actual): self
+    {
+        return new self($field, $expected, $actual, $actual >= $expected);
+    }
+
+    /**
      * Passes when the text has no markdown that an app of Oktopus would show as it is: a heading, a list marker at
      * the start of a line, bold text, or a table row. The actual value is the list of the forms that the text has,
      * so a failure shows which form the model wrote.

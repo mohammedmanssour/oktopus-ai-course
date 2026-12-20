@@ -19,7 +19,8 @@ use Throwable;
  * the step: it changes nothing that the AI provider gets.
  *
  * The agent names the channel and the task of its run, when it has them. They select the tool set (ADR 0020), so
- * ai:context:runs gives the cost of each tool set.
+ * ai:context:runs gives the cost of each tool set. A run that continues a conversation names the conversation and
+ * its turn, so ai:context:conversation prints a conversation turn by turn.
  *
  * It is the last middleware of the agent, so it measures the step after each other middleware changed it: the
  * step that the AI provider gets. An inspector before AnswerOnTheLastStep would record a step that the AI
@@ -42,12 +43,16 @@ final class InspectContext
      * @param  ?int  $userId  the user whose data the tools read, or null
      * @param  ?string  $channel  the app of the run, as the value of the channel: the Ai module does not know the enum
      * @param  ?string  $task  what the run writes, such as `answer` or `draft`
+     * @param  ?string  $conversationId  the conversation that the run continues, or null
+     * @param  ?int  $turn  the number of the turn of the conversation, from 1
      */
     public function __construct(
         private readonly string $agent,
         private readonly ?int $userId = null,
         private readonly ?string $channel = null,
         private readonly ?string $task = null,
+        private readonly ?string $conversationId = null,
+        private readonly ?int $turn = null,
     ) {}
 
     public function handle(PendingStep $step, Closure $next): StepResult
@@ -120,6 +125,8 @@ final class InspectContext
                 $error,
                 $this->channel,
                 $this->task,
+                $this->conversationId,
+                $this->turn,
             );
         } catch (Throwable $exception) {
             report($exception);

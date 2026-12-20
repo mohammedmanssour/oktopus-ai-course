@@ -1,0 +1,10 @@
+{
+    "user": "omar@oktopus.test",
+    "channel": "user-app",
+    "starts_at": "2026-12-01T10:00:00+04:00",
+    "turns": [
+        {"text": "What was the final fare of my last trip?", "expected": {"answer_has": ["46.07"], "tools": ["LookupTrip"]}},
+        {"after_minutes": 2, "text": "And the estimate?", "expected": {"answer_has": ["44.98"], "answer_lacks": ["46.07"]}},
+        {"after_minutes": 3, "text": "Thank you."}
+    ]
+}

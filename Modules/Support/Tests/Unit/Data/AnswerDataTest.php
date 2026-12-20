@@ -3,6 +3,7 @@
 namespace Modules\Support\Tests\Unit\Data;
 
 use Laravel\Ai\Responses\Data\FinishReason;
+use Modules\Ai\Context\LimitedRuns;
 use Modules\Support\Data\AnswerData;
 use Modules\Support\Tests\Support\MakesAnswers;
 use PHPUnit\Framework\Attributes\Test;
@@ -22,6 +23,25 @@ class AnswerDataTest extends TestCase
         $this->assertSame(2664, $answer->meta->input_tokens);
         $this->assertSame(590, $answer->meta->output_tokens);
         $this->assertTrue($answer->meta->is_complete);
+    }
+
+    #[Test]
+    public function an_answer_of_a_run_that_the_context_limit_ended_is_not_complete(): void
+    {
+        $response = $this->agentResponse();
+        app(LimitedRuns::class)->mark($response->invocationId, 0);
+
+        $answer = AnswerData::fromAgentResponse($response, 5);
+
+        $this->assertTrue($answer->meta->reached_context_limit);
+        $this->assertFalse($answer->meta->reached_step_limit);
+        $this->assertFalse($answer->meta->is_complete);
+    }
+
+    #[Test]
+    public function an_answer_of_a_run_below_the_context_limit_did_not_reach_it(): void
+    {
+        $this->assertFalse(AnswerData::fromAgentResponse($this->agentResponse(), 5)->meta->reached_context_limit);
     }
 
     #[Test]

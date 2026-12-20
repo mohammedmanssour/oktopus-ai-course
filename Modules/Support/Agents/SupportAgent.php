@@ -8,14 +8,19 @@ use Laravel\Ai\Attributes\RepairToolCalls;
 use Laravel\Ai\Attributes\Timeout;
 use Laravel\Ai\Attributes\WithoutBroadcasting;
 use Laravel\Ai\Contracts\Agent;
+use Laravel\Ai\Contracts\Conversational;
 use Laravel\Ai\Contracts\HasMiddleware;
 use Laravel\Ai\Contracts\HasTools;
 use Laravel\Ai\Contracts\Tool;
+use Laravel\Ai\Messages\Message;
 use Laravel\Ai\Promptable;
 use Laravel\Ai\Providers\Tools\ToolSearch;
 use Laravel\Ai\Streaming\Events\ToolResult;
 use Modules\Ai\Middleware\AnswerOnTheLastStep;
 use Modules\Ai\Middleware\InspectContext;
+use Modules\Ai\Middleware\LimitContext;
+use Modules\Support\Conversations\ContextLimit;
+use Modules\Support\Conversations\Conversation;
 use Modules\Support\Enums\SupportTask;
 use Modules\Support\Tools\ToolSet;
 use Modules\Users\Enums\Channel;
@@ -41,6 +46,12 @@ use Modules\Users\Models\User;
  * token budget pays for the run, and RecordStepTokenUsage counts each step for that user when the step ends. A run
  * that names nobody uses no budget: a draft answer (the admin has no budget, and the writer did not ask) and an
  * eval. So the action that builds the agent decides it, as it decides the user of the tools.
+ *
+ * A run can continue a conversation (continues()). The SDK then sends the history of the conversation before the
+ * prompt, in each step. The history comes from the action that builds the agent, never from the client. Without a
+ * conversation, the model gets the instructions and the prompt, and nothing from an earlier run. A conversation
+ * has a context limit (ContextLimit, ADR 0022): the action refuses a turn that starts above it, and LimitContext
+ * ends a run that grows above it with an answer.
  *
  * MaxTokens is the most the model may write in one answer; without it the SDK lets Anthropic write 64,000 tokens.
  * Timeout is the seconds the app waits for the AI provider, for each step. It must stay below the time limit of a
@@ -76,7 +87,7 @@ use Modules\Users\Models\User;
 #[MaxSteps(self::MaxSteps)]
 #[RepairToolCalls]
 #[WithoutBroadcasting(ToolResult::class)]
-class SupportAgent implements Agent, HasMiddleware, HasTools
+class SupportAgent implements Agent, Conversational, HasMiddleware, HasTools
 {
     use Promptable;
 
@@ -85,6 +96,9 @@ class SupportAgent implements Agent, HasMiddleware, HasTools
 
     /** The user whose daily token budget the run uses. Null for a run that uses no budget. */
     private ?User $tokenUser = null;
+
+    /** The conversation that the run continues. Null for a run with no history. */
+    private ?Conversation $conversation = null;
 
     /**
      * @param  ?User  $user  the user whose data the tools read: the user of the request, or the writer of a support request
@@ -116,6 +130,27 @@ class SupportAgent implements Agent, HasMiddleware, HasTools
     }
 
     /**
+     * The run continues this conversation: the model gets its history before the prompt.
+     */
+    public function continues(Conversation $conversation): static
+    {
+        $this->conversation = $conversation;
+
+        return $this;
+    }
+
+    /**
+     * The history of the conversation that the run continues: the messages of the earlier turns. The SDK sends them
+     * before the prompt. Empty for a run with no conversation.
+     *
+     * @return list<Message>
+     */
+    public function messages(): iterable
+    {
+        return $this->conversation === null ? [] : $this->conversation->history;
+    }
+
+    /**
      * The parts of the instructions for the channel and the task, in the sequence of the layout (ADR 0021).
      */
     public function instructions(): string
@@ -143,13 +178,18 @@ class SupportAgent implements Agent, HasMiddleware, HasTools
     }
 
     /**
-     * The middleware of each step. On the last step, the model answers and calls no tool. The context inspector
-     * is last, so it records the step that the AI provider gets.
+     * The middleware of each step. On the last step, the model answers and calls no tool. A step above the context
+     * limit does the same (ADR 0022). The context inspector is last, so it records the step that the AI provider
+     * gets.
      *
      * @return list<object>
      */
     public function middleware(): array
     {
-        return [new AnswerOnTheLastStep, new InspectContext(self::class, $this->user?->id, $this->channel->value, $this->task->value)];
+        return [
+            new AnswerOnTheLastStep,
+            new LimitContext(ContextLimit::tokens()),
+            new InspectContext(self::class, $this->user?->id, $this->channel->value, $this->task->value, $this->conversation?->id, $this->conversation?->turn),
+        ];
     }
 }

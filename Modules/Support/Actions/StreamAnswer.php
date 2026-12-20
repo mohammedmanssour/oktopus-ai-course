@@ -6,6 +6,7 @@ use Laravel\Ai\Responses\StreamableAgentResponse;
 use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
 use Modules\Support\Agents\SupportAgent;
+use Modules\Support\Conversations\Conversation;
 use Modules\Support\Enums\SupportTask;
 use Modules\Users\Enums\Channel;
 use Modules\Users\Models\User;
@@ -22,6 +23,9 @@ use Modules\Users\Models\User;
  * With a token user, each step of the run counts in the daily token budget of that user when the step ends
  * (RecordStepTokenUsage), also when the reader stops before the end. Without one, the run uses no budget: the eval
  * reads the stream that way. The action logs nothing: StreamQuestion does that for a question of a user.
+ *
+ * With a conversation, the model gets the history of the conversation before the prompt. The caller holds the
+ * conversation, and adds the turn to it after the stream ends (Conversation::after()).
  */
 class StreamAnswer
 {
@@ -34,8 +38,13 @@ class StreamAnswer
         ?User $user = null,
         ?User $tokenUser = null,
         Channel $channel = Channel::UserApp,
+        ?Conversation $conversation = null,
     ): StreamableAgentResponse {
         $agent = new SupportAgent($user, $channel, SupportTask::Answer);
+
+        if ($conversation !== null) {
+            $agent->continues($conversation);
+        }
 
         if ($tokenUser !== null) {
             $agent->countsTokensFor($tokenUser);

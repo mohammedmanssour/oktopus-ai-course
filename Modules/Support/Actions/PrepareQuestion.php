@@ -6,7 +6,10 @@ use Illuminate\Database\Eloquent\ModelNotFoundException;
 use LogicException;
 use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
+use Modules\Support\Conversations\ContextLimit;
+use Modules\Support\Conversations\Conversation;
 use Modules\Support\Data\QuestionData;
+use Modules\Support\Exceptions\ConversationFullException;
 use Modules\Support\Exceptions\TokenBudgetExceededException;
 use Modules\Support\Models\QuestionTokenUsage;
 use Modules\Support\Prompts\QuestionPrompt;
@@ -22,6 +25,11 @@ use Modules\Users\Models\User;
  * drove in the driver app. A trip of another user, a trip of the other role, and a missing trip give the same
  * ModelNotFoundException, before the budget check.
  *
+ * A question can continue a conversation. When the first step of the turn is above the context limit, the
+ * conversation is full: ConversationFullException, a 409 with the code `conversation_full` (ContextLimit, ADR
+ * 0022). The check runs after the trip check and before the budget check: a full conversation is a state of the
+ * conversation, and a user at the budget must also learn it.
+ *
  * The budget is one row for each user and day, for the two apps: a user who rides and drives has one budget. A user at the daily token budget gets TokenBudgetExceededException. In both cases the
  * model gets no request.
  *
@@ -35,9 +43,10 @@ class PrepareQuestion
 
     /**
      * @throws ModelNotFoundException when the trip is not a trip of the user
+     * @throws ConversationFullException when the context of the turn is above the context limit
      * @throws TokenBudgetExceededException when the user used the daily token budget
      */
-    public function handle(User $user, QuestionData $question, Channel $channel = Channel::UserApp): string
+    public function handle(User $user, QuestionData $question, Channel $channel = Channel::UserApp, ?Conversation $conversation = null): string
     {
         $trips = match ($channel) {
             Channel::UserApp => $user->trips(),
@@ -47,11 +56,24 @@ class PrepareQuestion
 
         $trip = $question->trip_id === null ? null : $trips->findOrFail($question->trip_id);
 
+        $prompt = QuestionPrompt::for($question->question, $user->now(), $trip, $channel);
+
+        ContextLimit::check($user, $channel, $prompt, $conversation);
+        self::checkBudget($user);
+
+        return $prompt;
+    }
+
+    /**
+     * Refuses a user who used the daily token budget.
+     *
+     * @throws TokenBudgetExceededException
+     */
+    public static function checkBudget(User $user): void
+    {
         if (QuestionTokenUsage::usedToday($user) >= self::budget()) {
             throw new TokenBudgetExceededException;
         }
-
-        return QuestionPrompt::for($question->question, $user->now(), $trip, $channel);
     }
 
     /**

@@ -21,6 +21,8 @@ class ContextStepFactory extends Factory
     {
         return [
             'invocation_id' => '019b2f61-0c4e-7a3b-9e11-5d2a7c8b4f10',
+            'conversation_id' => null,
+            'turn' => null,
             'step' => 1,
             'agent' => 'Modules\Support\Agents\SupportAgent',
             'user_id' => null,
@@ -28,6 +30,7 @@ class ContextStepFactory extends Factory
             'task' => null,
             'model' => 'claude-sonnet-5-5',
             'is_final_step' => false,
+            'limited' => false,
             'finish_reason' => 'tool_calls',
             'error' => null,
             'input_tokens' => 4576,
@@ -44,6 +47,8 @@ class ContextStepFactory extends Factory
                 'user_messages' => 300,
                 'assistant_messages' => 0,
                 'tool_results' => [],
+                'history_messages' => 0,
+                'history_tool_results' => 0,
             ],
         ];
     }

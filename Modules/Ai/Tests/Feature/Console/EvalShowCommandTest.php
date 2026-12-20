@@ -68,6 +68,32 @@ class EvalShowCommandTest extends TestCase
     }
 
     #[Test]
+    public function a_case_that_is_a_conversation_shows_the_tokens_of_each_turn_and_the_id_of_the_conversation(): void
+    {
+        $run = EvalRun::factory()->create(['eval' => 'conversation']);
+        EvalCaseResult::factory()->for($run, 'run')->create([
+            'case_id' => 'omar-long',
+            'answer' => [
+                'conversation_id' => '019b2f61-0c4e-7a3b-9e11-5d2a7c8b4f77',
+                'last_turn' => 2,
+                'stop' => 'conversation_full',
+                'turns' => [
+                    ['turn' => 1, 'steps' => 2, 'first_step_input_tokens' => 4811, 'input_tokens' => 10617, 'output_tokens' => 287, 'context_share' => 0.49, 'is_complete' => true],
+                    ['turn' => 2, 'steps' => 2, 'first_step_input_tokens' => 11116, 'input_tokens' => 23013, 'output_tokens' => 700, 'context_share' => 1.04, 'is_complete' => false],
+                ],
+            ],
+        ]);
+
+        $this->show($run)
+            ->expectsOutputToContain('Turns of omar-long: the last turn is 2, and the conversation stopped with the state conversation_full.')
+            ->expectsOutputToContain(sprintf('  %4s  %5s  %10s  %8s  %6s  %5s', 'Turn', 'Steps', 'First step', 'Input', 'Output', 'Limit'))
+            ->expectsOutputToContain(sprintf('  %4s  %5s  %10s  %8s  %6s  %5s', '1', '2', '4,811', '10,617', '287', '49%'))
+            ->expectsOutputToContain(sprintf('  %4s  %5s  %10s  %8s  %6s  %5s', '2', '2!', '11,116', '23,013', '700', '104%'))
+            ->expectsOutputToContain('Read the context of each turn with ai:context:conversation 019b2f61-0c4e-7a3b-9e11-5d2a7c8b4f77.')
+            ->assertSuccessful();
+    }
+
+    #[Test]
     public function a_run_in_which_each_case_passed_says_so_and_a_run_without_a_note_has_no_note_line(): void
     {
         $run = EvalRun::factory()->create();

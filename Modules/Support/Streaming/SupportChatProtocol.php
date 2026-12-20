@@ -10,23 +10,32 @@ use Laravel\Ai\Streaming\Protocols\VercelDataProtocol;
  *
  * The `finish` part has `messageMetadata`, and the protocol of the SDK puts the token usage there. Oktopus adds
  * `isComplete` and `tokensLeftToday`, the two values that the JSON route gives next to the text: the page shows an
- * answer at a limit as partial, and the user sees what is left of the daily token budget. StreamQuestion gives the
- * values when the run ends, before the protocol writes the `finish` part. A stream that fails has no `finish` part.
+ * answer at a limit as partial, and the user sees what is left of the daily token budget. It also adds
+ * `conversation`: the share of the context limit that the context uses after the run (`contextShare`), and
+ * `isAlmostFull`, true above the soft threshold (ContextLimit, ADR 0022). The page warns the user before the
+ * conversation is full. StreamQuestion gives the values when the run ends, before the protocol writes the `finish`
+ * part. A stream that fails has no `finish` part.
  *
  * Without `X-Accel-Buffering: no`, a proxy such as nginx can hold each part, and the client gets the whole stream
  * at the end of the run. The protocol of the SDK does not send the header.
  */
 class SupportChatProtocol extends VercelDataProtocol
 {
-    /** @var array{isComplete: bool, tokensLeftToday: int}|array{} */
+    /** @var array{isComplete: bool, tokensLeftToday: int, conversation: array{contextShare: float, isAlmostFull: bool}}|array{} */
     private array $answerMetadata = [];
 
     /**
      * The values of the run for the `finish` part. Call it in then() of the stream.
+     *
+     * @param  float  $contextShare  the share of the context limit that the context uses after the run
      */
-    public function finishWith(bool $isComplete, int $tokensLeftToday): void
+    public function finishWith(bool $isComplete, int $tokensLeftToday, float $contextShare, bool $isAlmostFull): void
     {
-        $this->answerMetadata = ['isComplete' => $isComplete, 'tokensLeftToday' => $tokensLeftToday];
+        $this->answerMetadata = [
+            'isComplete' => $isComplete,
+            'tokensLeftToday' => $tokensLeftToday,
+            'conversation' => ['contextShare' => $contextShare, 'isAlmostFull' => $isAlmostFull],
+        ];
     }
 
     /**

@@ -17,6 +17,7 @@ use Modules\Support\Actions\RecordTokenUsage;
 use Modules\Support\Actions\StreamQuestion;
 use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Data\QuestionData;
+use Modules\Support\Exceptions\ConversationFullException;
 use Modules\Support\Exceptions\TokenBudgetExceededException;
 use Modules\Support\Models\QuestionTokenUsage;
 use Modules\Support\Tests\Support\MakesAnswers;
@@ -118,6 +119,20 @@ class StreamQuestionTest extends TestCase
             StreamQuestion::make()->handle(User::factory()->create(), $this->question($trip->id));
             $this->fail('The action did not throw.');
         } catch (ModelNotFoundException) {
+            SupportAgent::assertNeverPrompted();
+        }
+    }
+
+    #[Test]
+    public function above_the_context_limit_it_throws_before_the_stream_and_the_agent_gets_no_prompt(): void
+    {
+        config(['support.conversations.context_limit' => 100]);
+        SupportAgent::fake([self::AnswerText]);
+
+        try {
+            StreamQuestion::make()->handle(User::factory()->create(), $this->question());
+            $this->fail('The action did not throw.');
+        } catch (ConversationFullException) {
             SupportAgent::assertNeverPrompted();
         }
     }

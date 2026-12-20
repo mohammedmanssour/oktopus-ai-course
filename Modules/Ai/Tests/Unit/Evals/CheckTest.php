@@ -55,6 +55,15 @@ class CheckTest extends TestCase
     }
 
     #[Test]
+    public function at_least_passes_at_the_number_and_fails_below_it(): void
+    {
+        $this->assertTrue(Check::atLeast('reaches_turn', 25, 25)->passed);
+        $this->assertTrue(Check::atLeast('reaches_turn', 25, 26)->passed);
+        $this->assertFalse(Check::atLeast('reaches_turn', 25, 9)->passed);
+        $this->assertSame(9, Check::atLeast('reaches_turn', 25, 9)->actual);
+    }
+
+    #[Test]
     public function plain_text_passes_for_sentences_with_amounts_times_and_a_hyphen(): void
     {
         $check = Check::plainText('plain_text', "I understand that the final fare is a surprise.\n\nTrip 236 - 12 November at 14:10: estimate 90.40 AED, final fare 100.90 AED. 2 trips are paid.");

@@ -20,6 +20,8 @@ use Modules\Ai\database\factories\ContextStepFactory;
  *
  * @property int $id
  * @property string $invocation_id the id of the run: the same id as the response of the agent
+ * @property ?string $conversation_id the id of the conversation of the run; null for a run with no conversation
+ * @property ?int $turn the number of the turn of the conversation, from 1
  * @property int $step the number of the step in the run, from 1
  * @property string $agent the class of the agent
  * @property ?int $user_id the user whose data the tools read; null for an agent without a user
@@ -27,6 +29,7 @@ use Modules\Ai\database\factories\ContextStepFactory;
  * @property ?string $task what the run writes, `answer` or `draft`; null for an agent without a task
  * @property string $model
  * @property bool $is_final_step true for the last step that the step limit permits
+ * @property bool $limited true when LimitContext ended the run in this step, at the context limit
  * @property ?string $finish_reason why the model stopped: `tool_calls`, `stop`, `length`; null for a step that failed
  * @property ?string $error the class of the exception of a step that failed
  * @property int $input_tokens
@@ -52,6 +55,8 @@ class ContextStep extends Model
      */
     protected $fillable = [
         'invocation_id',
+        'conversation_id',
+        'turn',
         'step',
         'agent',
         'user_id',
@@ -59,6 +64,7 @@ class ContextStep extends Model
         'task',
         'model',
         'is_final_step',
+        'limited',
         'finish_reason',
         'error',
         'input_tokens',
@@ -78,6 +84,7 @@ class ContextStep extends Model
     {
         return [
             'is_final_step' => 'boolean',
+            'limited' => 'boolean',
             'tools_offered' => 'array',
             'tool_calls' => 'array',
             'sizes' => 'array',

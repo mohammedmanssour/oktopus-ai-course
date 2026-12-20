@@ -352,6 +352,18 @@ _Avoid_: Lazy tool, hidden tool
 The middleware `InspectContext`, the last middleware of each agent, and its table `context_steps`. It records one row for each step: the tokens, the time, the tools that the model had and called, and the characters of each part of the context. It stores sizes and names, and no text.
 _Avoid_: Tracer (Module 27 records the content), logger, profiler
 
+**Turn**:
+One message of the user in a conversation, and the run that answers it. A turn has one step or more. Each step of a turn sends the history of the conversation again.
+_Avoid_: Step (one request to the AI provider), round, exchange
+
+**History**:
+The messages of the earlier turns of a conversation, as each step of the current turn sends them again: the prompt of each turn, each assistant message with its tool calls, and each tool result. The history comes from the code, never from a client.
+_Avoid_: Memory (Module 17), context (the history is one part of it), transcript
+
+**Context limit**:
+The most input tokens of one step of a conversation that Oktopus permits. It comes from the cost that the team accepts for one turn, not from the context window of the model. A turn that starts above it gets the state "conversation full", and a run that grows above it ends with an answer.
+_Avoid_: Context window (the most tokens that a model can read), token budget (the tokens of one user in one day), max tokens (the most that the model writes)
+
 **Delimiter**:
 A pair of tags that marks where a block of data starts and ends in the context, such as `<support_request>` and `</support_request>`. A rule refers to a block by the name of its tags. Text between the tags is data: it can tell the model what is true, and it cannot give the model a task.
 _Avoid_: Separator, fence, XML (the tags are not a document)

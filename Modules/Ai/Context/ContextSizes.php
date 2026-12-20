@@ -5,6 +5,7 @@ namespace Modules\Ai\Context;
 use Illuminate\JsonSchema\JsonSchemaTypeFactory;
 use Laravel\Ai\Contracts\Tool;
 use Laravel\Ai\Messages\AssistantMessage;
+use Laravel\Ai\Messages\Message;
 use Laravel\Ai\Messages\MessageRole;
 use Laravel\Ai\Messages\ToolResultMessage;
 use Laravel\Ai\ObjectSchema;
@@ -21,10 +22,14 @@ use Laravel\Ai\Tools\ToolNameResolver;
  * - the instructions;
  * - the tool definitions: the name, the description, and the JSON schema of the arguments of each tool;
  * - the output schema of an agent with structured output;
- * - the user messages: the prompt, and the earlier questions of a conversation;
- * - the assistant messages: the earlier reasoning and text of the model, and the name and the arguments of each
- *   tool call;
- * - the tool results, for each tool by its name.
+ * - the user messages: the prompt of the current turn;
+ * - the assistant messages: the earlier reasoning and text of the model in the current turn, and the name and the
+ *   arguments of each tool call;
+ * - the tool results of the current turn, for each tool by its name;
+ * - the history: the messages and the tool results of the earlier turns of a conversation.
+ *
+ * The current turn starts at the last message of the user. Each message before it is history: a run sends it
+ * again, and nothing in the current turn made it. A run with no conversation has no history.
  *
  * The AI provider counts one number of input tokens for a step, and it does not divide it by part. So the
  * inspector stores characters, and a report gives each part its share of the real tokens (estimatedTokens()).
@@ -47,8 +52,14 @@ final readonly class ContextSizes
     /** The prefix of the part of the results of one tool: `tool results: ListTrips`. */
     public const string ToolResultsPrefix = 'tool results: ';
 
+    public const string HistoryMessages = 'history: messages';
+
+    public const string HistoryToolResults = 'history: tool results';
+
     /**
      * @param  array<string, int>  $toolResults  the characters of the results of each tool, by the name of the tool
+     * @param  int  $historyMessages  the characters of the user messages and the assistant messages of the earlier turns
+     * @param  int  $historyToolResults  the characters of the tool results of the earlier turns
      */
     public function __construct(
         public int $instructions = 0,
@@ -57,6 +68,8 @@ final readonly class ContextSizes
         public int $userMessages = 0,
         public int $assistantMessages = 0,
         public array $toolResults = [],
+        public int $historyMessages = 0,
+        public int $historyToolResults = 0,
     ) {}
 
     /**
@@ -76,30 +89,55 @@ final readonly class ContextSizes
      */
     public static function of(PendingStep $step): self
     {
+        return self::measure($step->instructions, $step->tools, $step->messages, $step->schema);
+    }
+
+    /**
+     * Measures the parts of a request before a step exists: the check of the context limit uses it before the
+     * stream of a turn starts.
+     *
+     * @param  array<int, Tool|ProviderTool>  $tools
+     * @param  array<int, Message>  $messages  the history, the prompt, and the messages of the current run
+     * @param  array<string, mixed>|null  $schema
+     */
+    public static function measure(?string $instructions, array $tools, array $messages, ?array $schema = null): self
+    {
+        $messages = array_values($messages);
+        $turnStart = self::turnStart($messages);
         $userMessages = 0;
         $assistantMessages = 0;
         $toolResults = [];
+        $historyMessages = 0;
+        $historyToolResults = 0;
 
-        foreach ($step->messages as $message) {
+        foreach ($messages as $index => $message) {
+            $isHistory = $index < $turnStart;
+
             if ($message instanceof ToolResultMessage) {
                 foreach ($message->toolResults as $result) {
                     /** @var ToolResult $result */
-                    $toolResults[$result->name] = ($toolResults[$result->name] ?? 0) + mb_strlen($result->text());
+                    if ($isHistory) {
+                        $historyToolResults += mb_strlen($result->text());
+                    } else {
+                        $toolResults[$result->name] = ($toolResults[$result->name] ?? 0) + mb_strlen($result->text());
+                    }
                 }
             } elseif ($message instanceof AssistantMessage) {
-                $assistantMessages += self::assistantMessage($message);
+                $isHistory ? $historyMessages += self::assistantMessage($message) : $assistantMessages += self::assistantMessage($message);
             } elseif ($message->role === MessageRole::User) {
-                $userMessages += mb_strlen((string) $message->content);
+                $isHistory ? $historyMessages += mb_strlen((string) $message->content) : $userMessages += mb_strlen((string) $message->content);
             }
         }
 
         return new self(
-            instructions: mb_strlen((string) $step->instructions),
-            toolDefinitions: array_sum(array_map(self::toolDefinition(...), $step->tools)),
-            outputSchema: blank($step->schema) ? 0 : mb_strlen(self::json((new ObjectSchema($step->schema))->toSchema())),
+            instructions: mb_strlen((string) $instructions),
+            toolDefinitions: array_sum(array_map(self::toolDefinition(...), $tools)),
+            outputSchema: blank($schema) ? 0 : mb_strlen(self::json((new ObjectSchema($schema))->toSchema())),
             userMessages: $userMessages,
             assistantMessages: $assistantMessages,
             toolResults: $toolResults,
+            historyMessages: $historyMessages,
+            historyToolResults: $historyToolResults,
         );
     }
 
@@ -115,11 +153,13 @@ final readonly class ContextSizes
             userMessages: (int) ($sizes['user_messages'] ?? 0),
             assistantMessages: (int) ($sizes['assistant_messages'] ?? 0),
             toolResults: array_map(intval(...), (array) ($sizes['tool_results'] ?? [])),
+            historyMessages: (int) ($sizes['history_messages'] ?? 0),
+            historyToolResults: (int) ($sizes['history_tool_results'] ?? 0),
         );
     }
 
     /**
-     * @return array{instructions: int, tool_definitions: int, output_schema: int, user_messages: int, assistant_messages: int, tool_results: array<string, int>}
+     * @return array{instructions: int, tool_definitions: int, output_schema: int, user_messages: int, assistant_messages: int, tool_results: array<string, int>, history_messages: int, history_tool_results: int}
      */
     public function toArray(): array
     {
@@ -130,6 +170,8 @@ final readonly class ContextSizes
             'user_messages' => $this->userMessages,
             'assistant_messages' => $this->assistantMessages,
             'tool_results' => $this->toolResults,
+            'history_messages' => $this->historyMessages,
+            'history_tool_results' => $this->historyToolResults,
         ];
     }
 
@@ -152,12 +194,40 @@ final readonly class ContextSizes
             $parts[self::ToolResultsPrefix.$tool] = $characters;
         }
 
+        $parts[self::HistoryMessages] = $this->historyMessages;
+        $parts[self::HistoryToolResults] = $this->historyToolResults;
+
         return $parts;
     }
 
     public function total(): int
     {
         return array_sum($this->parts());
+    }
+
+    /**
+     * The characters of the text parts: each part that is not a tool result.
+     */
+    public function textCharacters(): int
+    {
+        return $this->instructions + $this->toolDefinitions + $this->outputSchema + $this->userMessages
+            + $this->assistantMessages + $this->historyMessages;
+    }
+
+    /**
+     * The characters of the tool results, of the current turn and of the history.
+     */
+    public function toolResultCharacters(): int
+    {
+        return array_sum($this->toolResults) + $this->historyToolResults;
+    }
+
+    /**
+     * The characters of the history: the messages and the tool results of the earlier turns.
+     */
+    public function historyCharacters(): int
+    {
+        return $this->historyMessages + $this->historyToolResults;
     }
 
     /**
@@ -190,6 +260,23 @@ final readonly class ContextSizes
         }
 
         return $tokens;
+    }
+
+    /**
+     * The index of the message that starts the current turn: the last message of the user. Each message before it
+     * is history. A tool result is not a message of the user.
+     *
+     * @param  list<Message>  $messages
+     */
+    private static function turnStart(array $messages): int
+    {
+        for ($index = count($messages) - 1; $index >= 0; $index--) {
+            if (! $messages[$index] instanceof ToolResultMessage && $messages[$index]->role === MessageRole::User) {
+                return $index;
+            }
+        }
+
+        return 0;
     }
 
     /**

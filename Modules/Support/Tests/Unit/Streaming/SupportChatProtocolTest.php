@@ -20,12 +20,24 @@ class SupportChatProtocolTest extends TestCase
         SupportAgent::fake([$this->textResponse(self::AnswerText, 5400, 180)]);
         $protocol = new SupportChatProtocol;
 
-        $finish = $this->finishPart($protocol, fn () => $protocol->finishWith(false, 54420));
+        $finish = $this->finishPart($protocol, fn () => $protocol->finishWith(false, 54420, 0.47, false));
 
         $this->assertSame('stop', $finish['finishReason']);
         $this->assertSame(5400, $finish['messageMetadata']['usage']['inputTokens']);
         $this->assertFalse($finish['messageMetadata']['isComplete']);
         $this->assertSame(54420, $finish['messageMetadata']['tokensLeftToday']);
+        $this->assertSame(['contextShare' => 0.47, 'isAlmostFull' => false], $finish['messageMetadata']['conversation']);
+    }
+
+    #[Test]
+    public function above_the_soft_threshold_the_finish_part_says_that_the_conversation_is_almost_full(): void
+    {
+        SupportAgent::fake([$this->textResponse(self::AnswerText, 10200, 180)]);
+        $protocol = new SupportChatProtocol;
+
+        $finish = $this->finishPart($protocol, fn () => $protocol->finishWith(true, 100, 0.87, true));
+
+        $this->assertSame(['contextShare' => 0.87, 'isAlmostFull' => true], $finish['messageMetadata']['conversation']);
     }
 
     #[Test]
@@ -54,7 +66,7 @@ class SupportChatProtocolTest extends TestCase
     {
         SupportAgent::fake(fn () => throw ProviderConnectionException::forProvider('anthropic'));
         $protocol = new SupportChatProtocol;
-        $protocol->finishWith(true, 100);
+        $protocol->finishWith(true, 100, 0.47, false);
 
         $content = TestResponse::fromBaseResponse(
             (new SupportAgent)->stream('Why is my fare higher?')->usingProtocol($protocol)->toResponse(request()),
