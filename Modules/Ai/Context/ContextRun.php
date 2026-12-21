@@ -44,6 +44,32 @@ final readonly class ContextRun
         return array_sum(array_map(fn (ContextStep $step): int => $step->input_tokens, $this->steps));
     }
 
+    /**
+     * The input tokens that the AI provider read from the prompt cache: a part of inputTokens(). A step of an AI
+     * provider that reports no cache counts adds zero.
+     */
+    public function cacheReadTokens(): int
+    {
+        return array_sum(array_map(fn (ContextStep $step): int => $step->cache_read_tokens ?? 0, $this->steps));
+    }
+
+    /**
+     * The input tokens that the AI provider wrote to the prompt cache: a part of inputTokens().
+     */
+    public function cacheWriteTokens(): int
+    {
+        return array_sum(array_map(fn (ContextStep $step): int => $step->cache_write_tokens ?? 0, $this->steps));
+    }
+
+    /**
+     * The cache rate of the run: the share of its input tokens that the AI provider read from the prompt cache,
+     * from 0 to 1. Null for a run without input tokens.
+     */
+    public function cacheRate(): ?float
+    {
+        return $this->inputTokens() === 0 ? null : $this->cacheReadTokens() / $this->inputTokens();
+    }
+
     public function outputTokens(): int
     {
         return array_sum(array_map(fn (ContextStep $step): int => $step->output_tokens, $this->steps));

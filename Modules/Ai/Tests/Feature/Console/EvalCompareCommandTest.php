@@ -37,6 +37,21 @@ class EvalCompareCommandTest extends TestCase
     }
 
     #[Test]
+    public function each_run_line_has_the_cost_and_the_cache_rate_and_the_verdict_has_the_change_of_the_cost(): void
+    {
+        $base = $this->evalRun(passed: 21, scored: 21, inputTokens: 210000);
+        $base->update(['cost_usd' => 0.5, 'cache_read_tokens' => null, 'cache_write_tokens' => null]);
+        $change = $this->evalRun(passed: 21, scored: 21, inputTokens: 212000);
+        $change->update(['cost_usd' => 0.2, 'cache_read_tokens' => 159000, 'cache_write_tokens' => 21000]);
+
+        $this->compare($base, $change)
+            ->expectsOutputToContain('model claude-sonnet-5-5, cost $0.5000, cache rate -.')
+            ->expectsOutputToContain('model claude-sonnet-5-5, cost $0.2000, cache rate 75.0%.')
+            ->expectsOutputToContain('The input tokens changed by +1.0%. The cost changed by -60.0%.')
+            ->assertSuccessful();
+    }
+
+    #[Test]
     public function a_case_that_passed_and_now_fails_fails_the_command(): void
     {
         $base = $this->evalRun(passed: 2, scored: 2, inputTokens: 20000);

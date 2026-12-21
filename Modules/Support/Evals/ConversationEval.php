@@ -86,8 +86,9 @@ final class ConversationEval implements AgentEval
         $costUsd = 0.0;
 
         $run = RunConversationScript::make()->handle($script, $model, afterTurn: function (TurnResult $turn) use ($model, $maxCost, &$costUsd): bool {
-            $costUsd += $this->pricing->cost($model, $turn->answer->meta->input_tokens, $turn->answer->meta->output_tokens)
-                + ($turn->summary === null ? 0.0 : $this->pricing->cost($turn->summary->model, $turn->summary->inputTokens, $turn->summary->outputTokens));
+            $meta = $turn->answer->meta;
+            $costUsd += $this->pricing->cost($model, $meta->input_tokens, $meta->output_tokens, $meta->cache_read_tokens, $meta->cache_write_tokens)
+                + ($turn->summary?->cost($this->pricing) ?? 0.0);
 
             return $costUsd < $maxCost;
         });
@@ -96,7 +97,14 @@ final class ConversationEval implements AgentEval
             return Output::error(sprintf('turn %d: %s', $run->lastTurn() + 1, $run->stopMessage));
         }
 
-        return Output::of(self::value($script, $run), $run->inputTokens(), $run->outputTokens(), steps: $run->steps());
+        return Output::of(
+            self::value($script, $run),
+            $run->inputTokens(),
+            $run->outputTokens(),
+            steps: $run->steps(),
+            cacheReadTokens: $run->cacheReadTokens(),
+            cacheWriteTokens: $run->cacheWriteTokens(),
+        );
     }
 
     /**
@@ -201,6 +209,8 @@ final class ConversationEval implements AgentEval
                 'model' => $attempt->model,
                 'input_tokens' => $attempt->inputTokens,
                 'output_tokens' => $attempt->outputTokens,
+                'cache_read_tokens' => $attempt->cacheReadTokens,
+                'cache_write_tokens' => $attempt->cacheWriteTokens,
                 'notes' => $attempt->notes,
                 'notes_changed' => $attempt->notesChanged,
                 'notes_dropped' => $attempt->notesDropped,
@@ -211,6 +221,8 @@ final class ConversationEval implements AgentEval
                 'first_step_input_tokens' => $turn->firstStepInputTokens,
                 'input_tokens' => $turn->answer->meta->input_tokens,
                 'output_tokens' => $turn->answer->meta->output_tokens,
+                'cache_read_tokens' => $turn->answer->meta->cache_read_tokens,
+                'cache_write_tokens' => $turn->answer->meta->cache_write_tokens,
                 'context_share' => $turn->contextShare,
                 'is_complete' => $turn->answer->meta->is_complete,
                 'removed_characters' => $turn->removedCharacters,

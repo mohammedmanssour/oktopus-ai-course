@@ -20,6 +20,7 @@ use Laravel\Ai\Tools\Request;
 use Modules\Ai\Context\ContextEstimate;
 use Modules\Ai\Context\ContextSizes;
 use Modules\Ai\Context\LimitedRuns;
+use Modules\Ai\Context\StepInstruction;
 use Modules\Ai\Middleware\InspectContext;
 use Modules\Ai\Middleware\LimitContext;
 use Modules\Ai\Models\ContextStep;
@@ -43,7 +44,9 @@ class LimitContextTest extends TestCase
         $step = $this->passedOn($pending, limit: 1000);
 
         $this->assertSame(ToolChoice::none, $step->options?->toolChoice?->mode);
-        $this->assertSame(self::Instructions."\n\n# Context limit\n\n".LimitContext::Instruction, $step->instructions);
+        $this->assertSame(self::Instructions, $step->instructions);
+        $this->assertInstanceOf(StepInstruction::class, $step->messages[array_key_last($step->messages)]);
+        $this->assertSame("# Context limit\n\n".LimitContext::Instruction, $step->messages[array_key_last($step->messages)]->content);
         $this->assertCount(1, $step->tools);
     }
 

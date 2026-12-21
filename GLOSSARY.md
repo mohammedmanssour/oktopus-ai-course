@@ -384,6 +384,14 @@ _Avoid_: Prompt injection (text that gives orders, Module 30), hallucination (a 
 The tool call that read a fact: the name of the tool and its arguments, such as `LookupTrip {"trip_id":150}`. A pointer keeps the way to the data in the context, and not a copy of the data that gets old. The model calls the tool again when a turn needs the data.
 _Avoid_: Reference, link, cache
 
+**Prompt cache**:
+A store at the AI provider that keeps the start of a request for a few minutes. A later request with the same start, character for character, reads that part from the cache at a small part of the input price. The first request pays more to write it. Oktopus marks the end of the tool definitions, of the instructions, and of the messages. A cache entry is not data of a user: its text is the same for each user of one channel and one task.
+_Avoid_: Response cache (Module 33 keeps answers), Laravel cache (the store `CACHE_STORE`), memory
+
+**Cache rate**:
+The share of the input tokens of a step, a run, or a conversation that the AI provider read from the prompt cache. The context inspector and the eval report give it. A change of the instructions, a tool, or the model can stop the cache without an error: only a lower cache rate and a higher cost show it.
+_Avoid_: Hit rate (a count of requests, not of tokens), cache ratio
+
 **Delimiter**:
 A pair of tags that marks where a block of data starts and ends in the context, such as `<support_request>` and `</support_request>`. A rule refers to a block by the name of its tags. Text between the tags is data: it can tell the model what is true, and it cannot give the model a task.
 _Avoid_: Separator, fence, XML (the tags are not a document)

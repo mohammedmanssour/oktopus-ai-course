@@ -9,6 +9,7 @@ use Laravel\Ai\ToolChoice;
 use Modules\Ai\Context\ContextEstimate;
 use Modules\Ai\Context\ContextSizes;
 use Modules\Ai\Context\LimitedRuns;
+use Modules\Ai\Context\StepInstruction;
 
 /**
  * Ends a run whose context grew above the context limit: the model writes its answer in this step, with the facts
@@ -17,7 +18,8 @@ use Modules\Ai\Context\LimitedRuns;
  * A turn can start below the limit and pass it inside the run: each tool result goes into the context of each
  * later step. The check before the run cannot see that. A refused step in the middle of a stream is an error for
  * the user, so the guard does what AnswerOnTheLastStep does at the step limit: the tool choice "none", and one
- * paragraph in the instructions of the step. The step keeps its tool definitions: the AI provider refuses a
+ * paragraph after the last message of the step (StepInstruction, ADR 0025). The instructions stay the same, so the
+ * step reads them from the prompt cache. The step keeps its tool definitions: the AI provider refuses a
  * request that has tool results and no tools.
  *
  * The limit is a number of input tokens for one step, and the guard compares it with the estimate from the
@@ -48,6 +50,6 @@ final class LimitContext
 
         return $next($step
             ->withToolChoice(ToolChoice::none)
-            ->withInstructions(trim($step->instructions.PHP_EOL.PHP_EOL.'# Context limit'.PHP_EOL.PHP_EOL.self::Instruction)));
+            ->withMessages([...$step->messages, new StepInstruction('# Context limit'.PHP_EOL.PHP_EOL.self::Instruction)]));
     }
 }

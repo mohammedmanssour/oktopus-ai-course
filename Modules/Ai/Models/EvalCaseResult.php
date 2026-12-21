@@ -26,6 +26,8 @@ use Modules\Ai\Enums\EvalCaseStatus;
  * @property ?int $steps the requests to the AI provider that the answer took; null without an answer
  * @property int $input_tokens
  * @property int $output_tokens
+ * @property ?int $cache_read_tokens the input tokens read from the prompt cache: a part of input_tokens; null before the column existed
+ * @property ?int $cache_write_tokens the input tokens written to the prompt cache: a part of input_tokens; null before the column existed
  * @property ?float $cost_usd the cost of the request in USD; null for a case stored before the price table existed
  * @property int $duration_ms the time of the request to the AI provider
  * @property ?int $first_text_ms the time to the first text of the answer, for an eval that reads a stream; null for another eval
@@ -53,6 +55,8 @@ class EvalCaseResult extends Model
         'steps',
         'input_tokens',
         'output_tokens',
+        'cache_read_tokens',
+        'cache_write_tokens',
         'cost_usd',
         'duration_ms',
         'first_text_ms',

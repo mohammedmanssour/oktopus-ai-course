@@ -13,6 +13,10 @@ use Modules\Ai\Support\Pricing;
  * The mean tokens come from the last completed run of the same eval. The first run of an eval uses the tokens
  * of the configuration (evals.first_run_tokens). The estimate is information for the person who says yes; the
  * cost limit of the run is the control, because a new model or a new dataset makes the estimate wrong.
+ *
+ * The mean tokens of the last run include its tokens read from the prompt cache and written to it, each at its
+ * price (ADR 0025). A run stored before the cache columns existed, and the first run, count each input token at the
+ * input price: the estimate is then high, not low.
  */
 final class CostEstimate
 {
@@ -36,13 +40,16 @@ final class CostEstimate
         if ($last === null) {
             $inputTokens = (int) config('evals.first_run_tokens.input');
             $outputTokens = (int) config('evals.first_run_tokens.output');
+            $cacheReadTokens = $cacheWriteTokens = null;
         } else {
             $inputTokens = (int) round($last->input_tokens / $last->answered);
             $outputTokens = (int) round($last->output_tokens / $last->answered);
+            $cacheReadTokens = $last->cache_read_tokens === null ? null : (int) round($last->cache_read_tokens / $last->answered);
+            $cacheWriteTokens = $last->cache_write_tokens === null ? null : (int) round($last->cache_write_tokens / $last->answered);
         }
 
         return new self(
-            $cases * $pricing->cost($model, $inputTokens, $outputTokens),
+            $cases * $pricing->cost($model, $inputTokens, $outputTokens, $cacheReadTokens, $cacheWriteTokens),
             $cases,
             $inputTokens,
             $outputTokens,

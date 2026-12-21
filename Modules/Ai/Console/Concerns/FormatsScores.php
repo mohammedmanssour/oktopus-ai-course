@@ -44,14 +44,21 @@ trait FormatsScores
     }
 
     /**
-     * "Input tokens: 87,998. Output tokens: 5,121. Duration: 61.9 s. Cost: $0.2272." A run stored before the
-     * price table existed has no cost, and the line says so.
+     * "Input tokens: 87,998 (cache rate 81.2%: 71,456 read, 9,120 written). Output tokens: 5,121. Duration: 61.9 s.
+     * Cost: $0.2272." A run stored before the price table existed has no cost, and a run stored before the cache
+     * columns existed has no cache counts: the line says so, or leaves the part out.
      */
-    private function tokensLine(int $inputTokens, int $outputTokens, int $durationMs, ?float $costUsd): string
+    private function tokensLine(int $inputTokens, int $outputTokens, int $durationMs, ?float $costUsd, ?int $cacheReadTokens = null, ?int $cacheWriteTokens = null): string
     {
         return sprintf(
-            'Input tokens: %s. Output tokens: %s. Duration: %s s. Cost: %s.',
+            'Input tokens: %s%s. Output tokens: %s. Duration: %s s. Cost: %s.',
             number_format($inputTokens),
+            $cacheReadTokens === null ? '' : sprintf(
+                ' (cache rate %s: %s read, %s written)',
+                $this->percent($cacheReadTokens, $inputTokens),
+                number_format($cacheReadTokens),
+                number_format($cacheWriteTokens ?? 0),
+            ),
             number_format($outputTokens),
             number_format($durationMs / 1000, 1),
             $costUsd === null ? 'unknown' : $this->usd($costUsd),

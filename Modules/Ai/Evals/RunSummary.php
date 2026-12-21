@@ -86,6 +86,22 @@ final class RunSummary
         return (int) $this->results->sum(fn (CaseResult $result): int => $result->output->inputTokens);
     }
 
+    /**
+     * The input tokens that the AI provider read from the prompt cache, in each case: a part of inputTokens().
+     */
+    public function cacheReadTokens(): int
+    {
+        return (int) $this->results->sum(fn (CaseResult $result): int => $result->output->cacheReadTokens ?? 0);
+    }
+
+    /**
+     * The input tokens that the AI provider wrote to the prompt cache, in each case: a part of inputTokens().
+     */
+    public function cacheWriteTokens(): int
+    {
+        return (int) $this->results->sum(fn (CaseResult $result): int => $result->output->cacheWriteTokens ?? 0);
+    }
+
     public function outputTokens(): int
     {
         return (int) $this->results->sum(fn (CaseResult $result): int => $result->output->outputTokens);

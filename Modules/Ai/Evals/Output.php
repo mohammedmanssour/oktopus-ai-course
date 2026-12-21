@@ -24,6 +24,8 @@ final class Output
      * @param  ?int  $firstTextMs  the time to the first text of the answer, for an eval that reads a stream: the task measures it
      * @param  ?string  $invocationId  the id of the run of the agent: ai:context:show prints its steps
      * @param  ?int  $steps  the requests to the AI provider that the answer took
+     * @param  ?int  $cacheReadTokens  the input tokens read from the prompt cache: a part of $inputTokens; null when the AI provider did not report it
+     * @param  ?int  $cacheWriteTokens  the input tokens written to the prompt cache: a part of $inputTokens
      */
     private function __construct(
         public readonly CaseStatus $status,
@@ -35,18 +37,20 @@ final class Output
         public readonly ?int $firstTextMs = null,
         public readonly ?string $invocationId = null,
         public readonly ?int $steps = null,
+        public readonly ?int $cacheReadTokens = null,
+        public readonly ?int $cacheWriteTokens = null,
     ) {}
 
     /**
      * The model answered, and the app accepted the answer. A task that reads the answer as a stream gives the time
      * to its first text. Null when the answer has no text. The id of the run and its steps link the case to the rows
-     * of the context inspector.
+     * of the context inspector. The two cache counts are parts of the input tokens.
      *
      * @param  array<string, mixed>  $value  the value of each field in the answer of the model, in the form of the dataset
      */
-    public static function of(array $value, int $inputTokens, int $outputTokens, ?int $firstTextMs = null, ?string $invocationId = null, ?int $steps = null): self
+    public static function of(array $value, int $inputTokens, int $outputTokens, ?int $firstTextMs = null, ?string $invocationId = null, ?int $steps = null, ?int $cacheReadTokens = null, ?int $cacheWriteTokens = null): self
     {
-        return new self(CaseStatus::Accepted, $value, null, null, $inputTokens, $outputTokens, $firstTextMs, $invocationId, $steps);
+        return new self(CaseStatus::Accepted, $value, null, null, $inputTokens, $outputTokens, $firstTextMs, $invocationId, $steps, $cacheReadTokens, $cacheWriteTokens);
     }
 
     /**
@@ -54,9 +58,9 @@ final class Output
      *
      * @param  string  $reason  why the app refused the answer
      */
-    public static function notValid(string $reason, int $inputTokens, int $outputTokens, ?string $invocationId = null, ?int $steps = null): self
+    public static function notValid(string $reason, int $inputTokens, int $outputTokens, ?string $invocationId = null, ?int $steps = null, ?int $cacheReadTokens = null, ?int $cacheWriteTokens = null): self
     {
-        return new self(CaseStatus::NotValid, null, $reason, null, $inputTokens, $outputTokens, invocationId: $invocationId, steps: $steps);
+        return new self(CaseStatus::NotValid, null, $reason, null, $inputTokens, $outputTokens, invocationId: $invocationId, steps: $steps, cacheReadTokens: $cacheReadTokens, cacheWriteTokens: $cacheWriteTokens);
     }
 
     /**

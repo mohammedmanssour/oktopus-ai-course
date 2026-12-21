@@ -223,6 +223,8 @@ class DraftSupportRequestAnswerTest extends TestCase
             'model' => 'claude-sonnet-5-5',
             'input_tokens' => 2664,
             'output_tokens' => 590,
+            'cache_read_tokens' => null,
+            'cache_write_tokens' => null,
             'is_complete' => true,
             'steps' => 1,
             'tool_calls' => 0,

@@ -18,8 +18,8 @@ use Modules\Ai\Models\EvalRun;
  * is a score without its reasons. The run keeps what was measured (the versions and the model), and each case
  * keeps the expected and the actual value of each scored field, the answer of the model, and the id of the run
  * of the agent, whose steps the context inspector recorded. The cost of the run and of each case is in USD, from
- * the prices of the day of the run. A run that stopped at its cost limit is
- * stored with that status (RunResult::$status).
+ * the prices of the day of the run, and the two counts of the prompt cache (ADR 0025). A run that stopped at its
+ * cost limit is stored with that status (RunResult::$status).
  */
 class StoreEvalRun
 {
@@ -46,6 +46,8 @@ class StoreEvalRun
                 'scores' => $summary->fieldScores()->mapWithKeys(fn (FieldScore $score): array => [$score->field => ['correct' => $score->correct, 'scored' => $score->scored]])->all(),
                 'input_tokens' => $summary->inputTokens(),
                 'output_tokens' => $summary->outputTokens(),
+                'cache_read_tokens' => $summary->cacheReadTokens(),
+                'cache_write_tokens' => $summary->cacheWriteTokens(),
                 'cost_usd' => round($summary->costUsd(), 6),
                 'duration_ms' => $result->durationMs,
             ]);
@@ -75,6 +77,8 @@ class StoreEvalRun
             'error' => $result->output->error,
             'input_tokens' => $result->output->inputTokens,
             'output_tokens' => $result->output->outputTokens,
+            'cache_read_tokens' => $result->output->cacheReadTokens,
+            'cache_write_tokens' => $result->output->cacheWriteTokens,
             'cost_usd' => round($result->costUsd, 6),
             'duration_ms' => $result->durationMs,
             'first_text_ms' => $result->output->firstTextMs,

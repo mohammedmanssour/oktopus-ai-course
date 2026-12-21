@@ -46,7 +46,7 @@ class EvalShowCommand extends Command
         $this->line(sprintf('Instructions: %s. Dataset: %s. Model: %s.', $run->instructions_version, $run->dataset_version, $run->model));
         $this->line($this->countsLine($run->cases, $run->answered, $run->passed, $run->not_valid, $run->errors));
         $this->line($this->fieldScoresLine($run->fieldScores()));
-        $this->line($this->tokensLine($run->input_tokens, $run->output_tokens, $run->duration_ms, $run->cost_usd));
+        $this->line($this->tokensLine($run->input_tokens, $run->output_tokens, $run->duration_ms, $run->cost_usd, $run->cache_read_tokens, $run->cache_write_tokens));
 
         $cases = $run->caseResults()->orderBy('id')->get(['first_text_ms', 'duration_ms']);
 
@@ -104,7 +104,7 @@ class EvalShowCommand extends Command
      */
     private function turns(EvalRun $run): void
     {
-        $format = '  %4s  %5s  %10s  %8s  %6s  %5s';
+        $format = '  %4s  %5s  %10s  %8s  %6s  %6s  %5s';
 
         foreach ($run->caseResults()->orderBy('id')->get() as $result) {
             $turns = $result->answer['turns'] ?? null;
@@ -120,7 +120,7 @@ class EvalShowCommand extends Command
                 count($turns),
                 isset($result->answer['stop']) ? sprintf(', and the conversation stopped with the state %s', $result->answer['stop']) : '',
             ));
-            $this->line(sprintf($format, 'Turn', 'Steps', 'First step', 'Input', 'Output', 'Limit'));
+            $this->line(sprintf($format, 'Turn', 'Steps', 'First step', 'Input', 'Cached', 'Output', 'Limit'));
 
             foreach ($turns as $turn) {
                 $this->line(sprintf(
@@ -129,6 +129,7 @@ class EvalShowCommand extends Command
                     $turn['steps'].(($turn['is_complete'] ?? true) ? '' : '!'),
                     number_format((int) $turn['first_step_input_tokens']),
                     number_format((int) $turn['input_tokens']),
+                    isset($turn['cache_read_tokens']) ? $this->percent((int) $turn['cache_read_tokens'], (int) $turn['input_tokens']) : '-',
                     number_format((int) $turn['output_tokens']),
                     number_format((float) ($turn['context_share'] ?? 0) * 100).'%',
                 ));

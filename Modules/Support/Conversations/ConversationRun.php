@@ -43,6 +43,22 @@ final readonly class ConversationRun
         return array_sum(array_map(fn (TurnResult $turn): int => $turn->answer->meta->input_tokens, $this->turns));
     }
 
+    /**
+     * The input tokens of the turns that the AI provider read from the prompt cache: a part of inputTokens().
+     */
+    public function cacheReadTokens(): int
+    {
+        return array_sum(array_map(fn (TurnResult $turn): int => $turn->answer->meta->cache_read_tokens ?? 0, $this->turns));
+    }
+
+    /**
+     * The input tokens of the turns that the AI provider wrote to the prompt cache: a part of inputTokens().
+     */
+    public function cacheWriteTokens(): int
+    {
+        return array_sum(array_map(fn (TurnResult $turn): int => $turn->answer->meta->cache_write_tokens ?? 0, $this->turns));
+    }
+
     public function outputTokens(): int
     {
         return array_sum(array_map(fn (TurnResult $turn): int => $turn->answer->meta->output_tokens, $this->turns));

@@ -41,7 +41,19 @@ class CostEstimateTest extends TestCase
     }
 
     #[Test]
-    public function a_run_that_stopped_at_the_limit_a_run_without_a_case_with_an_answer_and_a_run_of_another_eval_are_not_the_basis(): void
+    public function with_a_completed_run_that_has_cache_counts_the_estimate_prices_its_mean_cached_tokens(): void
+    {
+        $last = EvalRun::factory()->create(['input_tokens' => 90000, 'output_tokens' => 5000, 'cache_read_tokens' => 72000, 'cache_write_tokens' => 9000, 'answered' => 36]);
+
+        $estimate = CostEstimate::for(new TriageEval, 'claude-sonnet-5-5', 10, $this->pricing());
+
+        $this->assertSame($last->id, $estimate->fromRunId);
+        // For each case: 2,500 input tokens, of which 2,000 read and 250 written, and 139 output tokens.
+        $this->assertEqualsWithDelta(10 * (250 * 2.00 + 2000 * 0.10 + 250 * 2.50 + 139 * 10.00) / 1_000_000, $estimate->usd, 0.0000001);
+    }
+
+    #[Test]
+    public function a_run_that_stopped_at_the_limit_a_run_without_a_scored_case_and_a_run_of_another_eval_are_not_the_basis(): void
     {
         $completed = EvalRun::factory()->create(['input_tokens' => 90012, 'output_tokens' => 5201, 'answered' => 38]);
         EvalRun::factory()->create(['status' => EvalRunStatus::StoppedAtLimit, 'cases' => 4, 'answered' => 4, 'passed' => 4, 'input_tokens' => 9200, 'output_tokens' => 400]);
@@ -69,8 +81,8 @@ class CostEstimateTest extends TestCase
     private function pricing(): Pricing
     {
         return new Pricing([
-            'claude-sonnet-5-5' => ['input' => 2.00, 'output' => 10.00, 'read_on' => '2026-12-14'],
-            'claude-haiku-5-5' => ['input' => 0.10, 'output' => 0.50, 'read_on' => '2026-12-14'],
+            'claude-sonnet-5-5' => ['input' => 2.00, 'output' => 10.00, 'cache_read' => 0.10, 'cache_write' => 2.50, 'read_on' => '2026-12-20'],
+            'claude-haiku-5-5' => ['input' => 0.10, 'output' => 0.50, 'cache_read' => 0.01, 'cache_write' => 0.125, 'read_on' => '2026-12-20'],
         ]);
     }
 }

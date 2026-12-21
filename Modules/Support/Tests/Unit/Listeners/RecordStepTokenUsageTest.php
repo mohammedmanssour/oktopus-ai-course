@@ -39,8 +39,8 @@ class RecordStepTokenUsageTest extends TestCase
         $user = User::factory()->create();
         $agent = (new SupportAgent($user))->countsTokensFor($user);
 
-        (new RecordStepTokenUsage)->handle($this->stepCompleted($agent, 4576, 258));
-        (new RecordStepTokenUsage)->handle($this->stepCompleted($agent, 20112, 97, step: 1));
+        $this->listener()->handle($this->stepCompleted($agent, 4576, 258));
+        $this->listener()->handle($this->stepCompleted($agent, 20112, 97, step: 1));
 
         $usage = QuestionTokenUsage::query()->sole();
         $this->assertSame($user->id, $usage->user_id);
@@ -53,7 +53,7 @@ class RecordStepTokenUsageTest extends TestCase
     {
         [$writer, $payer] = User::factory()->count(2)->create();
 
-        (new RecordStepTokenUsage)->handle($this->stepCompleted((new SupportAgent($writer))->countsTokensFor($payer), 4576, 258));
+        $this->listener()->handle($this->stepCompleted((new SupportAgent($writer))->countsTokensFor($payer), 4576, 258));
 
         $this->assertSame(0, QuestionTokenUsage::usedToday($writer));
         $this->assertSame(4834, QuestionTokenUsage::usedToday($payer));
@@ -64,7 +64,7 @@ class RecordStepTokenUsageTest extends TestCase
     {
         $user = User::factory()->create();
 
-        (new RecordStepTokenUsage)->handle($this->stepCompleted(new SupportAgent($user), 4576, 258));
+        $this->listener()->handle($this->stepCompleted(new SupportAgent($user), 4576, 258));
 
         $this->assertSame(0, QuestionTokenUsage::query()->count());
     }
@@ -72,7 +72,7 @@ class RecordStepTokenUsageTest extends TestCase
     #[Test]
     public function a_step_of_a_different_agent_counts_for_nobody(): void
     {
-        (new RecordStepTokenUsage)->handle($this->stepCompleted(new SupportRequestTriageAgent, 1900, 140));
+        $this->listener()->handle($this->stepCompleted(new SupportRequestTriageAgent, 1900, 140));
 
         $this->assertSame(0, QuestionTokenUsage::query()->count());
     }
@@ -87,7 +87,37 @@ class RecordStepTokenUsageTest extends TestCase
         $this->assertSame(0, QuestionTokenUsage::query()->count());
     }
 
-    private function stepCompleted(Agent $agent, int $inputTokens, int $outputTokens, int $step = 0): StepCompleted
+    #[Test]
+    public function a_token_read_from_the_prompt_cache_and_a_token_written_to_it_count_at_their_price(): void
+    {
+        $user = User::factory()->create();
+        $agent = (new SupportAgent($user))->countsTokensFor($user);
+
+        // 2 uncached tokens, 4,954 read at 0.05 of the input price (247.7), and 959 written at 1.25 (1,198.75).
+        $this->listener()->handle($this->stepCompleted($agent, 5915, 122, cacheRead: 4954, cacheWrite: 959));
+
+        $usage = QuestionTokenUsage::query()->sole();
+        $this->assertSame(1449, $usage->input_tokens);
+        $this->assertSame(122, $usage->output_tokens);
+    }
+
+    #[Test]
+    public function a_model_without_a_price_counts_each_input_token_as_one(): void
+    {
+        $user = User::factory()->create();
+        $agent = (new SupportAgent($user))->countsTokensFor($user);
+
+        $this->listener()->handle($this->stepCompleted($agent, 5915, 122, cacheRead: 4954, cacheWrite: 959, model: 'claude-opus-4-1'));
+
+        $this->assertSame(5915, QuestionTokenUsage::query()->sole()->input_tokens);
+    }
+
+    private function listener(): RecordStepTokenUsage
+    {
+        return app(RecordStepTokenUsage::class);
+    }
+
+    private function stepCompleted(Agent $agent, int $inputTokens, int $outputTokens, int $step = 0, ?int $cacheRead = null, ?int $cacheWrite = null, string $model = 'claude-sonnet-5-5'): StepCompleted
     {
         $meta = new Meta('anthropic', 'claude-sonnet-5-5');
 
@@ -96,9 +126,9 @@ class RecordStepTokenUsageTest extends TestCase
             $step,
             $agent,
             $this->createStub(TextProvider::class),
-            'claude-sonnet-5-5',
+            $model,
             false,
-            new StepResponse('', [], FinishReason::ToolCalls, new TextUsage($inputTokens, $outputTokens), $meta),
+            new StepResponse('', [], FinishReason::ToolCalls, new TextUsage($inputTokens, $outputTokens, $cacheRead, $cacheWrite), $meta),
             1200.0,
         );
     }

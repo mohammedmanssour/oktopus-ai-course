@@ -17,6 +17,10 @@ use Modules\Ai\Models\ContextStep;
  * number, in proportion to its characters. So the sum of a column is the real input of the step, and each row is
  * an estimate. Use the table to find the largest part, not to bill a user. With --characters, the table has the
  * characters of each part, the numbers that the inspector measured.
+ *
+ * The columns Cached and Written are the input tokens that the AI provider read from the prompt cache and wrote to
+ * it, as it counted them (ADR 0025). They are parts of Input. A "-" is a step of an AI provider that reports no cache
+ * counts. The cache rate of the run is the share of its input tokens that the AI provider read from the cache.
  */
 #[Signature('ai:context:show
     {invocation : The id of the run: the invocation id of the response, of the log line, or of an eval case}
@@ -56,6 +60,12 @@ class ContextShowCommand extends Command
             number_format($run->outputTokens()),
             number_format($run->durationMs() / 1000, 1),
         ));
+        $this->line(sprintf(
+            'Prompt cache: %s input tokens read, %s written. Cache rate: %s.',
+            number_format($run->cacheReadTokens()),
+            number_format($run->cacheWriteTokens()),
+            $run->cacheRate() === null ? '-' : number_format($run->cacheRate() * 100, 1).'%',
+        ));
 
         $this->newLine();
         $this->steps($run);
@@ -67,9 +77,9 @@ class ContextShowCommand extends Command
 
     private function steps(ContextRun $run): void
     {
-        $format = '%4s  %-12s  %7s  %6s  %6s  %-40s  %s';
+        $format = '%4s  %-12s  %7s  %7s  %7s  %6s  %6s  %-40s  %s';
 
-        $this->line(sprintf($format, 'Step', 'Finish', 'Input', 'Output', 'Time', 'Tools offered', 'Tool calls'));
+        $this->line(sprintf($format, 'Step', 'Finish', 'Input', 'Cached', 'Written', 'Output', 'Time', 'Tools offered', 'Tool calls'));
 
         foreach ($run->steps as $step) {
             $this->line(sprintf(
@@ -77,6 +87,8 @@ class ContextShowCommand extends Command
                 $step->step,
                 $step->error === null ? ($step->finish_reason ?? '-') : 'ERROR',
                 number_format($step->input_tokens),
+                $step->cache_read_tokens === null ? '-' : number_format($step->cache_read_tokens),
+                $step->cache_write_tokens === null ? '-' : number_format($step->cache_write_tokens),
                 number_format($step->output_tokens),
                 number_format($step->duration_ms / 1000, 1).' s',
                 $step->tools_offered === [] ? '-' : implode(', ', $step->tools_offered),

@@ -11,8 +11,8 @@ use Modules\Ai\Evals\Scorers\ExactMatch;
 
 /**
  * An eval for the tests of the runner. Its task answers from a fixed table, by the id of the case: a wrong
- * priority for `a`, a correct answer for `b`, an answer that is not valid for `c`, and an error for each other
- * case. It records the text and the model of each task, so a test reads what the runner gave it.
+ * priority for `a`, a correct answer for `b`, an answer that is not valid for `c`, an answer with tokens of the
+ * prompt cache for `cached`, and an error for each other case. It records the text and the model of each task, so a test reads what the runner gave it.
  */
 final class FixedOutputEval implements AgentEval
 {
@@ -61,6 +61,7 @@ final class FixedOutputEval implements AgentEval
             'a' => Output::of(['priority' => 'normal', 'amounts' => [1200, 500], 'summary' => 'A summary.'], 100, 10),
             'b' => Output::of(['priority' => 'normal', 'amounts' => []], 100, 10),
             'c' => Output::notValid('not_valid (summary)', 100, 300),
+            'cached' => Output::of(['priority' => 'low', 'amounts' => []], 5915, 122, cacheReadTokens: 4954, cacheWriteTokens: 959),
             default => Output::error('The assistant did not answer in time. Try again.'),
         };
     }

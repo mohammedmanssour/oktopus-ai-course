@@ -28,6 +28,8 @@ class LogAnswerTest extends TestCase
             'model' => 'claude-sonnet-5-5',
             'input_tokens' => 65,
             'output_tokens' => 596,
+            'cache_read_tokens' => null,
+            'cache_write_tokens' => null,
             'is_complete' => true,
             'steps' => 1,
             'tool_calls' => 0,

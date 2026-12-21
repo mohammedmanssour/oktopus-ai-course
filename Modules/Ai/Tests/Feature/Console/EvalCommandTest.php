@@ -40,7 +40,7 @@ class EvalCommandTest extends TestCase
             ->expectsOutputToContain(sprintf('%-30s  %-8s  %-8s  %-8s  %-16s  %-7s  %6d  %6d  %8s', 'demo-01', 'ok', 'ok', 'ok', 'ok', 'ok', 0, 0, '$0.0000'))
             ->expectsOutputToContain("Cases: {$count}. Answered: {$count}. Passed: {$count} (100.0%). Not valid: 0. Provider errors: 0.")
             ->expectsOutputToContain("category: {$count}/{$count} (100.0%). priority: {$count}/{$count} (100.0%).")
-            ->expectsOutputToContain('Input tokens: 0. Output tokens: 0. Duration: ')
+            ->expectsOutputToContain('Input tokens: 0 (cache rate -: 0 read, 0 written). Output tokens: 0. Duration: ')
             ->expectsOutputToContain('. Real cost: $0.0000.')
             ->assertSuccessful();
 
@@ -285,7 +285,7 @@ class EvalCommandTest extends TestCase
         $this->agentAnswersFromTheDataset();
 
         $this->eval()
-            ->expectsOutputToContain('Model: claude-sonnet-5-5, at $2.00 for one million input tokens and $10.00 for one million output tokens (prices read on 2026-12-14).')
+            ->expectsOutputToContain('Model: claude-sonnet-5-5. For one million tokens: input $2.00, output $10.00, read from the cache $0.10, written to the cache $2.50 (prices read on 2026-12-20).')
             ->expectsOutputToContain(sprintf('Estimated cost: $%s for %d cases, from the first-run tokens of the configuration (2,500 input and 200 output tokens for each case).', number_format($count * 0.007, 4), $count))
             ->expectsOutputToContain('Cost limit of this run: $1.0000.')
             ->expectsConfirmation('Are you sure you want to run this command?', 'no')

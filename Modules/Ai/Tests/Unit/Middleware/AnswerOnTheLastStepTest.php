@@ -5,9 +5,12 @@ namespace Modules\Ai\Tests\Unit\Middleware;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Ai\Contracts\Tool;
 use Laravel\Ai\Gateway\StepResult;
+use Laravel\Ai\Messages\UserMessage;
 use Laravel\Ai\PendingStep;
 use Laravel\Ai\ToolChoice;
 use Laravel\Ai\Tools\Request;
+use Modules\Ai\Context\StepInstruction;
+use Modules\Ai\Context\Turns;
 use Modules\Ai\Middleware\AnswerOnTheLastStep;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
@@ -17,13 +20,32 @@ class AnswerOnTheLastStepTest extends TestCase
     private const string Instructions = 'You are the support assistant of Oktopus.';
 
     #[Test]
-    public function on_the_last_step_the_model_gets_no_tool_and_the_instruction_to_answer(): void
+    public function on_the_last_step_the_model_gets_no_tool_and_the_instruction_to_answer_after_the_last_message(): void
+    {
+        $step = $this->passedOn($this->step(isFinalStep: true));
+        $last = $step->messages[array_key_last($step->messages)];
+
+        $this->assertSame(ToolChoice::none, $step->options?->toolChoice?->mode);
+        $this->assertInstanceOf(StepInstruction::class, $last);
+        $this->assertSame("# Last step\n\n".AnswerOnTheLastStep::Instruction, $last->content);
+        $this->assertCount(1, $step->tools);
+    }
+
+    #[Test]
+    public function the_instructions_stay_the_same_so_the_last_step_reads_them_from_the_prompt_cache(): void
     {
         $step = $this->passedOn($this->step(isFinalStep: true));
 
-        $this->assertSame(ToolChoice::none, $step->options?->toolChoice?->mode);
-        $this->assertSame(self::Instructions."\n\n# Last step\n\n".AnswerOnTheLastStep::Instruction, $step->instructions);
-        $this->assertCount(1, $step->tools);
+        $this->assertSame(self::Instructions, $step->instructions);
+    }
+
+    #[Test]
+    public function the_instruction_of_the_step_is_not_a_turn_of_the_user(): void
+    {
+        $step = $this->passedOn($this->step(isFinalStep: true));
+
+        $this->assertCount(1, Turns::of($step->messages));
+        $this->assertCount(2, $step->messages);
     }
 
     #[Test]
@@ -78,7 +100,7 @@ class AnswerOnTheLastStepTest extends TestCase
             provider: 'anthropic',
             model: 'claude-sonnet-5-5',
             instructions: self::Instructions,
-            messages: [],
+            messages: [new UserMessage('How much did I pay for my last trip?')],
             tools: $tools ?? [$this->tool()],
             schema: null,
             options: null,

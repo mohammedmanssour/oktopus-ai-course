@@ -26,6 +26,15 @@ class AgentResponseMetaData
     public int $output_tokens;
 
     /**
+     * The input tokens that the AI provider read from the prompt cache, in all steps: a part of input_tokens, with
+     * its own price (ADR 0025). Null when the AI provider did not report it.
+     */
+    public ?int $cache_read_tokens = null;
+
+    /** The input tokens that the AI provider wrote to the prompt cache, in all steps: a part of input_tokens. */
+    public ?int $cache_write_tokens = null;
+
+    /**
      * False when the answer stopped at a limit: the output limit, in the middle of the text, or the step limit or
      * the context limit, before the model read everything it asked for. The app shows such an answer as partial.
      */
@@ -64,6 +73,8 @@ class AgentResponseMetaData
             'model' => $response->meta->model,
             'input_tokens' => $response->usage->inputTokens,
             'output_tokens' => $response->usage->outputTokens,
+            'cache_read_tokens' => $response->usage->cacheReadInputTokens,
+            'cache_write_tokens' => $response->usage->cacheWriteInputTokens,
             'is_complete' => ! $reachedStepLimit && ! $reachedContextLimit
                 && $response->steps->doesntContain(fn (Step $step): bool => $step->finishReason === FinishReason::Length),
             'steps' => $steps,

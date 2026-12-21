@@ -17,7 +17,8 @@ use Modules\Ai\Models\ContextStep;
  *
  * The tool set of a run is its channel and its task (ADR 0020). After the runs, the command gives one line for each
  * tool set of the listed runs: the mean input tokens of a run, and the mean tokens of the tool definitions in a step.
- * So a change of a tool set shows its cost in each step.
+ * So a change of a tool set shows its cost in each step. The column Cached is the cache rate of a run or of a tool
+ * set: the share of the input tokens that the AI provider read from the prompt cache (ADR 0025).
  */
 #[Signature('ai:context:runs
     {--last=10 : The number of runs to show, the newest first}
@@ -25,9 +26,9 @@ use Modules\Ai\Models\ContextStep;
 #[Description('Show the newest runs of the agents: the steps, the tokens, the time, and the largest part of the context of each run.')]
 class ContextRunsCommand extends Command
 {
-    private const string Format = '%-36s  %-16s  %-26s  %-18s  %5s  %5s  %8s  %7s  %7s  %s';
+    private const string Format = '%-36s  %-16s  %-26s  %-18s  %5s  %5s  %8s  %6s  %7s  %7s  %s';
 
-    private const string SetFormat = '%-18s  %4s  %10s  %10s  %16s';
+    private const string SetFormat = '%-18s  %4s  %10s  %10s  %6s  %16s';
 
     /**
      * Execute the console command.
@@ -66,7 +67,7 @@ class ContextRunsCommand extends Command
 
         $rows = ContextStep::query()->whereIn('invocation_id', $ids)->get()->groupBy('invocation_id');
 
-        $this->line(sprintf(self::Format, 'Run', 'Date', 'Agent', 'Tool set', 'User', 'Steps', 'Input', 'Output', 'Time', 'Largest part'));
+        $this->line(sprintf(self::Format, 'Run', 'Date', 'Agent', 'Tool set', 'User', 'Steps', 'Input', 'Cached', 'Output', 'Time', 'Largest part'));
 
         $sets = [];
 
@@ -86,6 +87,7 @@ class ContextRunsCommand extends Command
                 $first->user_id ?? '-',
                 count($run->steps).($run->failedSteps() > 0 ? '!' : ''),
                 number_format($run->inputTokens()),
+                $run->cacheRate() === null ? '-' : number_format($run->cacheRate() * 100, 1).'%',
                 number_format($run->outputTokens()),
                 number_format($run->durationMs() / 1000, 1).' s',
                 $largest === null ? '-' : sprintf('%s (%s%%)', $largest['part'], number_format($largest['share'] * 100, 1)),
@@ -97,13 +99,14 @@ class ContextRunsCommand extends Command
 
         $this->newLine();
         $this->line('The tool sets of these runs:');
-        $this->line(sprintf(self::SetFormat, 'Tool set', 'Runs', 'Steps', 'Input', 'Tool definitions'));
+        $this->line(sprintf(self::SetFormat, 'Tool set', 'Runs', 'Steps', 'Input', 'Cached', 'Tool definitions'));
 
         ksort($sets);
 
         foreach ($sets as $set => $runs) {
             $steps = array_sum(array_map(fn (ContextRun $run): int => count($run->steps), $runs));
             $input = array_sum(array_map(fn (ContextRun $run): int => $run->inputTokens(), $runs));
+            $read = array_sum(array_map(fn (ContextRun $run): int => $run->cacheReadTokens(), $runs));
             $definitions = array_sum(array_map(fn (ContextRun $run): int => $run->estimatedTokensByPart()[ContextSizes::ToolDefinitions] ?? 0, $runs));
 
             $this->line(sprintf(
@@ -112,11 +115,12 @@ class ContextRunsCommand extends Command
                 count($runs),
                 number_format($steps / count($runs), 1),
                 number_format(intdiv($input, count($runs))),
+                $input === 0 ? '-' : number_format($read / $input * 100, 1).'%',
                 number_format(intdiv($definitions, max(1, $steps))),
             ));
         }
 
-        $this->line('Steps and input are the mean of a run. Tool definitions is the mean estimate of a step.');
+        $this->line('Steps and input are the mean of a run. Cached is the cache rate of the tool set. Tool definitions is the mean estimate of a step.');
 
         return self::SUCCESS;
     }

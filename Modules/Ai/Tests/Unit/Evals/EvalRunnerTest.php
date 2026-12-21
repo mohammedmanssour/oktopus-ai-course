@@ -191,6 +191,16 @@ class EvalRunnerTest extends TestCase
     }
 
     #[Test]
+    public function the_cost_of_a_result_counts_a_token_of_the_prompt_cache_at_its_price(): void
+    {
+        $result = $this->runner()->runCase($this->eval(), new EvalCase('cached', 'demo', ['text' => 'E'], ['priority' => 'low']), 'claude-sonnet-5-5');
+
+        // 5,915 input tokens: 4,954 read from the cache, 959 written to it, and 2 at the input price. 122 output tokens.
+        $this->assertSame([4954, 959], [$result->output->cacheReadTokens, $result->output->cacheWriteTokens]);
+        $this->assertEqualsWithDelta((2 * 2.00 + 4954 * 0.10 + 959 * 2.50 + 122 * 10.00) / 1_000_000, $result->costUsd, 0.0000001);
+    }
+
+    #[Test]
     public function it_stops_before_the_next_task_when_the_cost_of_the_run_reaches_the_limit(): void
     {
         $eval = $this->eval();
@@ -212,14 +222,16 @@ class EvalRunnerTest extends TestCase
     }
 
     /**
-     * A runner with the prices of one model: 2 USD for one million input tokens and 10 USD for one million output
-     * tokens. An accepted output of the test eval has 100 input tokens and 10 output tokens, so it costs 0.0003 USD.
+     * A runner with the prices of one model: 2 USD for one million input tokens, 10 USD for one million output
+     * tokens, 0.10 USD for one million tokens read from the prompt cache, and 2.50 USD for one million tokens
+     * written to it. An accepted output of the test eval has 100 input tokens and 10 output tokens, so it costs
+     * 0.0003 USD.
      */
     private function runner(): EvalRunner
     {
         return new EvalRunner(new Pricing([
-            'claude-sonnet-5-5' => ['input' => 2.00, 'output' => 10.00, 'read_on' => '2026-12-14'],
-            'claude-haiku-5-5' => ['input' => 0.10, 'output' => 0.50, 'read_on' => '2026-12-14'],
+            'claude-sonnet-5-5' => ['input' => 2.00, 'output' => 10.00, 'cache_read' => 0.10, 'cache_write' => 2.50, 'read_on' => '2026-12-20'],
+            'claude-haiku-5-5' => ['input' => 0.10, 'output' => 0.50, 'cache_read' => 0.01, 'cache_write' => 0.125, 'read_on' => '2026-12-20'],
         ]));
     }
 

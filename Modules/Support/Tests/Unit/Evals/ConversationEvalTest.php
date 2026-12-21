@@ -61,13 +61,13 @@ class ConversationEvalTest extends TestCase
         $this->assertSame(['conversation_id', 'script', 'script_version', 'last_turn', 'stop', 'summaries', 'turns', 'max_step_input_tokens', 'failed_turn_checks', 'max_removed_characters'], array_keys((array) $result->output->value));
         $this->assertSame(['omar-long', 25, null], [$result->output->value['script'], $result->output->value['last_turn'], $result->output->value['stop']]);
         $this->assertSame(
-            ['turn' => 25, 'steps' => 1, 'first_step_input_tokens' => 5400, 'input_tokens' => 5400, 'output_tokens' => 180, 'context_share' => 0.47, 'is_complete' => true],
+            ['turn' => 25, 'steps' => 1, 'first_step_input_tokens' => 5400, 'input_tokens' => 5400, 'output_tokens' => 180, 'cache_read_tokens' => null, 'cache_write_tokens' => null, 'context_share' => 0.47, 'is_complete' => true],
             array_diff_key($result->output->value['turns'][24], ['removed_characters' => true]),
         );
         $this->assertSame(0, $result->output->value['turns'][3]['removed_characters']);
         $this->assertGreaterThan(0, $result->output->value['turns'][24]['removed_characters']);
         $this->assertNotSame([], $result->output->value['summaries']);
-        $this->assertSame(['through_turn', 'failure', 'model', 'input_tokens', 'output_tokens', 'notes', 'notes_changed', 'notes_dropped'], array_keys($result->output->value['summaries'][0]));
+        $this->assertSame(['through_turn', 'failure', 'model', 'input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_write_tokens', 'notes', 'notes_changed', 'notes_dropped'], array_keys($result->output->value['summaries'][0]));
         $this->assertSame(0, QuestionTokenUsage::usedToday($this->omar));
     }
 

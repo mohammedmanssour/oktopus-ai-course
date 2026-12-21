@@ -5,6 +5,7 @@ namespace Modules\Support\Agents;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\JsonSchema\JsonSchemaTypeFactory;
 use Illuminate\JsonSchema\ValidationRules;
+use Laravel\Ai\Attributes\CacheInstructions;
 use Laravel\Ai\Attributes\MaxTokens;
 use Laravel\Ai\Attributes\Timeout;
 use Laravel\Ai\Contracts\Agent;
@@ -35,7 +36,12 @@ use Modules\Support\Enums\NoteSource;
  * MaxTokens: on four runs of the script omar-long, a summary had 1,566 output tokens at most. The limit is about two
  * times that. A cut summary fails the rules, and the conversation continues without it. Timeout is below the time
  * limit of a request, as for each agent of Oktopus: the slowest summary of the four runs took 6.6 seconds.
+ *
+ * The prompt cache (ADR 0025): the instructions and the output schema are the same in each request, and they are
+ * above the minimum of 512 tokens. In a run of omar-long, the first summary wrote 1,943 tokens to the cache, and the
+ * next 14 summaries read them.
  */
+#[CacheInstructions]
 #[MaxTokens(3000)]
 #[Timeout(20)]
 class ConversationSummaryAgent implements Agent, HasMiddleware, HasStructuredOutput

@@ -61,14 +61,15 @@ final class EvalRunner
     /**
      * One case: the task gives the output, and each scorer scores an accepted output. An output that is not
      * valid and an error have nothing to score. The cost comes from the tokens of the output and the prices of
-     * the model: an answer that is not valid costs money also, and an error costs nothing.
+     * the model: an answer that is not valid costs money also, and an error costs nothing. A token that the AI
+     * provider read from the prompt cache or wrote to it has its own price (Pricing::cost()).
      */
     public function runCase(AgentEval $eval, EvalCase $case, string $model): CaseResult
     {
         $started = microtime(true);
         $output = $eval->task($case, $model);
         $durationMs = $this->millisecondsSince($started);
-        $costUsd = $this->pricing->cost($model, $output->inputTokens, $output->outputTokens);
+        $costUsd = $this->pricing->cost($model, $output->inputTokens, $output->outputTokens, $output->cacheReadTokens, $output->cacheWriteTokens);
 
         if ($output->status !== CaseStatus::Accepted) {
             return new CaseResult($case, $output, durationMs: $durationMs, costUsd: $costUsd);

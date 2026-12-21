@@ -94,7 +94,7 @@ final class RunReport
 
     public function usage(RunSummary $summary, int $durationMs): string
     {
-        return $this->tokensLine($summary->inputTokens(), $summary->outputTokens(), $durationMs, $summary->costUsd());
+        return $this->tokensLine($summary->inputTokens(), $summary->outputTokens(), $durationMs, $summary->costUsd(), $summary->cacheReadTokens(), $summary->cacheWriteTokens());
     }
 
     /**

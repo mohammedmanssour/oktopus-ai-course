@@ -22,7 +22,9 @@ use Modules\Support\Models\QuestionTokenUsage;
 /**
  * Runs a conversation script against the real model, turn by turn, and prints the cost of each turn: the steps,
  * the input tokens of the first step, the tokens of the turn, and the cost. The input tokens of the first step are
- * the size of the context at the start of the turn, so the column shows how the history grows.
+ * the size of the context at the start of the turn, so the column shows how the history grows. The column Cached is
+ * the cache rate of the turn: the share of its input tokens that the AI provider read from the prompt cache (ADR
+ * 0025). The cost of a turn has the four prices of the model: a cached token costs less than an input token.
  *
  * The column Limit is the share of the context limit that the context uses after the turn (ContextLimit, ADR
  * 0022). A turn whose first step is above the limit does not run: the run ends with the state "conversation full",
@@ -53,7 +55,7 @@ class ConversationCommand extends Command
 {
     use ConfirmableTrait;
 
-    private const string Format = '%4s  %5s  %10s  %8s  %6s  %8s  %5s  %-7s  %s';
+    private const string Format = '%4s  %5s  %10s  %8s  %6s  %6s  %8s  %5s  %-7s  %s';
 
     private Pricing $pricing;
 
@@ -113,10 +115,12 @@ class ConversationCommand extends Command
             $script->askedAt(1, $user)->format('Y-m-d H:i'),
         ));
         $this->line(sprintf(
-            'Model: %s, at %s for one million input tokens and %s for one million output tokens (prices read on %s).',
+            'Model: %s. For one million tokens: input %s, output %s, read from the cache %s, written to the cache %s (prices read on %s).',
             $model,
             '$'.number_format($price['input'], 2),
             '$'.number_format($price['output'], 2),
+            '$'.number_format($price['cache_read'], 2),
+            '$'.number_format($price['cache_write'], 2),
             $price['read_on'],
         ));
         $this->line(sprintf('Cost limit of this run: %s.', $this->usd($maxCost)));
@@ -138,7 +142,7 @@ class ConversationCommand extends Command
             return self::FAILURE;
         }
 
-        $this->line(sprintf(self::Format, 'Turn', 'Steps', 'First step', 'Input', 'Output', 'Cost', 'Limit', 'Summary', 'Tools'));
+        $this->line(sprintf(self::Format, 'Turn', 'Steps', 'First step', 'Input', 'Cached', 'Output', 'Cost', 'Limit', 'Summary', 'Tools'));
 
         $costUsd = 0.0;
 
@@ -148,16 +152,18 @@ class ConversationCommand extends Command
             $turns === null ? null : (int) $turns,
             $countBudget,
             function (TurnResult $turn) use ($pricing, $model, $maxCost, &$costUsd): bool {
-                $cost = $pricing->cost($model, $turn->answer->meta->input_tokens, $turn->answer->meta->output_tokens);
-                $costUsd += $cost + ($turn->summary === null ? 0.0 : $this->summaryCost([$turn->summary]));
+                $meta = $turn->answer->meta;
+                $cost = $pricing->cost($model, $meta->input_tokens, $meta->output_tokens, $meta->cache_read_tokens, $meta->cache_write_tokens);
+                $costUsd += $cost + ($turn->summary?->cost($pricing) ?? 0.0);
 
                 $this->line(sprintf(
                     self::Format,
                     $turn->turn,
                     $turn->answer->meta->steps.($turn->answer->meta->is_complete ? '' : '!'),
                     number_format($turn->firstStepInputTokens),
-                    number_format($turn->answer->meta->input_tokens),
-                    number_format($turn->answer->meta->output_tokens),
+                    number_format($meta->input_tokens),
+                    $this->percent($meta->cache_read_tokens ?? 0, $meta->input_tokens),
+                    number_format($meta->output_tokens),
                     $this->usd($cost),
                     number_format($turn->contextShare * 100).'%',
                     match (true) {
@@ -213,6 +219,12 @@ class ConversationCommand extends Command
             number_format($run->outputTokens()),
             $this->usd($costUsd - $summaryCost),
         ));
+        $this->line(sprintf(
+            'Prompt cache: %s input tokens read (cache rate %s), and %s written.',
+            number_format($run->cacheReadTokens()),
+            $this->percent($run->cacheReadTokens(), $run->inputTokens()),
+            number_format($run->cacheWriteTokens()),
+        ));
 
         if ($summaries !== []) {
             $this->line(sprintf(
@@ -263,7 +275,15 @@ class ConversationCommand extends Command
      */
     private function summaryCost(array $summaries): float
     {
-        return array_sum(array_map(fn (SummaryAttempt $attempt): float => $this->pricing->cost($attempt->model, $attempt->inputTokens, $attempt->outputTokens), $summaries));
+        return array_sum(array_map(fn (SummaryAttempt $attempt): float => $attempt->cost($this->pricing), $summaries));
+    }
+
+    /**
+     * A share as a percent with one decimal, or "-" when the whole is zero.
+     */
+    private function percent(int $part, int $whole): string
+    {
+        return $whole === 0 ? '-' : number_format($part / $whole * 100, 1).'%';
     }
 
     private function usd(float $amount): string

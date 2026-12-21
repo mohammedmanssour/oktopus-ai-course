@@ -22,3 +22,7 @@ A tool call with a name that no tool has is repaired, with `#[RepairToolCalls]`:
 - The worst time of a run is the limit times the timeout of a step: 5 times 20 seconds, above the 30 seconds of Octane. `MaxSteps` does not solve this. Module 6 moves the long runs to a stream and to the queue.
 - The paragraph of the last step is in the instructions of that step only. Module 8 caches the instructions: the cache of the last step is different from the cache of the other steps.
 - The daily token budget is checked before a run, and one run with tools can use more tokens than the budget. Module 7 makes the tool results smaller, and Module 33 changes the budget to money.
+
+## Note (ADR 0025)
+
+The paragraph of the last step is no longer in the instructions. Module 8 measured the two forms with `claude-sonnet-5-5` and the prompt cache. With the paragraph at the end of the instructions, the last step read only the tool definitions from the cache, and the model wrote one output token and stopped, in 3 runs of 3: the empty answer that this decision was made to prevent. With the paragraph as a `StepInstruction` after the tool results, the step read the instructions from the cache, and the model wrote its answer in 3 runs of 3. `LimitContext` uses the same form. A change of the model must measure the last step again: a fast test cannot see an empty answer of a real model.

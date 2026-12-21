@@ -86,9 +86,9 @@ class EvalShowCommandTest extends TestCase
 
         $this->show($run)
             ->expectsOutputToContain('Turns of omar-long: the last turn is 2, and the conversation stopped with the state conversation_full.')
-            ->expectsOutputToContain(sprintf('  %4s  %5s  %10s  %8s  %6s  %5s', 'Turn', 'Steps', 'First step', 'Input', 'Output', 'Limit'))
-            ->expectsOutputToContain(sprintf('  %4s  %5s  %10s  %8s  %6s  %5s', '1', '2', '4,811', '10,617', '287', '49%'))
-            ->expectsOutputToContain(sprintf('  %4s  %5s  %10s  %8s  %6s  %5s', '2', '2!', '11,116', '23,013', '700', '104%'))
+            ->expectsOutputToContain(sprintf('  %4s  %5s  %10s  %8s  %6s  %6s  %5s', 'Turn', 'Steps', 'First step', 'Input', 'Cached', 'Output', 'Limit'))
+            ->expectsOutputToContain(sprintf('  %4s  %5s  %10s  %8s  %6s  %6s  %5s', '1', '2', '4,811', '10,617', '-', '287', '49%'))
+            ->expectsOutputToContain(sprintf('  %4s  %5s  %10s  %8s  %6s  %6s  %5s', '2', '2!', '11,116', '23,013', '-', '700', '104%'))
             ->expectsOutputToContain('Read the context of each turn with ai:context:conversation 019b2f61-0c4e-7a3b-9e11-5d2a7c8b4f77.')
             ->assertSuccessful();
     }
