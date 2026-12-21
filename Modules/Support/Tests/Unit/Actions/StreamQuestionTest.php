@@ -2,26 +2,39 @@
 
 namespace Modules\Support\Tests\Unit\Actions;
 
+use Generator;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Queue;
+use Laravel\Ai\Agents\ConversationTitleAgent;
 use Laravel\Ai\Exceptions\ProviderConnectionException;
+use Laravel\Ai\Prompts\AgentPrompt;
 use Laravel\Ai\Responses\Data\ToolCall;
 use Laravel\Ai\Streaming\Events\StreamStart;
 use Laravel\Ai\Streaming\Events\TextDelta;
 use Laravel\Ai\Streaming\Events\ToolResult;
+use Laravel\Ai\Streaming\Protocols\StreamProtocol;
 use Mockery;
 use Modules\Ai\Models\ContextStep;
+use Modules\Ai\Support\AiQueue;
 use Modules\Support\Actions\LogAnswer;
 use Modules\Support\Actions\RecordTokenUsage;
 use Modules\Support\Actions\StreamQuestion;
 use Modules\Support\Agents\SupportAgent;
+use Modules\Support\Conversations\ConversationLock;
 use Modules\Support\Data\QuestionData;
+use Modules\Support\Exceptions\ConversationBusyException;
 use Modules\Support\Exceptions\ConversationFullException;
 use Modules\Support\Exceptions\TokenBudgetExceededException;
+use Modules\Support\Jobs\SummarizeConversationJob;
 use Modules\Support\Models\QuestionTokenUsage;
+use Modules\Support\Models\StoredConversation;
+use Modules\Support\Streaming\SupportChatProtocol;
 use Modules\Support\Tests\Support\MakesAnswers;
+use Modules\Support\Tests\Support\StoresTurns;
 use Modules\Trips\Models\Trip;
+use Modules\Users\Enums\Channel;
 use Modules\Users\Models\User;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
@@ -29,7 +42,8 @@ use Tests\TestCase;
 class StreamQuestionTest extends TestCase
 {
     use MakesAnswers,
-        RefreshDatabase;
+        RefreshDatabase,
+        StoresTurns;
 
     private const string QUESTION = 'Why is my final fare higher than the estimate?';
 
@@ -170,8 +184,174 @@ class StreamQuestionTest extends TestCase
         }
     }
 
-    private function question(?int $tripId = null): QuestionData
+    #[Test]
+    public function a_question_without_a_conversation_starts_one_and_the_sdk_stores_the_turn_in_it(): void
     {
-        return QuestionData::fromArray(['question' => self::QUESTION, 'trip_id' => $tripId]);
+        $user = User::factory()->create();
+        SupportAgent::fake([self::AnswerText]);
+
+        $stream = StreamQuestion::make()->handle($user, $this->question(), Channel::DriverApp);
+        iterator_to_array($stream, false);
+
+        $stored = StoredConversation::query()->sole();
+        $this->assertSame([$user->id, Channel::DriverApp, self::QUESTION], [$stored->participant_id, $stored->channel, $stored->title]);
+        $this->assertSame(['user', 'assistant'], $stored->messages()->orderBy('id')->pluck('role')->all());
+        $this->assertSame($stored->id, $stream->conversationId);
+        ConversationTitleAgent::assertNeverPrompted();
+    }
+
+    #[Test]
+    public function a_question_with_a_conversation_id_sends_the_stored_history_before_the_prompt(): void
+    {
+        $user = User::factory()->create();
+        $stored = StoredConversation::factory()->ownedBy($user)->create();
+        $this->storeTurns($stored, 2);
+        SupportAgent::fake([self::AnswerText]);
+
+        iterator_to_array(StreamQuestion::make()->handle($user, $this->question(conversationId: $stored->id)), false);
+
+        SupportAgent::assertPrompted(fn (AgentPrompt $prompt): bool => $this->historyOf($prompt) === ['Question 1?', 'Answer 1.', 'Question 2?', 'Answer 2.']);
+        $this->assertSame(6, $stored->messages()->count());
+        $this->assertSame(1, StoredConversation::query()->count());
+    }
+
+    #[Test]
+    public function an_unknown_conversation_is_not_found_and_the_agent_gets_no_prompt(): void
+    {
+        SupportAgent::fake([self::AnswerText]);
+
+        try {
+            StreamQuestion::make()->handle(User::factory()->create(), $this->question(conversationId: '019b2f61-0c4e-7a3b-9e11-5d2a7c8b4f77'));
+            $this->fail('The action did not throw.');
+        } catch (ModelNotFoundException) {
+            SupportAgent::assertNeverPrompted();
+            $this->assertSame(0, StoredConversation::query()->count());
+        }
+    }
+
+    #[Test]
+    public function a_refused_question_writes_no_conversation_row(): void
+    {
+        config(['support.conversations.context_limit' => 100]);
+        SupportAgent::fake([self::AnswerText]);
+
+        try {
+            StreamQuestion::make()->handle(User::factory()->create(), $this->question());
+            $this->fail('The action did not throw.');
+        } catch (ConversationFullException) {
+            $this->assertSame(0, StoredConversation::query()->count());
+        }
+    }
+
+    #[Test]
+    public function a_second_question_during_a_run_is_busy_and_the_agent_gets_no_prompt(): void
+    {
+        $user = User::factory()->create();
+        $stored = StoredConversation::factory()->ownedBy($user)->create();
+        $requests = collect();
+        SupportAgent::fake(function (string $prompt) use ($requests): string {
+            $requests->push($prompt);
+
+            return self::AnswerText;
+        });
+
+        $first = StreamQuestion::make()->handle($user, $this->question(conversationId: $stored->id));
+
+        try {
+            StreamQuestion::make()->handle($user, $this->question(conversationId: $stored->id));
+            $this->fail('The action did not throw.');
+        } catch (ConversationBusyException $exception) {
+            $this->assertSame(409, $exception->getStatusCode());
+            $this->assertSame(['message' => 'An answer in this conversation is not complete yet. Wait for it, then send your question again.', 'code' => 'conversation_busy'], $exception->render()->getData(true));
+        }
+
+        iterator_to_array($first, false);
+        $this->assertCount(1, $requests, 'Only the first question reached the model.');
+        $this->assertLockIsFree($stored->id);
+    }
+
+    #[Test]
+    public function the_lock_is_free_after_a_refused_question_and_after_an_error_of_the_ai_provider(): void
+    {
+        $user = User::factory()->create();
+        $stored = StoredConversation::factory()->ownedBy($user)->create();
+        RecordTokenUsage::make()->handle($user, 9000, 1000);
+
+        try {
+            StreamQuestion::make()->handle($user, $this->question(conversationId: $stored->id));
+            $this->fail('The action did not throw.');
+        } catch (TokenBudgetExceededException) {
+            $this->assertLockIsFree($stored->id);
+        }
+
+        SupportAgent::fake(fn () => throw ProviderConnectionException::forProvider('anthropic'));
+
+        try {
+            iterator_to_array(StreamQuestion::make()->handle($user, $this->question(conversationId: $stored->id), countBudget: false), false);
+            $this->fail('The stream did not throw.');
+        } catch (ProviderConnectionException) {
+            $this->assertLockIsFree($stored->id);
+        }
+    }
+
+    #[Test]
+    public function the_lock_is_free_after_a_client_closes_the_stream_and_the_turn_is_not_stored(): void
+    {
+        $user = User::factory()->create();
+        $stored = StoredConversation::factory()->ownedBy($user)->create();
+        SupportAgent::fake([self::AnswerText]);
+        $stream = StreamQuestion::make()->handle($user, $this->question(conversationId: $stored->id));
+        $protocol = (fn (): ?StreamProtocol => $this->protocol)->call($stream);
+        $this->assertInstanceOf(SupportChatProtocol::class, $protocol);
+
+        // The response reads the parts of the protocol. A closed connection destroys the generator after the first part.
+        $parts = (fn (): Generator => $this->parts($stream))->call($protocol);
+        $this->assertSame('start', $parts->current()['type']);
+        $this->assertSame(['conversationId' => $stored->id], $parts->current()['messageMetadata']);
+        unset($parts);
+
+        $this->assertLockIsFree($stored->id);
+        $this->assertSame(0, $stored->messages()->count());
+    }
+
+    #[Test]
+    public function after_a_turn_the_summary_job_is_on_the_ai_queue_and_a_script_can_make_the_summary_itself(): void
+    {
+        Queue::fake();
+        $user = User::factory()->create();
+        SupportAgent::fake([self::AnswerText, self::AnswerText]);
+
+        $stream = StreamQuestion::make()->handle($user, $this->question());
+        iterator_to_array($stream, false);
+        iterator_to_array(StreamQuestion::make()->handle($user, $this->question(conversationId: $stream->conversationId), queueSummary: false), false);
+
+        Queue::assertPushedOn(AiQueue::Queue, SummarizeConversationJob::class, fn (SummarizeConversationJob $job): bool => $job->conversationId === $stream->conversationId);
+        Queue::assertPushed(SummarizeConversationJob::class, 1);
+    }
+
+    /**
+     * The lock can be taken: take() throws ConversationBusyException when a run holds it.
+     */
+    private function assertLockIsFree(string $conversationId): void
+    {
+        ConversationLock::take($conversationId)->release();
+        $this->addToAssertionCount(1);
+    }
+
+    private function question(?int $tripId = null, ?string $conversationId = null): QuestionData
+    {
+        return QuestionData::fromArray(['question' => self::QUESTION, 'trip_id' => $tripId, 'conversation_id' => $conversationId]);
+    }
+
+    /**
+     * The text of each message of the history that the agent of the prompt sent.
+     *
+     * @return list<string>
+     */
+    private function historyOf(AgentPrompt $prompt): array
+    {
+        $this->assertInstanceOf(SupportAgent::class, $prompt->agent);
+
+        return array_map(fn ($message): string => (string) $message->content, [...$prompt->agent->messages()]);
     }
 }

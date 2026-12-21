@@ -42,6 +42,9 @@ use Modules\Support\Models\QuestionTokenUsage;
  * Without --count-budget, the run uses no daily token budget, as an eval. With it, each step counts for the user
  * of the script, as in the chat route, and the run ends at the turn that the route refuses. With -v, the command
  * prints the answer of each turn.
+ *
+ * Each turn runs through the action of the chat route, in a stored conversation (ADR 0026). The command deletes the
+ * conversation after the run. With --keep, it stays, and the next turn of a client could continue it.
  */
 #[Signature('support:conversation
     {script : The name of the script, such as omar-long}
@@ -49,6 +52,7 @@ use Modules\Support\Models\QuestionTokenUsage;
     {--model= : The model that answers. Without it: the default model of the AI provider}
     {--max-cost= : The most this run may cost, in USD. Without it: evals.max_cost_per_run_usd}
     {--count-budget : Count each step in the daily token budget of the user, as the chat route does}
+    {--keep : Keep the stored conversation after the run}
     {--force : Run without a question}')]
 #[Description('Run a conversation script against the model, and show the steps, the tokens, and the cost of each turn.')]
 class ConversationCommand extends Command
@@ -181,6 +185,7 @@ class ConversationCommand extends Command
 
                 return $costUsd < $maxCost;
             },
+            (bool) $this->option('keep'),
         );
 
         $this->newLine();

@@ -40,10 +40,13 @@ use Modules\Users\Models\User;
  * A note gets the source that its turn proves, or it is dropped. The other parts must have no value that the turns
  * do not have (CheckConversationSummary).
  *
- * The summary runs after a turn, not in the request of a step: nobody reads it live. In this module the caller is
- * RunConversationScript, between two turns, so a replay is repeatable. Module 9 puts it on the AI queue after a turn
- * of the chat. A turn that starts before the summary is ready runs with the first stage only, and the context limit
- * stays the guard.
+ * The summary runs after a turn, not in the request of a step: nobody reads it live. After a turn of the chat,
+ * SummarizeConversationJob runs it on the AI queue. RunConversationScript runs it at once between two turns, so a
+ * replay is repeatable. A turn that starts before the summary is ready runs with the first stage only, and the
+ * context limit stays the guard.
+ *
+ * The history of a stored conversation starts at the first turn that the newest summary does not cover
+ * (Conversation::$firstTurn), so the action counts the turns from that number.
  *
  * A summary that fails is not stored, and the conversation continues: a summary that is not valid, a summary with
  * an invented value in its wishes, its open questions, or its text, and an error of the AI provider. A note that
@@ -62,7 +65,7 @@ class SummarizeConversation
      */
     public static function isDue(?User $user, Channel $channel, Conversation $conversation): bool
     {
-        if (count(Turns::of($conversation->history)) - self::keepTurns() <= (ConversationSummary::latestFor($conversation->id)->through_turn ?? 0)) {
+        if (self::lastTurn($conversation) - self::keepTurns() <= (ConversationSummary::latestFor($conversation->id)->through_turn ?? 0)) {
             return false;
         }
 
@@ -80,8 +83,8 @@ class SummarizeConversation
     {
         $previous = ConversationSummary::latestFor($conversation->id);
         $turns = Turns::of($conversation->history);
-        $from = ($previous->through_turn ?? 0) + 1;
-        $through = count($turns) - self::keepTurns();
+        $from = max(($previous->through_turn ?? 0) + 1, $conversation->firstTurn);
+        $through = self::lastTurn($conversation) - self::keepTurns();
 
         if ($through < $from) {
             return null;
@@ -89,7 +92,8 @@ class SummarizeConversation
 
         $agent = new ConversationSummaryAgent;
         $model ??= (string) config('support.conversations.summary_model');
-        $prompt = ConversationSummaryPrompt::for($previous, array_slice($turns, $from - 1, $through - $from + 1), $from);
+        $summarized = array_slice($turns, $from - $conversation->firstTurn, $through - $from + 1);
+        $prompt = ConversationSummaryPrompt::for($previous, $summarized, $from);
 
         try {
             $response = $agent->prompt($prompt, model: $model);
@@ -125,7 +129,7 @@ class SummarizeConversation
             return new SummaryAttempt(null, $model, $response->usage->inputTokens, $response->usage->outputTokens, SummaryAttempt::InventedValues, cacheReadTokens: $response->usage->cacheReadInputTokens, cacheWriteTokens: $response->usage->cacheWriteInputTokens);
         }
 
-        $notes = CheckConversationNotes::check($summary['notes'], array_slice($turns, $from - 1, $through - $from + 1), $from);
+        $notes = CheckConversationNotes::check($summary['notes'], $summarized, $from);
         $wishes = $previous->summary['wishes'] ?? [];
 
         $row = ConversationSummary::query()->create([
@@ -146,6 +150,14 @@ class SummarizeConversation
         Log::info('The model wrote a conversation summary.', [...$context, 'notes' => count($notes->notes), 'notes_changed' => $notes->changed, 'notes_dropped' => $notes->dropped]);
 
         return new SummaryAttempt($row, $model, $response->usage->inputTokens, $response->usage->outputTokens, notes: count($notes->notes), notesChanged: $notes->changed, notesDropped: $notes->droppedCount(), cacheReadTokens: $response->usage->cacheReadInputTokens, cacheWriteTokens: $response->usage->cacheWriteInputTokens);
+    }
+
+    /**
+     * The number of the last turn in the history of the conversation.
+     */
+    private static function lastTurn(Conversation $conversation): int
+    {
+        return $conversation->firstTurn - 1 + count(Turns::of($conversation->history));
     }
 
     /**

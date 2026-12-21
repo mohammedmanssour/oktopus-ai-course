@@ -3,6 +3,9 @@
 namespace Modules\Support\Tests\Support;
 
 use Illuminate\Support\Collection;
+use Laravel\Ai\Messages\AssistantMessage;
+use Laravel\Ai\Messages\Message;
+use Laravel\Ai\Messages\UserMessage;
 use Laravel\Ai\Responses\AgentResponse;
 use Laravel\Ai\Responses\Data\FinishReason;
 use Laravel\Ai\Responses\Data\Meta;
@@ -86,5 +89,15 @@ trait MakesAnswers
         $response->withToolCallsAndResults(new Collection([$toolCall]), new Collection([$toolResult]));
 
         return $response;
+    }
+
+    /**
+     * A history of one turn without tools: the prompt, and the answer.
+     *
+     * @return list<Message>
+     */
+    protected function oneTurn(string $prompt, string $answer): array
+    {
+        return [new UserMessage($prompt), new AssistantMessage($answer)];
     }
 }

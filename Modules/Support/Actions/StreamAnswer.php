@@ -24,8 +24,8 @@ use Modules\Users\Models\User;
  * (RecordStepTokenUsage), also when the reader stops before the end. Without one, the run uses no budget: the eval
  * reads the stream that way. The action logs nothing: StreamQuestion does that for a question of a user.
  *
- * With a conversation, the model gets the history of the conversation before the prompt. The caller holds the
- * conversation, and adds the turn to it after the stream ends (Conversation::after()).
+ * With a conversation, the model gets the history of the conversation before the prompt, and the SDK stores the
+ * turn in the conversation after the stream ends (SupportAgent::continues(), ADR 0026).
  */
 class StreamAnswer
 {

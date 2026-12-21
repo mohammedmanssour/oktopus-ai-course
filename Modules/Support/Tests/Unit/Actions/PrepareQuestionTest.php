@@ -74,7 +74,7 @@ class PrepareQuestionTest extends TestCase
     public function a_question_that_continues_a_conversation_below_the_context_limit_passes(): void
     {
         $user = User::factory()->create();
-        $conversation = Conversation::start()->after('How much did I pay in October?', $this->agentResponse('You paid 720.26 AED in October.'));
+        $conversation = new Conversation('019b2f61-0c4e-7a3b-9e11-5d2a7c8b4f77', $this->oneTurn('How much did I pay in October?', 'You paid 720.26 AED in October.'), 2);
 
         $this->assertSame(QuestionPrompt::for(self::QUESTION, $user->now()), PrepareQuestion::make()->handle($user, $this->question(), conversation: $conversation));
     }
@@ -84,7 +84,7 @@ class PrepareQuestionTest extends TestCase
     {
         $user = User::factory()->create();
         RecordTokenUsage::make()->handle($user, 400, 600);
-        $conversation = Conversation::start()->after('How much did I pay in October?', $this->agentResponse(str_repeat('a', 40000)));
+        $conversation = new Conversation('019b2f61-0c4e-7a3b-9e11-5d2a7c8b4f77', $this->oneTurn('How much did I pay in October?', str_repeat('a', 40000)), 2);
 
         try {
             PrepareQuestion::make()->handle($user, $this->question(), conversation: $conversation);

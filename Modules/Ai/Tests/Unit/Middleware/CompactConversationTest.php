@@ -88,6 +88,33 @@ class CompactConversationTest extends TestCase
     }
 
     #[Test]
+    public function a_history_that_starts_after_the_summary_keeps_each_turn_and_has_the_summary_first(): void
+    {
+        // A stored conversation is read from turn 4: the summary covers the turns 1 to 3, and they are not read.
+        $messages = $this->conversation(turns: 8, firstTurn: 4);
+
+        $compacted = (new CompactConversation(keepTurns: 2, summary: self::Summary, summaryThroughTurn: 3, firstTurn: 4))->compact($messages);
+        $turns = Turns::of($compacted);
+
+        $this->assertInstanceOf(SummaryMessage::class, $compacted[0]);
+        $this->assertSame('What was the fare of trip 104?', $compacted[1]->content);
+        $this->assertCount(6, $turns, 'The turns 4 to 8 of the history and the current turn.');
+        $this->assertSame(CompactConversation::RemovedResult, $this->results($turns[2])[0]->result, 'Turn 6 is old: its result has the one line.');
+        $this->assertSame('Trip 107: final fare 70.00 AED.', $this->results($turns[3])[0]->result, 'Turn 7 is a kept turn.');
+    }
+
+    #[Test]
+    public function the_same_history_counted_from_turn_1_loses_turns_that_the_summary_does_not_cover(): void
+    {
+        // The defect that $firstTurn prevents: the turns 4 to 6 are counted as the turns 1 to 3 of the summary.
+        $messages = $this->conversation(turns: 8, firstTurn: 4);
+
+        $compacted = (new CompactConversation(keepTurns: 2, summary: self::Summary, summaryThroughTurn: 3))->compact($messages);
+
+        $this->assertSame('What was the fare of trip 107?', $compacted[1]->content);
+    }
+
+    #[Test]
     public function a_summary_never_removes_a_kept_turn(): void
     {
         $messages = $this->conversation(turns: 4);
@@ -147,7 +174,8 @@ class CompactConversationTest extends TestCase
         $passed = $this->passedOn($this->step($messages), $middleware);
         $middleware->handle($this->step($messages), fn (PendingStep $step): StepResult => $inspector->handle($step, fn (): StepResult => new StepResult($response)))->response();
 
-        $removed = ContextSizes::measure(null, [], $messages)->total() - ContextSizes::measure(null, [], $passed->messages)->total();
+        // The removed characters are the history that the step did not send. The summary has its own column.
+        $removed = ContextSizes::measure(null, [], $messages)->total() - (ContextSizes::measure(null, [], $passed->messages)->total() - mb_strlen(self::Summary));
         $this->assertEquals($middleware->compact($messages), $passed->messages);
         $this->assertGreaterThan(0, $removed);
 
@@ -239,11 +267,11 @@ class CompactConversationTest extends TestCase
      *
      * @return list<Message>
      */
-    private function conversation(int $turns): array
+    private function conversation(int $turns, int $firstTurn = 1): array
     {
         $messages = [];
 
-        for ($turn = 1; $turn <= $turns; $turn++) {
+        for ($turn = $firstTurn; $turn <= $turns; $turn++) {
             $trip = 100 + $turn;
             $messages[] = new UserMessage("What was the fare of trip {$trip}?");
             $messages[] = new AssistantMessage('', new Collection([new ToolCall("call-{$turn}", 'LookupTrip', ['trip_id' => $trip])]));

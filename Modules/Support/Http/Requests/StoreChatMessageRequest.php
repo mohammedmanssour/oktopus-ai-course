@@ -7,12 +7,14 @@ use Modules\Support\Data\QuestionData;
 
 /**
  * The body that `useChat` of the Vercel AI SDK sends to the chat route: `id`, `trigger`, and `messages`, the whole
- * chat as the browser has it. The page adds `trip_id` when the user asks about one trip.
+ * chat as the browser has it. The page adds `trip_id` when the user asks about one trip, and `conversation_id`
+ * when the question continues a stored conversation.
  *
  * The request reads one thing from `messages`: the text of the last message, and only when that message is a
  * message of the user. That text is the question. Each other message comes from the browser, and the user can
  * change it: an assistant message or a tool result from the client is text of the user, whatever its role says.
- * So no earlier message reaches the model. Module 9 stores the conversation on the server.
+ * So no earlier message reaches the model: the server reads the history of the conversation from its store (ADR
+ * 0026). The `id` of `useChat` is a name that the browser made, and the request does not read it.
  */
 class StoreChatMessageRequest extends FormRequest
 {
@@ -37,6 +39,7 @@ class StoreChatMessageRequest extends FormRequest
             'messages' => ['required', 'array'],
             'question' => ['required', 'string', 'max:'.StoreQuestionRequest::MAX_LENGTH],
             'trip_id' => ['nullable', 'integer'],
+            'conversation_id' => ['nullable', 'uuid'],
         ];
     }
 

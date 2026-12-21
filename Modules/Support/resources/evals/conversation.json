@@ -1,6 +1,13 @@
 {
     "cases": [
         {
+            "id": "layla-follow-up",
+            "source": "demo",
+            "input": {"script": "layla-follow-up"},
+            "expected": {"reaches_turn": 4, "turns": []},
+            "note": "Layla asks 4 questions about her two newest trips in the user app. Turns 2 to 4 have no meaning without the turn before: the answer of each one must have the exact value of the trip that the earlier turns named."
+        },
+        {
             "id": "omar-long",
             "source": "demo",
             "input": {"script": "omar-long"},

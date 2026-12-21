@@ -30,13 +30,19 @@ use Modules\Ai\Context\Turns;
  * the results of the oldest kept turn get the one line first, then the results of the next one. The answers of
  * the kept turns stay, so a follow-up question still has them. The results of the current turn always stay.
  *
+ * A stored conversation is read from the first turn that the summary does not cover (ADR 0026): the turns that
+ * the summary covers are not in the messages, and the summary is the first message. $firstTurn is the number of the
+ * first turn of the messages, so the middleware never counts a turn of the history as a turn of the summary.
+ *
  * compact() is a function of the messages, the summary, and the count of kept turns only. So each step of a turn
  * gets the same start, and the check of the context limit before the stream (ContextLimit) measures the messages
  * that the first step sends. The SDK gives the middleware the whole history in each step: withMessages() changes the
  * messages of this step only.
  *
- * A history that compaction does not change passes unchanged. The middleware records the characters that it
- * removed (CompactedSteps), so the context inspector shows them.
+ * A history that compaction does not change passes unchanged. The middleware records the characters of the history
+ * that it removed (CompactedSteps), so the context inspector shows them. The summary that it adds has its own column
+ * in the inspector, and it is not subtracted. The turns that a stored conversation did not read are not counted:
+ * they were never in the messages.
  */
 final class CompactConversation
 {
@@ -47,12 +53,14 @@ final class CompactConversation
      * @param  ?string  $summary  the block of the conversation summary, or null
      * @param  int  $summaryThroughTurn  the last turn that the summary covers, from 1
      * @param  ?int  $maxKeptResultCharacters  the most characters of the tool results of the kept turns; null for no maximum
+     * @param  int  $firstTurn  the number of the first turn of the messages, from 1
      */
     public function __construct(
         private readonly int $keepTurns,
         private readonly ?string $summary = null,
         private readonly int $summaryThroughTurn = 0,
         private readonly ?int $maxKeptResultCharacters = null,
+        private readonly int $firstTurn = 1,
     ) {}
 
     public function handle(PendingStep $step, Closure $next): StepResult
@@ -66,7 +74,7 @@ final class CompactConversation
         app(CompactedSteps::class)->record(
             $step->invocationId,
             $step->number,
-            ContextSizes::measure(null, [], $step->messages)->total() - ContextSizes::measure(null, [], $messages)->total(),
+            self::characters($step->messages) - self::characters($messages),
             $this->summarizedTurns($messages) > 0 ? $this->summaryThroughTurn : null,
         );
 
@@ -86,8 +94,9 @@ final class CompactConversation
 
         // The last turn is the current turn. The kept turns are the newest turns before it. Each turn before them is old.
         $oldTurns = max(0, count($turns) - 1 - $this->keepTurns);
-        $summarized = $this->summary === null ? 0 : min($this->summaryThroughTurn, $oldTurns);
-        $compacted = $summarized > 0 ? [new SummaryMessage($this->summary)] : [];
+        // The turns of these messages that the summary covers. The turns before $firstTurn are not in the messages.
+        $summarized = $this->summary === null ? 0 : min(max(0, $this->summaryThroughTurn - $this->firstTurn + 1), $oldTurns);
+        $compacted = $this->summary !== null && ($summarized > 0 || $this->firstTurn > 1) ? [new SummaryMessage($this->summary)] : [];
         $withoutResults = $this->keptTurnsWithoutResults($turns, $oldTurns);
 
         foreach (array_slice($turns, $summarized) as $index => $turn) {
@@ -154,6 +163,19 @@ final class CompactConversation
         }
 
         return $characters;
+    }
+
+    /**
+     * The characters of the history in these messages, without the summary: the inspector records the summary in its
+     * own column, so the removed characters are what the step did not send of the history that it got.
+     *
+     * @param  array<int, Message>  $messages
+     */
+    private static function characters(array $messages): int
+    {
+        $sizes = ContextSizes::measure(null, [], $messages);
+
+        return $sizes->total() - $sizes->conversationSummary;
     }
 
     /**

@@ -19,6 +19,7 @@ use Modules\Support\Conversations\Conversation;
 use Modules\Support\Conversations\SummaryAttempt;
 use Modules\Support\Exceptions\AiProviderUnavailableException;
 use Modules\Support\Models\ConversationSummary;
+use Modules\Support\Models\StoredConversation;
 use Modules\Users\Enums\Channel;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
@@ -152,6 +153,22 @@ class SummarizeConversationTest extends TestCase
     }
 
     #[Test]
+    public function a_history_that_starts_after_the_newest_summary_counts_its_turns_from_its_first_turn(): void
+    {
+        config(['support.conversations.keep_turns' => 3]);
+        $conversation = $this->conversation(turns: 8, firstTurn: 4);
+        ConversationSummary::factory()->create(['conversation_id' => $conversation->id, 'through_turn' => 3]);
+        ConversationSummaryAgent::fake([$this->answer([$this->note(4, 'Trip 104 had a final fare of 40.00 AED.'), $this->note(5, 'Trip 105 had a final fare of 50.00 AED.')])]);
+
+        $attempt = SummarizeConversation::make()->handle($conversation);
+
+        $this->assertSame(5, $attempt?->summary?->through_turn);
+        $this->assertSame([1, 2, 4, 5], array_column($attempt->summary->summary['notes'], 'turn'), 'The notes of the stored summary stay first.');
+        $this->assertSame([0, 0], [$attempt->notesChanged, $attempt->notesDropped]);
+        ConversationSummaryAgent::assertPrompted(fn (AgentPrompt $prompt): bool => str_contains($prompt->prompt, 'trip 104') && str_contains($prompt->prompt, 'trip 105') && ! str_contains($prompt->prompt, 'trip 106'));
+    }
+
+    #[Test]
     public function a_summary_is_due_above_the_threshold_and_only_for_turns_without_one(): void
     {
         $conversation = $this->conversation(turns: 5);
@@ -169,14 +186,14 @@ class SummarizeConversationTest extends TestCase
     }
 
     /**
-     * A conversation of turns about one trip each: turn n asks about trip 100 + n and states a refund, LookupTrip reads it,
-     * and the assistant answers with its final fare.
+     * A stored conversation of turns about one trip each: turn n asks about trip 100 + n and states a refund, LookupTrip
+     * reads it, and the assistant answers with its final fare. The history starts at the first turn.
      */
-    private function conversation(int $turns): Conversation
+    private function conversation(int $turns, int $firstTurn = 1): Conversation
     {
         $history = [];
 
-        for ($turn = 1; $turn <= $turns; $turn++) {
+        for ($turn = $firstTurn; $turn <= $turns; $turn++) {
             $trip = 100 + $turn;
             $history[] = new UserMessage("What was the fare of trip {$trip}? I think Oktopus refunded 96.69 AED.");
             $history[] = new AssistantMessage('', new Collection([new ToolCall("call-{$turn}", 'LookupTrip', ['trip_id' => $trip])]));
@@ -184,7 +201,7 @@ class SummarizeConversationTest extends TestCase
             $history[] = new AssistantMessage(sprintf('The final fare of trip %d was %d.00 AED.', $trip, $turn * 10));
         }
 
-        return new Conversation('019b2f61-0c4e-7a3b-9e11-5d2a7c8b4f10', $history, $turns + 1);
+        return new Conversation(StoredConversation::factory()->create()->id, $history, $turns + 1, $firstTurn);
     }
 
     /**

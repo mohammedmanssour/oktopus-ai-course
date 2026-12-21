@@ -6,6 +6,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Log;
 use Laravel\Ai\Exceptions\ProviderConnectionException;
 use Laravel\Ai\Exceptions\ProviderOverloadedException;
+use Laravel\Ai\Models\ConversationMessage;
 use Laravel\Ai\Responses\Data\ToolCall;
 use Modules\Ai\Models\ContextStep;
 use Modules\Support\Actions\RunConversationScript;
@@ -17,6 +18,7 @@ use Modules\Support\Conversations\TurnResult;
 use Modules\Support\Enums\ConversationStop;
 use Modules\Support\Exceptions\AiProviderUnavailableException;
 use Modules\Support\Models\QuestionTokenUsage;
+use Modules\Support\Models\StoredConversation;
 use Modules\Support\Prompts\QuestionPrompt;
 use Modules\Support\Tests\Support\MakesAnswers;
 use Modules\Support\Tests\Unit\Conversations\ConversationScriptTest;
@@ -91,6 +93,29 @@ class RunConversationScriptTest extends TestCase
         SupportAgent::assertPrompted(QuestionPrompt::for('What was the final fare of my last trip?', $this->script->askedAt(1, $this->omar)));
         SupportAgent::assertPrompted(QuestionPrompt::for('And the estimate?', $this->script->askedAt(2, $this->omar)));
         SupportAgent::assertNotPrompted(QuestionPrompt::for('Thank you.', $this->script->askedAt(3, $this->omar)));
+    }
+
+    #[Test]
+    public function each_turn_is_stored_in_one_conversation_and_the_run_deletes_it_with_its_messages_and_keeps_the_inspector_rows(): void
+    {
+        $this->fakeThreeTurns();
+
+        $run = RunConversationScript::make()->handle($this->script);
+
+        $this->assertSame([0, 0], [StoredConversation::query()->count(), ConversationMessage::query()->count()]);
+        $this->assertSame(4, ContextStep::query()->where('conversation_id', $run->conversationId)->count());
+    }
+
+    #[Test]
+    public function with_keep_the_conversation_stays_with_each_turn(): void
+    {
+        $this->fakeThreeTurns();
+
+        $run = RunConversationScript::make()->handle($this->script, keep: true);
+
+        $stored = StoredConversation::query()->findOrFail($run->conversationId);
+        $this->assertSame([$this->omar->id, 'What was the final fare of my last trip?'], [$stored->participant_id, $stored->title]);
+        $this->assertSame(['user', 'assistant', 'user', 'assistant', 'user', 'assistant'], $stored->messages()->orderBy('id')->pluck('role')->all());
     }
 
     #[Test]
@@ -180,9 +205,10 @@ class RunConversationScriptTest extends TestCase
 
         $this->assertSame([null, 1, 2], array_map(fn (TurnResult $turn): ?int => $turn->summary?->summary?->through_turn, $run->turns));
         $this->assertCount(2, $run->summaries());
-        $this->assertSame(0, $run->turns[1]->removedCharacters);
-        $this->assertGreaterThan(0, $run->turns[2]->removedCharacters);
-        $this->assertSame(1, ContextStep::query()->where('turn', 3)->value('summary_through_turn'));
+        $this->assertSame([0, 0], [$run->turns[1]->removedCharacters, $run->turns[2]->removedCharacters], 'Turn 3 reads the history from turn 2: turn 1 is not read.');
+        $step = ContextStep::query()->where('turn', 3)->firstOrFail();
+        $this->assertSame(1, $step->summary_through_turn);
+        $this->assertGreaterThan(0, $step->sizes['conversation_summary']);
     }
 
     #[Test]

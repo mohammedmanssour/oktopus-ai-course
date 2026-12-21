@@ -3,6 +3,7 @@
 namespace Modules\Support\Tests\Unit\Agents;
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Laravel\Ai\Agents\ConversationTitleAgent;
 use Laravel\Ai\Attributes\CacheInstructions;
 use Laravel\Ai\Attributes\CacheToolDefinitions;
 use Laravel\Ai\Attributes\MaxSteps;
@@ -12,6 +13,7 @@ use Laravel\Ai\Contracts\Tool;
 use Laravel\Ai\Enums\Lab;
 use Laravel\Ai\Gateway\StepResult;
 use Laravel\Ai\Gateway\TextGenerationOptions;
+use Laravel\Ai\Models\ConversationMessage;
 use Laravel\Ai\PendingStep;
 use Laravel\Ai\Responses\Data\ToolCall;
 use Laravel\Ai\Streaming\Events\ToolResult;
@@ -28,6 +30,7 @@ use Modules\Support\Conversations\Conversation;
 use Modules\Support\Data\AnswerData;
 use Modules\Support\Enums\SupportTask;
 use Modules\Support\Models\ConversationSummary;
+use Modules\Support\Models\StoredConversation;
 use Modules\Support\Prompts\UserText;
 use Modules\Support\Tests\Support\MakesAnswers;
 use Modules\Support\Tools\ListTrips;
@@ -212,12 +215,12 @@ class SupportAgentTest extends TestCase
     #[Test]
     public function the_compaction_of_a_conversation_has_its_newest_summary(): void
     {
-        $conversation = Conversation::start();
+        $conversation = new Conversation(StoredConversation::factory()->create()->id, turn: 9, firstTurn: 7);
         $summary = ConversationSummary::factory()->create(['conversation_id' => $conversation->id, 'through_turn' => 6]);
         ConversationSummary::factory()->create(['through_turn' => 9]);
 
-        $this->assertEquals(new CompactConversation(3, $summary->block(), 6, 3000), (new SupportAgent)->continues($conversation)->compaction());
-        $this->assertEquals(new CompactConversation(3, maxKeptResultCharacters: 3000), (new SupportAgent)->continues(Conversation::start())->compaction());
+        $this->assertEquals(new CompactConversation(3, $summary->block(), 6, 3000, 7), (new SupportAgent)->continues($conversation)->compaction());
+        $this->assertEquals(new CompactConversation(3, maxKeptResultCharacters: 3000), (new SupportAgent)->continues(new Conversation(StoredConversation::factory()->create()->id))->compaction());
     }
 
     #[Test]
@@ -231,7 +234,7 @@ class SupportAgentTest extends TestCase
     {
         config(['inspector.enabled' => true]);
         $user = User::factory()->create();
-        $conversation = Conversation::start()->after('How much did I pay in October?', $this->agentResponse('You paid 720.26 AED in October.'));
+        $conversation = new Conversation(StoredConversation::factory()->ownedBy($user)->create()->id, $this->oneTurn('How much did I pay in October?', 'You paid 720.26 AED in October.'), 2);
         SupportAgent::fake([self::AnswerText]);
 
         $agent = (new SupportAgent($user))->continues($conversation);
@@ -242,6 +245,36 @@ class SupportAgentTest extends TestCase
         $this->assertSame([$conversation->id, 2], [$step->conversation_id, $step->turn]);
         $this->assertSame(mb_strlen('How much did I pay in October?') + mb_strlen('You paid 720.26 AED in October.'), $step->sizes['history_messages']);
         $this->assertSame(mb_strlen('And in November?'), $step->sizes['user_messages']);
+    }
+
+    #[Test]
+    public function with_a_conversation_the_sdk_stores_the_turn_for_the_user_and_writes_no_conversation_row(): void
+    {
+        $user = User::factory()->create();
+        $stored = StoredConversation::factory()->ownedBy($user)->create();
+        $trip = Trip::factory()->for($user, 'rider')->paid()->create();
+        SupportAgent::fake([new ToolCall('call-1', 'LookupTrip', ['trip_id' => $trip->id]), self::AnswerText]);
+
+        (new SupportAgent($user))->continues(new Conversation($stored->id))->prompt('Why is my fare higher?');
+
+        $rows = $stored->messages()->orderBy('id')->get();
+        $this->assertSame(['user', 'assistant'], $rows->pluck('role')->all());
+        $this->assertSame([$user->id, $user->id], $rows->pluck('participant_id')->all());
+        $this->assertSame('Why is my fare higher?', $rows[0]->content);
+        $this->assertSame(['LookupTrip', 'call-1'], [$rows[1]->steps[0]['tool_calls'][0]['name'], $rows[1]->steps[0]['tool_calls'][0]['id']]);
+        $this->assertSame(self::AnswerText, $rows[1]->content);
+        $this->assertSame(1, StoredConversation::query()->count());
+        ConversationTitleAgent::assertNeverPrompted();
+    }
+
+    #[Test]
+    public function without_a_conversation_the_sdk_stores_nothing(): void
+    {
+        SupportAgent::fake([self::AnswerText]);
+
+        (new SupportAgent(User::factory()->create()))->prompt('Why is my fare higher?');
+
+        $this->assertSame([0, 0], [StoredConversation::query()->count(), ConversationMessage::query()->count()]);
     }
 
     #[Test]
