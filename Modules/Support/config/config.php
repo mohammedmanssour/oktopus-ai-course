@@ -83,6 +83,22 @@ return [
         'max_notes' => (int) env('SUPPORT_CONVERSATION_MAX_NOTES', 15),
     ],
 
+    'cache' => [
+        /*
+         * The prompt cache of the history of a conversation (SupportAgent::providerOptions(), ADR 0025). On: each
+         * request to Anthropic has a cache marker on its last message, so the next step of the turn reads the
+         * whole request of this step from the cache, and pays the input price only for what it adds. The
+         * instructions and the tool definitions have their own markers in each case (the attributes of
+         * SupportAgent).
+         *
+         * On. Measured on the script omar-long with claude-sonnet-5-5: with the two attributes only, a cache rate
+         * of 54.3% and $0.4772 for the 25 turns; with this marker too, 76.7% and $0.3569. The marker helps inside a
+         * turn: step 2 reads step 1. The first step of a turn reads only the instructions and the tool definitions
+         * when compaction changed the start of the history, and that was the case in 20 of 24 turns.
+         */
+        'history' => (bool) env('SUPPORT_CACHE_HISTORY', true),
+    ],
+
     'tools' => [
         /*
          * Deferred tool loading for the tools of a draft answer that only an admin reads (ToolSet, ADR 0020):

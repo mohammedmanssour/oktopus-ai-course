@@ -6,6 +6,7 @@ use Closure;
 use Laravel\Ai\Gateway\StepResult;
 use Laravel\Ai\PendingStep;
 use Laravel\Ai\ToolChoice;
+use Modules\Ai\Context\StepInstruction;
 
 /**
  * Makes the model write its answer on the last step of a run, with the facts it has, in place of a tool call
@@ -14,11 +15,14 @@ use Laravel\Ai\ToolChoice;
  * The SDK stops a run at the step limit of the agent. On the last step it does not run a tool call: it ends the
  * run, and the text of the answer is the text of that step. A model that asks for a tool on the last step writes
  * little or no text in it, so the user gets an empty answer. This middleware gives the model no tool on the last
- * step (the tool choice "none"), and adds one paragraph to the instructions of that step: answer now, and say
+ * step (the tool choice "none"), and adds one paragraph after the last message of that step: answer now, and say
  * what you could not check.
  *
- * A step before the last one, and a run without tools, pass unchanged. The paragraph is in the instructions of the
- * last step only, so the instructions of each other step stay the same.
+ * The paragraph is a StepInstruction after the tool results, not a part of the instructions (ADR 0025). The
+ * instructions stay the same in each step, so the last step reads them from the prompt cache. And with the
+ * paragraph at the end of the instructions, claude-sonnet-5-5 wrote an empty answer in 3 runs of 3.
+ *
+ * A step before the last one, and a run without tools, pass unchanged.
  */
 final class AnswerOnTheLastStep
 {
@@ -33,6 +37,6 @@ final class AnswerOnTheLastStep
 
         return $next($step
             ->withToolChoice(ToolChoice::none)
-            ->withInstructions(trim($step->instructions.PHP_EOL.PHP_EOL.'# Last step'.PHP_EOL.PHP_EOL.self::Instruction)));
+            ->withMessages([...$step->messages, new StepInstruction('# Last step'.PHP_EOL.PHP_EOL.self::Instruction)]));
     }
 }

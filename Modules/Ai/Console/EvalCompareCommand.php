@@ -17,6 +17,9 @@ use Modules\Ai\Models\EvalRun;
  * It ends with one verdict line, and it returns a failure code when a case that passed in the base fails in the
  * change, or when the change has a provider error: a case without an answer decides nothing. This is the rule of
  * a change that makes the context smaller: the tokens can go down, and the score must not.
+ *
+ * A change can also make the same tokens cheaper: with the prompt cache, the input tokens stay, and the cost goes
+ * down (ADR 0025). So each run line has its cost and its cache rate, and the verdict gives the change of the cost.
  */
 #[Signature('ai:eval:compare
     {base : The id of the run before the change}
@@ -81,12 +84,14 @@ class EvalCompareCommand extends Command
     private function describe(EvalRun $run): void
     {
         $this->line(sprintf(
-            'Run %d: %s, instructions %s, dataset %s, model %s.%s',
+            'Run %d: %s, instructions %s, dataset %s, model %s, cost %s, cache rate %s.%s',
             $run->id,
             $run->created_at?->format('Y-m-d H:i'),
             $run->instructions_version,
             $run->dataset_version,
             $run->model,
+            $run->cost_usd === null ? 'unknown' : '$'.number_format($run->cost_usd, 4),
+            $run->cache_read_tokens === null || $run->input_tokens === 0 ? '-' : number_format($run->cache_read_tokens / $run->input_tokens * 100, 1).'%',
             $run->note === null ? '' : ' Note: '.$run->note,
         ));
     }
@@ -141,6 +146,10 @@ class EvalCompareCommand extends Command
     private function verdict(EvalRun $base, EvalRun $change, Collection $regressions, Collection $errors): string
     {
         $tokens = sprintf('The input tokens changed by %s.', $this->change($base->input_tokens, $change->input_tokens));
+
+        if ($base->cost_usd !== null && $change->cost_usd !== null) {
+            $tokens .= sprintf(' The cost changed by %s.', $this->change((int) round($base->cost_usd * 1_000_000), (int) round($change->cost_usd * 1_000_000)));
+        }
 
         if ($regressions->isNotEmpty()) {
             return sprintf(

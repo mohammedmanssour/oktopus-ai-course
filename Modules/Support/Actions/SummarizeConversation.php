@@ -112,7 +112,7 @@ class SummarizeConversation
         if ($validator->fails()) {
             Log::warning('The model wrote a conversation summary that is not valid. The conversation continues without it.', [...$context, 'fields' => array_keys($validator->failed())]);
 
-            return new SummaryAttempt(null, $model, $response->usage->inputTokens, $response->usage->outputTokens, SummaryAttempt::NotValid);
+            return new SummaryAttempt(null, $model, $response->usage->inputTokens, $response->usage->outputTokens, SummaryAttempt::NotValid, cacheReadTokens: $response->usage->cacheReadInputTokens, cacheWriteTokens: $response->usage->cacheWriteInputTokens);
         }
 
         /** @var array{notes: list<array{turn: int, source: string, tool: ?string, text: string}>, wishes: list<string>, open_questions: list<string>, text: string} $summary */
@@ -122,7 +122,7 @@ class SummarizeConversation
         if ($invented !== []) {
             Log::warning('The model wrote a conversation summary with values that are not in the conversation. The conversation continues without it.', [...$context, 'invented_values' => count($invented)]);
 
-            return new SummaryAttempt(null, $model, $response->usage->inputTokens, $response->usage->outputTokens, SummaryAttempt::InventedValues);
+            return new SummaryAttempt(null, $model, $response->usage->inputTokens, $response->usage->outputTokens, SummaryAttempt::InventedValues, cacheReadTokens: $response->usage->cacheReadInputTokens, cacheWriteTokens: $response->usage->cacheWriteInputTokens);
         }
 
         $notes = CheckConversationNotes::check($summary['notes'], array_slice($turns, $from - 1, $through - $from + 1), $from);
@@ -145,7 +145,7 @@ class SummarizeConversation
 
         Log::info('The model wrote a conversation summary.', [...$context, 'notes' => count($notes->notes), 'notes_changed' => $notes->changed, 'notes_dropped' => $notes->dropped]);
 
-        return new SummaryAttempt($row, $model, $response->usage->inputTokens, $response->usage->outputTokens, notes: count($notes->notes), notesChanged: $notes->changed, notesDropped: $notes->droppedCount());
+        return new SummaryAttempt($row, $model, $response->usage->inputTokens, $response->usage->outputTokens, notes: count($notes->notes), notesChanged: $notes->changed, notesDropped: $notes->droppedCount(), cacheReadTokens: $response->usage->cacheReadInputTokens, cacheWriteTokens: $response->usage->cacheWriteInputTokens);
     }
 
     /**

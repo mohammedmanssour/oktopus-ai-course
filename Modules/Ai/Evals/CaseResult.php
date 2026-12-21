@@ -23,6 +23,8 @@ final class CaseResult
      * @param  ?int  $firstTextMs  the time to the first text of the answer, for an eval that reads a stream: the eval measures it
      * @param  ?string  $invocationId  the id of the run of the agent: ai:context:show prints its steps
      * @param  ?int  $steps  the requests to the AI provider that the answer took
+     * @param  ?int  $cacheReadTokens  the input tokens read from the prompt cache: a part of $inputTokens; null when the AI provider did not report it
+     * @param  ?int  $cacheWriteTokens  the input tokens written to the prompt cache: a part of $inputTokens
      */
     private function __construct(
         public readonly string $caseId,
@@ -37,6 +39,8 @@ final class CaseResult
         public readonly ?int $firstTextMs = null,
         public readonly ?string $invocationId = null,
         public readonly ?int $steps = null,
+        public readonly ?int $cacheReadTokens = null,
+        public readonly ?int $cacheWriteTokens = null,
     ) {}
 
     /**
@@ -46,17 +50,17 @@ final class CaseResult
      * @param  array<string, mixed>  $answer
      * @param  list<Check>  $checks
      */
-    public static function scored(string $caseId, array $answer, array $checks, int $inputTokens, int $outputTokens, ?int $firstTextMs = null, ?string $invocationId = null, ?int $steps = null): self
+    public static function scored(string $caseId, array $answer, array $checks, int $inputTokens, int $outputTokens, ?int $firstTextMs = null, ?string $invocationId = null, ?int $steps = null, ?int $cacheReadTokens = null, ?int $cacheWriteTokens = null): self
     {
-        return new self($caseId, $answer, $checks, null, null, $inputTokens, $outputTokens, firstTextMs: $firstTextMs, invocationId: $invocationId, steps: $steps);
+        return new self($caseId, $answer, $checks, null, null, $inputTokens, $outputTokens, firstTextMs: $firstTextMs, invocationId: $invocationId, steps: $steps, cacheReadTokens: $cacheReadTokens, cacheWriteTokens: $cacheWriteTokens);
     }
 
     /**
      * The answer cost tokens also when the app refused it.
      */
-    public static function notValid(string $caseId, string $reason, int $inputTokens, int $outputTokens, ?string $invocationId = null, ?int $steps = null): self
+    public static function notValid(string $caseId, string $reason, int $inputTokens, int $outputTokens, ?string $invocationId = null, ?int $steps = null, ?int $cacheReadTokens = null, ?int $cacheWriteTokens = null): self
     {
-        return new self($caseId, null, [], $reason, null, $inputTokens, $outputTokens, invocationId: $invocationId, steps: $steps);
+        return new self($caseId, null, [], $reason, null, $inputTokens, $outputTokens, invocationId: $invocationId, steps: $steps, cacheReadTokens: $cacheReadTokens, cacheWriteTokens: $cacheWriteTokens);
     }
 
     public static function error(string $caseId, string $message): self
@@ -69,7 +73,7 @@ final class CaseResult
      */
     public function withDuration(int $durationMs): self
     {
-        return new self($this->caseId, $this->answer, $this->checks, $this->failureReason, $this->error, $this->inputTokens, $this->outputTokens, $durationMs, $this->costUsd, $this->firstTextMs, $this->invocationId, $this->steps);
+        return new self($this->caseId, $this->answer, $this->checks, $this->failureReason, $this->error, $this->inputTokens, $this->outputTokens, $durationMs, $this->costUsd, $this->firstTextMs, $this->invocationId, $this->steps, $this->cacheReadTokens, $this->cacheWriteTokens);
     }
 
     /**
@@ -77,7 +81,7 @@ final class CaseResult
      */
     public function withCost(float $costUsd): self
     {
-        return new self($this->caseId, $this->answer, $this->checks, $this->failureReason, $this->error, $this->inputTokens, $this->outputTokens, $this->durationMs, $costUsd, $this->firstTextMs, $this->invocationId, $this->steps);
+        return new self($this->caseId, $this->answer, $this->checks, $this->failureReason, $this->error, $this->inputTokens, $this->outputTokens, $this->durationMs, $costUsd, $this->firstTextMs, $this->invocationId, $this->steps, $this->cacheReadTokens, $this->cacheWriteTokens);
     }
 
     /**

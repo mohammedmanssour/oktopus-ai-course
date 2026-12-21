@@ -42,12 +42,14 @@ final class Turns
 
     /**
      * True when the message starts a turn: a message of the user. A tool result has the role of the user in some
-     * APIs, and it is not a message of the user. A summary replaces turns, and it is not a turn.
+     * APIs, and it is not a message of the user. A summary replaces turns, and it is not a turn. An instruction of
+     * one step (StepInstruction) is text of Oktopus, not of the user.
      */
     public static function starts(Message $message): bool
     {
         return ! $message instanceof ToolResultMessage
             && ! $message instanceof SummaryMessage
+            && ! $message instanceof StepInstruction
             && $message->role === MessageRole::User;
     }
 }

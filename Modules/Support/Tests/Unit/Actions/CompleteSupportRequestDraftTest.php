@@ -59,6 +59,8 @@ class CompleteSupportRequestDraftTest extends TestCase
             'model' => 'claude-sonnet-5-5',
             'input_tokens' => 9986,
             'output_tokens' => 496,
+            'cache_read_tokens' => null,
+            'cache_write_tokens' => null,
             'is_complete' => true,
             'steps' => 1,
             'tool_calls' => 0,

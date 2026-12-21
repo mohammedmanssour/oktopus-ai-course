@@ -15,6 +15,8 @@ class ContextShowCommandTest extends TestCase
 
     private const string Run = '019b2f61-0c4e-7a3b-9e11-5d2a7c8b4f10';
 
+    private const string StepFormat = '%4s  %-12s  %7s  %7s  %7s  %6s  %6s  %-40s  %s';
+
     #[Test]
     public function it_prints_each_step_and_the_estimated_tokens_of_each_part_in_each_step_and_in_the_run(): void
     {
@@ -24,8 +26,9 @@ class ContextShowCommandTest extends TestCase
         $this->command('ai:context:show', ['invocation' => self::Run])
             ->expectsOutputToContain('Run '.self::Run.': SupportAgent, user none, model claude-sonnet-5-5, 2026-12-18 10:38:09.')
             ->expectsOutputToContain('Steps: 2. Input tokens: 19,209. Output tokens: 434. Time: 5.9 s.')
-            ->expectsOutputToContain(sprintf('%4s  %-12s  %7s  %6s  %6s  %-40s  %s', '1', 'tool_calls', '4,576', '254', '3.1 s', 'LookupTrip, ListTrips, LookupPayments', 'ListTrips'))
-            ->expectsOutputToContain(sprintf('%4s  %-12s  %7s  %6s  %6s  %-40s  %s', '2', 'stop', '14,633', '180', '2.8 s', 'LookupTrip, ListTrips, LookupPayments', '-'))
+            ->expectsOutputToContain('Prompt cache: 4,572 input tokens read, 14,629 written. Cache rate: 23.8%.')
+            ->expectsOutputToContain(sprintf(self::StepFormat, '1', 'tool_calls', '4,576', '0', '4,572', '254', '3.1 s', 'LookupTrip, ListTrips, LookupPayments', 'ListTrips'))
+            ->expectsOutputToContain(sprintf(self::StepFormat, '2', 'stop', '14,633', '4,572', '10,057', '180', '2.8 s', 'LookupTrip, ListTrips, LookupPayments', '-'))
             ->expectsOutputToContain(sprintf('%-26s  %8s  %8s  %8s  %6s', 'Part', 'Step 1', 'Step 2', 'Run', 'Share'))
             ->expectsOutputToContain(sprintf('%-26s  %8s  %8s  %8s  %6s', 'tool results: ListTrips', '0', '9,083', '9,083', '47.3%'))
             ->expectsOutputToContain(sprintf('%-26s  %8s  %8s  %8s  %6s', 'instructions', '3,645', '4,396', '8,041', '41.9%'))
@@ -55,7 +58,7 @@ class ContextShowCommandTest extends TestCase
         ContextStep::factory()->failed()->create(['invocation_id' => self::Run, 'step' => 2]);
 
         $this->command('ai:context:show', ['invocation' => self::Run])
-            ->expectsOutputToContain(sprintf('%4s  %-12s  %7s  %6s  %6s  %-40s  %s', '2', 'ERROR', '0', '0', '3.1 s', 'LookupTrip, ListTrips, LookupPayments', 'Laravel\Ai\Exceptions\ProviderConnectionException'))
+            ->expectsOutputToContain(sprintf(self::StepFormat, '2', 'ERROR', '0', '-', '-', '0', '3.1 s', 'LookupTrip, ListTrips, LookupPayments', 'Laravel\Ai\Exceptions\ProviderConnectionException'))
             ->assertSuccessful();
     }
 
@@ -76,10 +79,12 @@ class ContextShowCommandTest extends TestCase
      */
     private function twoSteps(): void
     {
-        ContextStep::factory()->create(['invocation_id' => self::Run]);
+        ContextStep::factory()->create(['invocation_id' => self::Run, 'cache_write_tokens' => 4572]);
         ContextStep::factory()->create([
             'invocation_id' => self::Run,
             'step' => 2,
+            'cache_read_tokens' => 4572,
+            'cache_write_tokens' => 10057,
             'finish_reason' => 'stop',
             'input_tokens' => 14633,
             'output_tokens' => 180,

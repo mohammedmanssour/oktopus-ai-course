@@ -5,6 +5,7 @@ namespace Modules\Support\Agents;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\JsonSchema\JsonSchemaTypeFactory;
 use Illuminate\JsonSchema\ValidationRules;
+use Laravel\Ai\Attributes\CacheInstructions;
 use Laravel\Ai\Attributes\MaxTokens;
 use Laravel\Ai\Attributes\Timeout;
 use Laravel\Ai\Contracts\Agent;
@@ -35,7 +36,13 @@ use Modules\Support\Enums\SupportRequestPriority;
  *
  * The context inspector records its one step. The agent has no tools, so the row shows the cost of the
  * instructions, the output schema, and the support request.
+ *
+ * The prompt cache (ADR 0025): the instructions and the output schema are the same in each request, and they are
+ * above the minimum of 512 tokens. A triage reads the cache only when another triage came in the 5 minutes before
+ * it; a triage alone pays 1.25 times the input price for the write, approximately $0.001 more. The lesson did not
+ * measure the traffic of support requests: read the cache rate of this agent with ai:context:runs.
  */
+#[CacheInstructions]
 #[MaxTokens(1500)]
 #[Timeout(20)]
 class SupportRequestTriageAgent implements Agent, HasMiddleware, HasStructuredOutput

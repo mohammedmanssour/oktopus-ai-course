@@ -1,0 +1,36 @@
+# The stable start of each request is cached, a test holds it stable, and the budget counts a token at its price
+
+After ADRs 0022 to 0024, the history of a conversation is small. But in the 25 turns of `omar-long` (eval run 52), the instructions and the tool definitions were 64.2% of the 433,642 input tokens: 278,322 tokens, and 59% of the cost of the conversation. The two parts are the same characters for each rider of one channel and one task. The AI provider reported zero cached tokens in 3,030 steps: with Anthropic, nothing is cached until the request asks for it. So Oktopus paid the full input price for the same text in each step.
+
+The prompt cache of the AI provider keeps the start of a request for 5 minutes. A later request with the same start reads it at a small part of the input price. Prices of `claude-sonnet-5-5`, read on 2026-12-20, for one million tokens: input $2.00, read from the cache $0.10, written to it $2.50, output $10.00.
+
+- **Three markers.** `SupportAgent` has `#[CacheToolDefinitions]` and `#[CacheInstructions]`. With Anthropic, `providerOptions()` adds `cache_control` to the request, and Anthropic puts that marker on the last message, so each step can read the request of the step before it (`support.cache.history`). The stable start was 4,736 tokens by the count of the AI provider: each step of a turn read it, and the first step of the next rider read it too.
+- **The lifetime is 5 minutes.** A write costs 1.25 times the input price, and one read pays for it. A lifetime of 1 hour costs 2 times, and needs two reads. The steps of a turn are seconds apart, the turns of a chat are minutes apart, and each rider reads the same entry. The attributes take a constant, so the lifetime is a decision in the code, not in the configuration.
+- **A test holds the start stable.** `RequestStart` builds the tool definitions and the instructions in the sequence of the request. `StableRequestStartTest` compares them for two users, on two dates, and in two requests, for each combination of a channel and a task, and it looks for the name, the email, the id, and the date of a user in them. A start with data of a user would also be a shared cache entry with that data.
+- **An instruction of one step comes after the tool results.** `AnswerOnTheLastStep` and `LimitContext` added a paragraph to the instructions of their step (ADR 0015, ADR 0022). That step read only the tool definitions from the cache (1,540 tokens) and wrote 3,691 again. And with the paragraph at the end of the instructions, `claude-sonnet-5-5` wrote one output token and stopped, in 3 runs of 3: the empty answer that ADR 0015 was made to prevent. The paragraph is now a `StepInstruction` after the last message. The step read 5,173 tokens, wrote 59, and the model wrote its answer in 3 runs of 3.
+- **Four prices.** Each model in `prices.php` has `input`, `output`, `cache_read`, and `cache_write`. `Pricing::cost()` takes the two cache counts, which are parts of the input tokens. A model without its four prices has no price. The eval tables store the two counts for each run and each case.
+- **The budget counts a token at its price.** `BudgetTokens` counts the uncached input tokens, each read token times the share of a read (0.05 of the input price with `claude-sonnet-5-5`), and each written token times the share of a write (1.25). The output tokens stay one for one. A model without a price, and an AI provider without cache counts, give the old count.
+- **The cache rate is in each report.** `ai:context:show`, `ai:context:runs`, `ai:context:conversation`, `support:conversation`, `ai:eval`, `ai:eval:show`, and `ai:eval:compare` print the cached tokens or the cache rate.
+- **The other agents.** `ConversationSummaryAgent` and `SupportRequestTriageAgent` have `#[CacheInstructions]`: their instructions are above the minimum of 512 tokens. In a run of `omar-long`, the first summary wrote 1,943 tokens, and the next 14 summaries read them. A triage reads the cache only when another triage came in the 5 minutes before it.
+
+With these parts, the 25 turns of `omar-long` cost $0.3569 for the answers, against approximately $0.95 before. In eval run 54, the case `omar-long` cost $0.3248, against $0.90 to $0.95 in runs 50 to 52, and it passed each check. A run of the eval `assistant` (21 cases) cost $0.1257 with a cache rate of 92.4%, against $0.50 before. The cache does not change the text that the model reads, so it does not change an answer.
+
+## Considered Options
+
+- **No cache.** Rejected: 59% of the cost of a conversation paid for text that the AI provider had a few seconds before.
+- **The two attributes only, without the marker of the messages.** Measured: $0.4772 for `omar-long`, a cache rate of 54.3%. With the marker: $0.3569, 76.7%. Rejected as the default; `support.cache.history` keeps the option.
+- **A cache of the messages only.** Rejected: the marker of the messages cannot help the first step of a turn after compaction changed the history, and the stable start is the part that is the same for each rider.
+- **A lifetime of 1 hour.** Rejected: it costs 2 times the input price to write, and the traffic of the day reads a 5-minute entry again before it ends. It pays only for a request every 5 to 60 minutes.
+- **A budget that counts each token as one.** Rejected: it charges a read token 20 times its cost, and Omar's conversation stops at turn 4 for tokens that cost a twentieth.
+- **A budget that counts only the uncached tokens.** Rejected: a read token is billed, and a written token costs more than an input token.
+- **A budget in money now.** Rejected for this module: the budget in USD, with the price of each model, is Module 33.
+
+## Consequences
+
+- Nothing that changes with the user, the day, or the request can enter the instructions or a tool definition. `StableRequestStartTest` fails when it does. A personal text belongs in the prompt.
+- A change of the instructions, of a tool, or of the model writes the cache again, one time for each combination of a channel and a task. Deploy a new version one time, not ten times in an hour.
+- A cache miss gives a correct answer at the full price. Only the cache rate shows it. Module 28 adds an alert on the cache rate.
+- Compaction changes the start of the history in almost every turn: stage 1 removes the results of the turn that leaves the kept turns, and the summary changes. In 20 of the 24 later turns of `omar-long`, the first step read only the stable 4,736 tokens and wrote the history again at 1.25 times the input price. The marker of the messages pays inside a turn. A compaction that changes the history only in blocks would let the first step read it too.
+- The cost of a step needs four prices, and the price table must have them for each model.
+- An AI provider that caches without markers, such as OpenAI, ignores the attributes and reports the cached tokens in the same fields. Bedrock refuses the marker of the messages, so `providerOptions()` gives it nothing.
+- The daily budget is still 60,000 tokens. With the new count, Omar's conversation uses it at turn 13, not at turn 4. 25 turns count 145,036 tokens. The maximum cost of one user in one day does not change: a token of the budget never costs more than before.

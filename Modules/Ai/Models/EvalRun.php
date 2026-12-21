@@ -32,6 +32,8 @@ use Modules\Ai\Enums\EvalRunStatus;
  * @property array<string, array{correct: int, scored: int}> $scores for each field: the answers with the field correct, and the answers that score it
  * @property int $input_tokens the sum of each answer of the run
  * @property int $output_tokens the sum of each answer of the run
+ * @property ?int $cache_read_tokens the input tokens read from the prompt cache: a part of input_tokens; null before the column existed
+ * @property ?int $cache_write_tokens the input tokens written to the prompt cache: a part of input_tokens; null before the column existed
  * @property ?float $cost_usd the cost of the run in USD, from the prices of the day of the run; null for a run stored before the price table existed
  * @property int $duration_ms from the first request to the last answer
  * @property ?Carbon $created_at
@@ -61,6 +63,8 @@ class EvalRun extends Model
         'scores',
         'input_tokens',
         'output_tokens',
+        'cache_read_tokens',
+        'cache_write_tokens',
         'cost_usd',
         'duration_ms',
     ];

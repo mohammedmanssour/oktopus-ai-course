@@ -3,14 +3,19 @@
 namespace Modules\Support\Tests\Unit\Agents;
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Laravel\Ai\Attributes\CacheInstructions;
+use Laravel\Ai\Attributes\CacheToolDefinitions;
 use Laravel\Ai\Attributes\MaxSteps;
 use Laravel\Ai\Attributes\RepairToolCalls;
 use Laravel\Ai\Attributes\WithoutBroadcasting;
 use Laravel\Ai\Contracts\Tool;
+use Laravel\Ai\Enums\Lab;
 use Laravel\Ai\Gateway\StepResult;
+use Laravel\Ai\Gateway\TextGenerationOptions;
 use Laravel\Ai\PendingStep;
 use Laravel\Ai\Responses\Data\ToolCall;
 use Laravel\Ai\Streaming\Events\ToolResult;
+use Modules\Ai\Context\StepInstruction;
 use Modules\Ai\Middleware\AnswerOnTheLastStep;
 use Modules\Ai\Middleware\CompactConversation;
 use Modules\Ai\Middleware\InspectContext;
@@ -153,6 +158,40 @@ class SupportAgentTest extends TestCase
     }
 
     #[Test]
+    public function it_caches_its_tool_definitions_and_its_instructions_with_the_default_lifetime(): void
+    {
+        $options = TextGenerationOptions::forAgent(new SupportAgent);
+
+        $this->assertInstanceOf(CacheToolDefinitions::class, $options->cacheToolDefinitions);
+        $this->assertInstanceOf(CacheInstructions::class, $options->cacheInstructions);
+        $this->assertNull($options->cacheToolDefinitions->ttl);
+        $this->assertNull($options->cacheInstructions->ttl);
+    }
+
+    #[Test]
+    public function with_anthropic_it_puts_a_cache_marker_on_the_messages_when_the_configuration_says_so(): void
+    {
+        config(['support.cache.history' => true]);
+
+        $this->assertSame(['cache_control' => ['type' => 'ephemeral']], (new SupportAgent)->providerOptions(Lab::Anthropic));
+        $this->assertSame(['cache_control' => ['type' => 'ephemeral']], TextGenerationOptions::forAgent(new SupportAgent)->providerOptions(Lab::Anthropic));
+
+        config(['support.cache.history' => false]);
+
+        $this->assertSame([], (new SupportAgent)->providerOptions(Lab::Anthropic));
+    }
+
+    #[Test]
+    public function a_different_ai_provider_gets_no_cache_marker_for_the_messages(): void
+    {
+        config(['support.cache.history' => true]);
+
+        $this->assertSame([], (new SupportAgent)->providerOptions(Lab::Bedrock));
+        $this->assertSame([], (new SupportAgent)->providerOptions(Lab::OpenAI));
+        $this->assertSame([], (new SupportAgent)->providerOptions('a-provider-of-a-later-module'));
+    }
+
+    #[Test]
     public function it_repairs_a_tool_call_with_a_name_that_no_tool_has(): void
     {
         $this->assertTrue(RepairToolCalls::isAppliedTo(new SupportAgent));
@@ -224,7 +263,7 @@ class SupportAgentTest extends TestCase
     }
 
     #[Test]
-    public function on_the_last_step_the_paragraph_of_the_middleware_comes_after_the_format_rules(): void
+    public function on_the_last_step_the_paragraph_of_the_middleware_comes_after_the_last_message_and_the_instructions_stay_the_same(): void
     {
         $agent = new SupportAgent(User::factory()->make());
         $passed = null;
@@ -242,8 +281,9 @@ class SupportAgentTest extends TestCase
         );
 
         $this->assertInstanceOf(PendingStep::class, $passed);
-        $this->assertStringEndsWith("\n\n# Last step\n\n".AnswerOnTheLastStep::Instruction, $passed->instructions);
-        $this->assertGreaterThan(strrpos($passed->instructions, '# Format'), strrpos($passed->instructions, '# Last step'));
+        $this->assertSame($agent->instructions(), $passed->instructions);
+        $this->assertInstanceOf(StepInstruction::class, $passed->messages[array_key_last($passed->messages)]);
+        $this->assertStringEndsWith(AnswerOnTheLastStep::Instruction, (string) $passed->messages[array_key_last($passed->messages)]->content);
     }
 
     #[Test]

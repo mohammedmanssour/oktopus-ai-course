@@ -2,34 +2,47 @@
 
 namespace Modules\Ai\Support;
 
+use Laravel\Ai\Responses\Data\TextUsage;
 use Modules\Ai\Exceptions\ModelPriceUnknownException;
 
 /**
  * The cost in USD of a token usage, from the price table in Modules/Ai/config/prices.php. The AI provider bills
- * by the token, with one price for the input and one for the output of each model.
+ * by the token, with four prices for each model: an input token, an output token, an input token read from the
+ * prompt cache, and an input token written to it (ADR 0025).
  *
- * The table is the one place in Oktopus that knows a price. The evals use it in this module; Module 28 reads
- * the same table for the cost report of each AI feature.
+ * The SDK counts the cached tokens in the input tokens: inputTokens is each input token, and the two cache counts
+ * are parts of it. So the cost takes the input tokens and the two parts, and the price of an input token applies to
+ * the rest. An AI provider that reports no cache counts gives null, and the cost is the cost with two prices.
+ *
+ * The table is the one place in Oktopus that knows a price. The evals, the conversation command, and the daily
+ * budget (BudgetTokens) use it; Module 28 reads the same table for the cost report of each AI feature.
  */
 final class Pricing
 {
     /**
-     * @param  array<string, array{input: float|int, output: float|int, read_on: string}>  $models  by model name: USD for one million input tokens, USD for one million output tokens, and the date the price was read
+     * @param  array<string, array{input: float|int, output: float|int, cache_read: float|int, cache_write: float|int, read_on: string}>  $models  by model name: USD for one million tokens of each kind, and the date the prices were read
      */
     public function __construct(private readonly array $models) {}
 
+    /**
+     * True when the table has the four prices of the model.
+     */
     public function knows(string $model): bool
     {
-        return isset($this->models[$model]);
+        return isset(
+            $this->models[$model]['input'],
+            $this->models[$model]['output'],
+            $this->models[$model]['cache_read'],
+            $this->models[$model]['cache_write'],
+        );
     }
 
     /**
-     * The price of a model: USD for one million input tokens and for one million output tokens, and the date
-     * the price was read.
+     * The prices of a model, in USD for one million tokens, and the date the prices were read.
      *
-     * @return array{input: float, output: float, read_on: string}
+     * @return array{input: float, output: float, cache_read: float, cache_write: float, read_on: string}
      *
-     * @throws ModelPriceUnknownException when the table has no price for the model
+     * @throws ModelPriceUnknownException when the table has no price for the model, or not each of its four prices
      */
     public function price(string $model): array
     {
@@ -40,19 +53,38 @@ final class Pricing
         return [
             'input' => (float) $this->models[$model]['input'],
             'output' => (float) $this->models[$model]['output'],
+            'cache_read' => (float) $this->models[$model]['cache_read'],
+            'cache_write' => (float) $this->models[$model]['cache_write'],
             'read_on' => $this->models[$model]['read_on'],
         ];
     }
 
     /**
-     * The cost in USD of one usage: the input tokens and the output tokens, each multiplied by its price.
+     * The cost in USD of one usage. The input tokens include the two cache counts, as the SDK counts them: the
+     * tokens read from the cache and the tokens written to it each have their price, and the rest of the input
+     * tokens have the input price. Null for a count that the AI provider did not report.
      *
      * @throws ModelPriceUnknownException when the table has no price for the model
      */
-    public function cost(string $model, int $inputTokens, int $outputTokens): float
+    public function cost(string $model, int $inputTokens, int $outputTokens, ?int $cacheReadTokens = null, ?int $cacheWriteTokens = null): float
     {
         $price = $this->price($model);
+        $read = $cacheReadTokens ?? 0;
+        $written = $cacheWriteTokens ?? 0;
 
-        return ($inputTokens * $price['input'] + $outputTokens * $price['output']) / 1_000_000;
+        return (($inputTokens - $read - $written) * $price['input']
+            + $read * $price['cache_read']
+            + $written * $price['cache_write']
+            + $outputTokens * $price['output']) / 1_000_000;
+    }
+
+    /**
+     * The cost in USD of the usage of a response of the SDK: a step, a run, or a structured answer.
+     *
+     * @throws ModelPriceUnknownException when the table has no price for the model
+     */
+    public function costOf(string $model, TextUsage $usage): float
+    {
+        return $this->cost($model, $usage->inputTokens, $usage->outputTokens, $usage->cacheReadInputTokens, $usage->cacheWriteInputTokens);
     }
 }

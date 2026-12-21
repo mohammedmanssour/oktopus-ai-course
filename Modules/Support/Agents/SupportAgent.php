@@ -2,6 +2,8 @@
 
 namespace Modules\Support\Agents;
 
+use Laravel\Ai\Attributes\CacheInstructions;
+use Laravel\Ai\Attributes\CacheToolDefinitions;
 use Laravel\Ai\Attributes\MaxSteps;
 use Laravel\Ai\Attributes\MaxTokens;
 use Laravel\Ai\Attributes\RepairToolCalls;
@@ -10,8 +12,10 @@ use Laravel\Ai\Attributes\WithoutBroadcasting;
 use Laravel\Ai\Contracts\Agent;
 use Laravel\Ai\Contracts\Conversational;
 use Laravel\Ai\Contracts\HasMiddleware;
+use Laravel\Ai\Contracts\HasProviderOptions;
 use Laravel\Ai\Contracts\HasTools;
 use Laravel\Ai\Contracts\Tool;
+use Laravel\Ai\Enums\Lab;
 use Laravel\Ai\Messages\Message;
 use Laravel\Ai\Promptable;
 use Laravel\Ai\Providers\Tools\ToolSearch;
@@ -84,13 +88,30 @@ use Modules\Users\Models\User;
  * the `tool_call` event. A result is the data of a rider, and the admin reads the trip in the admin panel. A result
  * is below MaxResultCharacters of its tool (ADR 0019), but a tool of a later module can be larger, and Reverb
  * refuses a message above 10,000 bytes.
+ *
+ * The prompt cache (ADR 0025): the tool definitions and the instructions are the same text for each user of one
+ * channel and one task, in each step of each turn. CacheToolDefinitions and CacheInstructions put a cache marker at
+ * the end of each of the two parts, so the AI provider keeps them, and a later request reads them at a small part
+ * of the input price. providerOptions() puts a third marker on the last message (support.cache.history). The two
+ * attributes work with Anthropic and Bedrock; an AI provider that caches without markers, such as OpenAI, ignores
+ * them and reports the cached tokens in the same usage fields.
+ * - Nothing that changes with the user, the day, or the request can enter the instructions or a tool definition:
+ *   one character that is different starts a new cache. StableRequestStartTest holds this.
+ * - The lifetime is the default of the AI provider, 5 minutes, and each read starts it again. A write costs 1.25
+ *   times the input price, and one read pays for it; a lifetime of one hour costs 2 times, and needs two reads. The
+ *   steps of a turn are seconds apart and each rider reads the same entry, so 5 minutes is enough in the hours with
+ *   traffic. The attributes take a constant: a change of the lifetime is a change of the code.
+ * Measured on omar-long: the start of a request was 4,736 tokens; the run wrote it one time and read it in each
+ * other step, and the first step of the next rider read it too.
  */
+#[CacheToolDefinitions]
+#[CacheInstructions]
 #[MaxTokens(2000)]
 #[Timeout(20)]
 #[MaxSteps(self::MaxSteps)]
 #[RepairToolCalls]
 #[WithoutBroadcasting(ToolResult::class)]
-class SupportAgent implements Agent, Conversational, HasMiddleware, HasTools
+class SupportAgent implements Agent, Conversational, HasMiddleware, HasProviderOptions, HasTools
 {
     use Promptable;
 
@@ -202,6 +223,23 @@ class SupportAgent implements Agent, Conversational, HasMiddleware, HasTools
             $this->summary === null ? 0 : $this->summary->through_turn,
             (int) config('support.conversations.max_kept_result_characters'),
         );
+    }
+
+    /**
+     * The options for the AI provider: with Anthropic, a cache marker for the messages when support.cache.history
+     * is on. Anthropic puts it on the last block of the request, so the next step of the turn reads this whole
+     * request from the cache. Bedrock refuses the marker of the messages, and the other AI providers cache without
+     * markers: they get no options.
+     *
+     * @return array<string, mixed>
+     */
+    public function providerOptions(Lab|string $provider): array
+    {
+        if ($provider !== Lab::Anthropic || ! config('support.cache.history')) {
+            return [];
+        }
+
+        return ['cache_control' => ['type' => 'ephemeral']];
     }
 
     /**

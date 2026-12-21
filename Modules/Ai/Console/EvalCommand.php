@@ -101,10 +101,12 @@ class EvalCommand extends Command
         $estimate = CostEstimate::for($eval, $model, count($cases), $pricing);
 
         $this->line(sprintf(
-            'Model: %s, at %s for one million input tokens and %s for one million output tokens (prices read on %s).',
+            'Model: %s. For one million tokens: input %s, output %s, read from the cache %s, written to the cache %s (prices read on %s).',
             $model,
             '$'.number_format($price['input'], 2),
             '$'.number_format($price['output'], 2),
+            '$'.number_format($price['cache_read'], 2),
+            '$'.number_format($price['cache_write'], 2),
             $price['read_on'],
         ));
         $this->line(sprintf(
@@ -148,7 +150,7 @@ class EvalCommand extends Command
             $result = $eval->run($case, $model);
             $result = $result
                 ->withDuration($this->millisecondsSince($caseStarted))
-                ->withCost($pricing->cost($model, $result->inputTokens, $result->outputTokens));
+                ->withCost($pricing->cost($model, $result->inputTokens, $result->outputTokens, $result->cacheReadTokens, $result->cacheWriteTokens));
             $results[] = $result;
             $costUsd += $result->costUsd;
 
@@ -163,7 +165,7 @@ class EvalCommand extends Command
         $this->failures($summary);
         $this->line($this->countsLine($summary->cases(), $summary->scored(), $summary->passed(), $summary->notValid(), $summary->errors()));
         $this->line($this->fieldScoresLine($summary->fieldScores()));
-        $this->line($this->tokensLine($summary->inputTokens(), $summary->outputTokens(), $durationMs, $summary->costUsd()));
+        $this->line($this->tokensLine($summary->inputTokens(), $summary->outputTokens(), $durationMs, $summary->costUsd(), $summary->cacheReadTokens(), $summary->cacheWriteTokens()));
 
         $times = $this->timesLine(
             array_map(fn (CaseResult $result): ?int => $result->firstTextMs, $summary->results),
