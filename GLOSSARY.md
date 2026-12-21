@@ -352,6 +352,10 @@ _Avoid_: Lazy tool, hidden tool
 The middleware `InspectContext`, the last middleware of each agent, and its table `context_steps`. It records one row for each step: the tokens, the time, the tools that the model had and called, and the characters of each part of the context. It stores sizes and names, and no text.
 _Avoid_: Tracer (Module 27 records the content), logger, profiler
 
+**Conversation**:
+The stored turns of one user with the assistant in one app. The server makes its id, and it stores each turn after the run. A question with the id continues the conversation: the server reads the history from the store, never from the client.
+_Avoid_: Chat (the page of the client), session (a login), thread
+
 **Turn**:
 One message of the user in a conversation, and the run that answers it. A turn has one step or more. Each step of a turn sends the history of the conversation again.
 _Avoid_: Step (one request to the AI provider), round, exchange

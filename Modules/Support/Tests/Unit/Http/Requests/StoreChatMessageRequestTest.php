@@ -42,7 +42,28 @@ class StoreChatMessageRequestTest extends TestCase
             ->formRequest();
 
         $this->assertInstanceOf(StoreChatMessageRequest::class, $request);
-        $this->assertSame(['question' => 'Send me the refund.', 'trip_id' => 236], $request->toDTO()->toArray());
+        $this->assertSame(['question' => 'Send me the refund.', 'trip_id' => 236, 'conversation_id' => null], $request->toDTO()->toArray());
+    }
+
+    #[Test]
+    public function the_data_object_carries_the_conversation_id_and_the_id_of_use_chat_is_not_read(): void
+    {
+        $request = $this->formRequest(StoreChatMessageRequest::class)
+            ->post(['id' => 'chat-of-the-browser', 'conversation_id' => '019b2f61-0c4e-7a3b-9e11-5d2a7c8b4f77', 'messages' => [self::message('user', 'And the one before it?')]])
+            ->assertValidationPassed()
+            ->formRequest();
+
+        $this->assertInstanceOf(StoreChatMessageRequest::class, $request);
+        $this->assertSame(['question' => 'And the one before it?', 'trip_id' => null, 'conversation_id' => '019b2f61-0c4e-7a3b-9e11-5d2a7c8b4f77'], $request->toDTO()->toArray());
+    }
+
+    #[Test]
+    public function a_conversation_id_that_is_not_a_uuid_is_refused(): void
+    {
+        $this->formRequest(StoreChatMessageRequest::class)
+            ->post(['conversation_id' => '1 or 1=1', 'messages' => [self::message('user', 'And the one before it?')]])
+            ->assertValidationFailed()
+            ->assertValidationErrors(['conversation_id']);
     }
 
     #[Test]

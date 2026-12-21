@@ -6,10 +6,12 @@ use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
+use Laravel\Ai\Contracts\ConversationStore;
 use Modules\Ai\Evals\EvalRegistry;
 use Modules\Support\Console\ConversationCommand;
 use Modules\Support\Console\DraftSetCommand;
 use Modules\Support\Console\TriageCommand;
+use Modules\Support\Conversations\SupportConversationStore;
 use Modules\Support\Evals\AssistantEval;
 use Modules\Support\Evals\ConversationEval;
 use Modules\Support\Evals\TriageEval;
@@ -45,6 +47,10 @@ class SupportServiceProvider extends ServiceProvider
     {
         $this->app->register(EventServiceProvider::class);
         $this->app->register(RouteServiceProvider::class);
+
+        // The SDK writes each turn through this store, and Oktopus reads the history with it (ADR 0026).
+        $this->app->singleton(ConversationStore::class, fn (): SupportConversationStore => new SupportConversationStore(config('ai.conversations.connection')));
+        $this->app->alias(ConversationStore::class, SupportConversationStore::class);
     }
 
     /**

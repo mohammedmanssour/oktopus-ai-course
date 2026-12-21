@@ -2,6 +2,8 @@
 
 namespace Modules\Support\Actions;
 
+use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\Log;
 use Laravel\Ai\Responses\StreamableAgentResponse;
 use Laravel\Ai\Responses\StreamedAgentResponse;
@@ -9,60 +11,125 @@ use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
 use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Conversations\ContextLimit;
+use Modules\Support\Conversations\ConversationLock;
 use Modules\Support\Data\AnswerData;
 use Modules\Support\Data\QuestionData;
+use Modules\Support\Exceptions\ConversationBusyException;
+use Modules\Support\Exceptions\ConversationFullException;
+use Modules\Support\Exceptions\TokenBudgetExceededException;
+use Modules\Support\Jobs\SummarizeConversationJob;
+use Modules\Support\Models\StoredConversation;
 use Modules\Support\Streaming\SupportChatProtocol;
 use Modules\Users\Enums\Channel;
 use Modules\Users\Models\User;
 use Throwable;
 
 /**
- * Answers one question of a user as a stream, inside the daily token budget of that user. It is the stream form
- * of AskQuestion: the same checks, the same agent, the same count of the tokens, and the same log lines. The channel
- * comes from the credential of the request: it selects the trips that the user can attach and the tool set.
+ * Answers one turn of a stored conversation as a stream, inside the daily token budget of the user (ADR 0026). It
+ * is the stream form of AskQuestion: the same checks, the same agent, the same count of the tokens, and the same log
+ * lines. The channel comes from the credential of the request: it selects the trips that the user can attach and the
+ * tool set.
  *
- * The order is the contract. PrepareQuestion runs before the stream exists: a trip of another user throws
- * ModelNotFoundException, a full conversation throws ConversationFullException, and a user at the budget throws
- * TokenBudgetExceededException, so the route answers 404, 409, or 429 and the model gets no request. After that, the route sends the status 200 and the stream starts. An
- * error of the AI provider after the start cannot change the status: it becomes a part of the stream.
+ * A question without a conversation id starts a conversation. A question with one continues it: the server reads
+ * the history from the store, and no message of the client reaches the model.
+ *
+ * The sequence is the contract. Each check runs before the stream exists, so the route can answer with a status and the
+ * model gets no request:
+ * 1. An unknown conversation throws ModelNotFoundException: 404.
+ * 2. A conversation with a run in progress throws ConversationBusyException: 409 `conversation_busy`. The lock comes
+ *    before the read of the history, so the history has each turn of the run that held it.
+ * 3. PrepareQuestion: a trip of another user (404), a full conversation (409 `conversation_full`), and a user at the
+ *    budget (429).
+ * A new conversation gets its row and its lock after the checks, so a refused question writes no row. After that,
+ * the route sends the status 200 and the stream starts. An error of the AI provider after the start cannot change
+ * the status: it becomes a part of the stream.
+ *
+ * The lock is released when the stream ends: in then() after the SDK stored the turn, in catch(), and in the protocol
+ * when the client closes the connection. Its lifetime is the last guard (ConversationLock).
  *
  * The action records no usage. The agent counts its tokens for this user, and RecordStepTokenUsage adds each step
  * to the budget when the step ends. A user who closes the stream ends the run before then(): the steps that ended
- * are in the budget, and the log has no line for the answer.
+ * are in the budget, the log has no line for the answer, and the SDK stores no turn.
  *
- * After the last event of the run (then()), the action writes the log lines and gives the protocol the values of
- * the `finish` part: `isComplete`, `tokensLeftToday`, and the share of the context limit that the context uses
- * (ContextLimit, ADR 0022). The route has no stored conversation before Module 9, so the share is the share of this
- * one question. A run that fails after the start writes a warning with
- * the user and the class of the exception (catch()).
+ * After the last event of the run (then()), the action writes the log lines, gives the protocol the values of the
+ * `finish` part, and puts SummarizeConversationJob on the AI queue. `contextShare` is the share of the context limit
+ * that the stored conversation uses after the turn (ContextLimit, ADR 0022). A run that fails after the start writes
+ * a warning with the user and the class of the exception (catch()).
+ *
+ * The chat route and the conversation script (RunConversationScript) ask through this action, so an eval measures
+ * the path of the route. A script gives the moment of each turn and the model, its run can use no budget, and it
+ * makes the summary itself between two turns.
  */
 class StreamQuestion
 {
     use AsFake,
         AsObject;
 
-    public function handle(User $user, QuestionData $question, Channel $channel = Channel::UserApp): StreamableAgentResponse
-    {
-        $prompt = PrepareQuestion::make()->handle($user, $question, $channel);
+    /**
+     * @param  ?CarbonImmutable  $askedAt  the moment of the question; null for now
+     * @param  ?string  $model  the model that answers; null for the default model
+     * @param  bool  $countBudget  false for a run that uses no daily token budget: no check, and no step counts
+     * @param  bool  $queueSummary  false for a caller that makes the conversation summary itself
+     *
+     * @throws ModelNotFoundException when the conversation or the trip is not found
+     * @throws ConversationBusyException when a run of the conversation is in progress
+     * @throws ConversationFullException when the context of the turn is above the context limit
+     * @throws TokenBudgetExceededException when the user used the daily token budget
+     */
+    public function handle(
+        User $user,
+        QuestionData $question,
+        Channel $channel = Channel::UserApp,
+        ?CarbonImmutable $askedAt = null,
+        ?string $model = null,
+        bool $countBudget = true,
+        bool $queueSummary = true,
+    ): StreamableAgentResponse {
+        $stored = $question->conversation_id === null ? null : StoredConversation::query()->findOrFail($question->conversation_id);
+        $lock = $stored === null ? null : ConversationLock::take($stored->id);
 
-        $protocol = new SupportChatProtocol;
+        try {
+            $conversation = $stored === null ? null : LoadConversation::make()->handle($stored);
+            $prompt = PrepareQuestion::make()->handle($user, $question, $channel, $conversation, $askedAt, $countBudget);
 
-        return StreamAnswer::make()->handle($prompt, user: $user, tokenUser: $user, channel: $channel)
-            ->usingProtocol($protocol)
-            ->then(function (StreamedAgentResponse $response) use ($user, $protocol): void {
-                $answer = AnswerData::fromAgentResponse($response, SupportAgent::MaxSteps);
+            if ($conversation === null) {
+                $conversation = StartConversation::make()->handle($user, $channel, $question->question);
+                $lock = ConversationLock::take($conversation->id);
+            }
 
-                LogAnswer::make()->handle($user, $answer);
+            $protocol = (new SupportChatProtocol)
+                ->forConversation($conversation->id)
+                ->whenTheStreamEnds(fn () => $lock->release());
 
-                $contextShare = ContextLimit::shareAfter($response);
+            return StreamAnswer::make()->handle($prompt, $model, $user, $countBudget ? $user : null, $channel, $conversation)
+                ->usingProtocol($protocol)
+                ->then(function (StreamedAgentResponse $response) use ($user, $protocol, $conversation, $lock, $queueSummary): void {
+                    $lock->release();
 
-                $protocol->finishWith($answer->meta->is_complete, PrepareQuestion::tokensLeftToday($user), $contextShare, ContextLimit::isAlmostFull($contextShare));
-            })
-            ->catch(function (Throwable $exception) use ($user): void {
-                Log::warning('A streamed answer failed after the stream started.', [
-                    'user_id' => $user->id,
-                    'exception' => $exception::class,
-                ]);
-            });
+                    $answer = AnswerData::fromAgentResponse($response, SupportAgent::MaxSteps);
+
+                    LogAnswer::make()->handle($user, $answer);
+
+                    $contextShare = ContextLimit::shareAfter($response);
+
+                    $protocol->finishWith($answer->meta->is_complete, PrepareQuestion::tokensLeftToday($user), $contextShare, ContextLimit::isAlmostFull($contextShare));
+
+                    if ($queueSummary) {
+                        SummarizeConversationJob::dispatch($conversation->id);
+                    }
+                })
+                ->catch(function (Throwable $exception) use ($user, $lock): void {
+                    $lock->release();
+
+                    Log::warning('A streamed answer failed after the stream started.', [
+                        'user_id' => $user->id,
+                        'exception' => $exception::class,
+                    ]);
+                });
+        } catch (Throwable $exception) {
+            $lock?->release();
+
+            throw $exception;
+        }
     }
 }

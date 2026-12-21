@@ -178,4 +178,24 @@ return [
         ],
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Stored Conversations
+    |--------------------------------------------------------------------------
+    |
+    | The SDK stores the turns of a conversation in these two tables (ADR
+    | 0026). With generate_title true, the SDK asks a second model for the
+    | title of each new conversation. Oktopus writes the row itself, with
+    | the first words of the question as the title, so it is false.
+    |
+    */
+
+    'conversations' => [
+        'tables' => [
+            'conversations' => 'agent_conversations',
+            'messages' => 'agent_conversation_messages',
+        ],
+        'generate_title' => false,
+    ],
+
 ];

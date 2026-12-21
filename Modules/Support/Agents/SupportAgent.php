@@ -9,6 +9,7 @@ use Laravel\Ai\Attributes\MaxTokens;
 use Laravel\Ai\Attributes\RepairToolCalls;
 use Laravel\Ai\Attributes\Timeout;
 use Laravel\Ai\Attributes\WithoutBroadcasting;
+use Laravel\Ai\Concerns\RemembersConversations;
 use Laravel\Ai\Contracts\Agent;
 use Laravel\Ai\Contracts\Conversational;
 use Laravel\Ai\Contracts\HasMiddleware;
@@ -53,9 +54,13 @@ use Modules\Users\Models\User;
  * that names nobody uses no budget: a draft answer (the admin has no budget, and the writer did not ask) and an
  * eval. So the action that builds the agent decides it, as it decides the user of the tools.
  *
- * A run can continue a conversation (continues()). The SDK then sends the history of the conversation before the
- * prompt, in each step. The history comes from the action that builds the agent, never from the client. Without a
- * conversation, the model gets the instructions and the prompt, and nothing from an earlier run. A conversation
+ * A run can continue a stored conversation (continues(), ADR 0026). The SDK then sends the history of the
+ * conversation before the prompt, in each step, and its middleware stores the turn after the run: the prompt in a
+ * user row, and the steps with each tool call and result in an assistant row. The history comes from
+ * LoadConversation, never from the client and never from the trait: messages() returns the history that the action
+ * read, so the trait reads no row and its limit of 100 rows does not apply. continues() is the only way to a stored
+ * conversation. Without a conversation, the model gets the instructions and the prompt, nothing from an earlier
+ * run, and the SDK stores nothing. A conversation
  * has a context limit (ContextLimit, ADR 0022): the action refuses a turn that starts above it, and LimitContext
  * ends a run that grows above it with an answer. CompactConversation makes the history smaller in each step (ADR
  * 0023): the old tool results get one line, and the newest conversation summary replaces the turns that it covers.
@@ -113,7 +118,8 @@ use Modules\Users\Models\User;
 #[WithoutBroadcasting(ToolResult::class)]
 class SupportAgent implements Agent, Conversational, HasMiddleware, HasProviderOptions, HasTools
 {
-    use Promptable;
+    use Promptable,
+        RemembersConversations;
 
     /** The most steps of one answer. The reason is in the comment of the class. */
     public const int MaxSteps = 5;
@@ -157,19 +163,21 @@ class SupportAgent implements Agent, Conversational, HasMiddleware, HasProviderO
     }
 
     /**
-     * The run continues this conversation: the model gets its history before the prompt.
+     * The run continues this stored conversation: the model gets its history before the prompt, and the SDK stores
+     * the turn in the conversation, with the user of the agent as the participant.
      */
     public function continues(Conversation $conversation): static
     {
         $this->conversation = $conversation;
         $this->summary = false;
 
-        return $this;
+        return $this->continue($conversation->id, as: $this->user);
     }
 
     /**
-     * The history of the conversation that the run continues: the messages of the earlier turns. The SDK sends them
-     * before the prompt. Empty for a run with no conversation.
+     * The history of the conversation that the run continues: the messages of the earlier turns, as LoadConversation
+     * read them. The SDK sends them before the prompt. Empty for a run with no conversation. It replaces the method
+     * of the trait, which reads the last 100 rows again.
      *
      * @return list<Message>
      */
@@ -222,6 +230,7 @@ class SupportAgent implements Agent, Conversational, HasMiddleware, HasProviderO
             $this->summary?->block(),
             $this->summary === null ? 0 : $this->summary->through_turn,
             (int) config('support.conversations.max_kept_result_characters'),
+            $this->conversation === null ? 1 : $this->conversation->firstTurn,
         );
     }
 

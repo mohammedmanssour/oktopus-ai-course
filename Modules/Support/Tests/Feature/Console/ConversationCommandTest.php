@@ -4,11 +4,13 @@ namespace Modules\Support\Tests\Feature\Console;
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Testing\PendingCommand;
+use Laravel\Ai\Models\ConversationMessage;
 use Modules\Support\Agents\ConversationSummaryAgent;
 use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Conversations\ContextLimit;
 use Modules\Support\Conversations\ConversationScript;
 use Modules\Support\Models\ConversationSummary;
+use Modules\Support\Models\StoredConversation;
 use Modules\Support\Prompts\QuestionPrompt;
 use Modules\Support\Tests\Support\MakesAnswers;
 use Modules\Users\Models\User;
@@ -113,7 +115,7 @@ class ConversationCommandTest extends TestCase
         SupportAgent::fake(fn (): object => $this->textResponse('You paid 1992.91 AED.', 4811, 246));
         ConversationSummaryAgent::fake(fn (): array => ['notes' => [['turn' => 1, 'source' => 'tool', 'tool' => 'ListTrips', 'text' => 'The rider paid 1992.91 AED.']], 'wishes' => [], 'open_questions' => [], 'text' => 'The rider asks about the trips.']);
 
-        $this->conversation(['--turns' => '3', '--force' => true])
+        $this->conversation(['--turns' => '3', '--keep' => true, '--force' => true])
             ->expectsOutputToContain(sprintf(self::Format, '1', '1', '4,811', '4,811', '0.0%', '246', '$0.0121', '42%', '-', '-'))
             ->expectsOutputToContain(sprintf(self::Format, '2', '1', '4,811', '4,811', '0.0%', '246', '$0.0121', '42%', '1-1', '-'))
             ->expectsOutputToContain(sprintf(self::Format, '3', '1', '4,811', '4,811', '0.0%', '246', '$0.0121', '42%', '1-2', '-'))
@@ -122,6 +124,20 @@ class ConversationCommandTest extends TestCase
             ->assertSuccessful();
 
         $this->assertSame([1, 2], ConversationSummary::query()->orderBy('through_turn')->pluck('through_turn')->all());
+    }
+
+    #[Test]
+    public function without_the_keep_option_it_deletes_the_conversation_with_its_messages_and_its_summaries(): void
+    {
+        config(['support.conversations.keep_turns' => 1, 'support.conversations.summarize_at' => 0.0]);
+        SupportAgent::fake(fn (): object => $this->textResponse('You paid 1992.91 AED.', 4811, 246));
+        ConversationSummaryAgent::fake(fn (): array => ['notes' => [], 'wishes' => [], 'open_questions' => [], 'text' => 'The rider asks about the trips.']);
+
+        $this->conversation(['--turns' => '3', '--force' => true])
+            ->expectsOutputToContain('Conversation summaries: 2, 2 stored.')
+            ->assertSuccessful();
+
+        $this->assertSame([0, 0, 0], [StoredConversation::query()->count(), ConversationMessage::query()->count(), ConversationSummary::query()->count()]);
     }
 
     #[Test]

@@ -18,6 +18,7 @@ use Modules\Support\Conversations\ContextLimit;
 use Modules\Support\Conversations\Conversation;
 use Modules\Support\Exceptions\ConversationFullException;
 use Modules\Support\Models\ConversationSummary;
+use Modules\Support\Models\StoredConversation;
 use Modules\Users\Enums\Channel;
 use Modules\Users\Models\User;
 use PHPUnit\Framework\Attributes\Test;
@@ -61,7 +62,7 @@ class ContextLimitTest extends TestCase
             array_push($history, new UserMessage("Question {$turn}."), new AssistantMessage(str_repeat('a', 2700)));
         }
 
-        $conversation = new Conversation('019b2f61-0c4e-7a3b-9e11-5d2a7c8b4f77', $history, 5);
+        $conversation = new Conversation(StoredConversation::factory()->create()->id, $history, 5);
         $before = ContextLimit::estimate(null, Channel::UserApp, self::Prompt, $conversation);
         ConversationSummary::factory()->create(['conversation_id' => $conversation->id, 'through_turn' => 3]);
         $after = ContextLimit::estimate(null, Channel::UserApp, self::Prompt, $conversation);

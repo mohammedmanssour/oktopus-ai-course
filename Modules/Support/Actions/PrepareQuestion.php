@@ -2,6 +2,7 @@
 
 namespace Modules\Support\Actions;
 
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use LogicException;
 use Lorisleiva\Actions\Concerns\AsFake;
@@ -25,7 +26,8 @@ use Modules\Users\Models\User;
  * drove in the driver app. A trip of another user, a trip of the other role, and a missing trip give the same
  * ModelNotFoundException, before the budget check.
  *
- * A question can continue a conversation. When the first step of the turn is above the context limit, the
+ * A question can continue a conversation, which the caller read before (StreamQuestion: the 404 of an unknown
+ * conversation and the lock come first). When the first step of the turn is above the context limit, the
  * conversation is full: ConversationFullException, a 409 with the code `conversation_full` (ContextLimit, ADR
  * 0022). The check runs after the trip check and before the budget check: a full conversation is a state of the
  * conversation, and a user at the budget must also learn it.
@@ -35,6 +37,9 @@ use Modules\Users\Models\User;
  *
  * A stream sends its status before the model answers, so a check that runs after the stream starts cannot give
  * a 404 or a 429. Each check that can refuse a question is here, and it runs before the stream starts.
+ *
+ * A conversation script (RunConversationScript) asks its questions through the same checks, with two changes: the
+ * moment of a turn comes from the script, and a run that uses no daily token budget skips the budget check.
  */
 class PrepareQuestion
 {
@@ -42,12 +47,21 @@ class PrepareQuestion
         AsObject;
 
     /**
+     * @param  ?CarbonImmutable  $askedAt  the moment of the question; null for now, in the time zone of the user
+     * @param  bool  $checkBudget  false for a run that uses no daily token budget, such as an eval
+     *
      * @throws ModelNotFoundException when the trip is not a trip of the user
      * @throws ConversationFullException when the context of the turn is above the context limit
      * @throws TokenBudgetExceededException when the user used the daily token budget
      */
-    public function handle(User $user, QuestionData $question, Channel $channel = Channel::UserApp, ?Conversation $conversation = null): string
-    {
+    public function handle(
+        User $user,
+        QuestionData $question,
+        Channel $channel = Channel::UserApp,
+        ?Conversation $conversation = null,
+        ?CarbonImmutable $askedAt = null,
+        bool $checkBudget = true,
+    ): string {
         $trips = match ($channel) {
             Channel::UserApp => $user->trips(),
             Channel::DriverApp => $user->drivenTrips(),
@@ -56,10 +70,13 @@ class PrepareQuestion
 
         $trip = $question->trip_id === null ? null : $trips->findOrFail($question->trip_id);
 
-        $prompt = QuestionPrompt::for($question->question, $user->now(), $trip, $channel);
+        $prompt = QuestionPrompt::for($question->question, $askedAt ?? $user->now(), $trip, $channel);
 
         ContextLimit::check($user, $channel, $prompt, $conversation);
-        self::checkBudget($user);
+
+        if ($checkBudget) {
+            self::checkBudget($user);
+        }
 
         return $prompt;
     }

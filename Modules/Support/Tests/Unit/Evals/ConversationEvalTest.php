@@ -4,6 +4,7 @@ namespace Modules\Support\Tests\Unit\Evals;
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Ai\Exceptions\ProviderConnectionException;
+use Laravel\Ai\Responses\Data\ToolCall;
 use Modules\Ai\Evals\EvalCase;
 use Modules\Ai\Evals\EvalRegistry;
 use Modules\Ai\Exceptions\DatasetNotValidException;
@@ -15,6 +16,7 @@ use Modules\Support\Evals\ConversationEval;
 use Modules\Support\Models\QuestionTokenUsage;
 use Modules\Support\Tests\Support\MakesAnswers;
 use Modules\Support\Tests\Unit\Conversations\ConversationScriptTest;
+use Modules\Trips\Models\Trip;
 use Modules\Users\Models\User;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
@@ -61,8 +63,8 @@ class ConversationEvalTest extends TestCase
             ['turn' => 25, 'steps' => 1, 'first_step_input_tokens' => 5400, 'input_tokens' => 5400, 'output_tokens' => 180, 'cache_read_tokens' => null, 'cache_write_tokens' => null, 'context_share' => 0.47, 'is_complete' => true],
             array_diff_key($result->answer['turns'][24], ['removed_characters' => true]),
         );
-        $this->assertSame(0, $result->answer['turns'][3]['removed_characters']);
-        $this->assertGreaterThan(0, $result->answer['turns'][24]['removed_characters']);
+        // The answers have no tool result, and the stored history starts after the newest summary: nothing to remove.
+        $this->assertSame([0, 0], [$result->answer['turns'][3]['removed_characters'], $result->answer['turns'][24]['removed_characters']]);
         $this->assertNotSame([], $result->answer['summaries']);
         $this->assertSame(['through_turn', 'failure', 'model', 'input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_write_tokens', 'notes', 'notes_changed', 'notes_dropped'], array_keys($result->answer['summaries'][0]));
         $this->assertSame(0, QuestionTokenUsage::usedToday($this->omar));
@@ -112,12 +114,15 @@ class ConversationEvalTest extends TestCase
     #[Test]
     public function a_conversation_that_compaction_changed_fails_a_case_that_expects_no_change(): void
     {
-        SupportAgent::fake(fn (): string => self::AnswerText);
+        $trip = Trip::factory()->for($this->omar, 'rider')->paid()->create();
+        $turn = [new ToolCall('call-1', 'LookupTrip', ['trip_id' => $trip->id]), self::AnswerText];
+        SupportAgent::fake(array_merge(...array_fill(0, 50, $turn)));
 
         $compacted = $this->eval()->run($this->case(['max_removed_characters' => 0]), null);
 
         // Each turn of the script is a kept turn: compaction changes nothing.
-        config(['support.conversations.keep_turns' => 25]);
+        config(['support.conversations.keep_turns' => 25, 'support.conversations.max_kept_result_characters' => 100000]);
+        SupportAgent::fake(array_merge(...array_fill(0, 50, $turn)));
         $unchanged = $this->eval()->run($this->case(['max_removed_characters' => 0]), null);
 
         $this->assertFalse($compacted->check('max_removed_characters')?->passed);

@@ -9,7 +9,9 @@ use Laravel\Ai\Prompts\AgentPrompt;
 use Laravel\Ai\Responses\Data\ToolCall;
 use Modules\Support\Actions\RecordTokenUsage;
 use Modules\Support\Agents\SupportAgent;
+use Modules\Support\Conversations\ConversationLock;
 use Modules\Support\Models\QuestionTokenUsage;
+use Modules\Support\Models\StoredConversation;
 use Modules\Support\Prompts\QuestionPrompt;
 use Modules\Support\Tests\Support\MakesAnswers;
 use Modules\Trips\Models\Trip;
@@ -107,6 +109,52 @@ class ChatControllerTest extends TestCase
         SupportAgent::assertPrompted(fn (AgentPrompt $prompt): bool => $prompt->prompt === QuestionPrompt::for(self::QUESTION, $user->now())
             && $prompt->messages === null
             && ! str_contains($prompt->prompt, '500 AED'));
+    }
+
+    #[Test]
+    public function the_start_part_has_the_id_of_the_new_conversation_and_the_next_message_with_it_continues_the_conversation(): void
+    {
+        $user = User::factory()->create();
+        SupportAgent::fake([$this->textResponse('Your last trip cost 59.08 AED.'), $this->textResponse('The trip before it cost 57.56 AED.')]);
+
+        $start = $this->parts($this->chat($user, 'How much was my last trip?')->assertOk())[0];
+        $this->assertIsArray($start);
+        $conversationId = $start['messageMetadata']['conversationId'];
+
+        $this->chat($user, 'And the one before it?', conversationId: $conversationId)->assertOk()->streamedContent();
+
+        SupportAgent::assertPrompted(fn (AgentPrompt $prompt): bool => str_contains($prompt->prompt, 'And the one before it?')
+            && $this->historyOf($prompt) === [QuestionPrompt::for('How much was my last trip?', $user->now()), 'Your last trip cost 59.08 AED.']);
+        $stored = StoredConversation::query()->sole();
+        $this->assertSame([$conversationId, $user->id, Channel::UserApp, 'How much was my last trip?'], [$stored->id, $stored->participant_id, $stored->channel, $stored->title]);
+        $this->assertSame(4, $stored->messages()->count());
+    }
+
+    #[Test]
+    public function an_unknown_conversation_gives_404_before_the_stream_and_the_model_gets_no_request(): void
+    {
+        SupportAgent::fake([$this->textResponse()]);
+
+        $this->chat(User::factory()->create(), conversationId: '019b2f61-0c4e-7a3b-9e11-5d2a7c8b4f77')->assertNotFound();
+
+        SupportAgent::assertNeverPrompted();
+        $this->assertSame(0, StoredConversation::query()->count());
+    }
+
+    #[Test]
+    public function a_message_during_a_run_of_the_conversation_gives_409_busy_and_the_model_gets_no_request(): void
+    {
+        $user = User::factory()->create();
+        $stored = StoredConversation::factory()->ownedBy($user)->create();
+        SupportAgent::fake([$this->textResponse()]);
+        $run = ConversationLock::take($stored->id);
+
+        $this->chat($user, conversationId: $stored->id)
+            ->assertConflict()
+            ->assertExactJson(['message' => 'An answer in this conversation is not complete yet. Wait for it, then send your question again.', 'code' => 'conversation_busy']);
+
+        SupportAgent::assertNeverPrompted();
+        $run->release();
     }
 
     #[Test]
@@ -352,25 +400,25 @@ class ChatControllerTest extends TestCase
     /**
      * @return TestResponse<Response>
      */
-    private function chat(User $user, string $question = self::QUESTION, Channel $channel = Channel::UserApp, ?int $tripId = null): TestResponse
+    private function chat(User $user, string $question = self::QUESTION, Channel $channel = Channel::UserApp, ?int $tripId = null, ?string $conversationId = null): TestResponse
     {
         $this->app['auth']->forgetGuards();
 
         return $this->withToken($this->tokenFor($user, $channel))
-            ->postJson(route('support.chat'), $this->useChatBody([$this->message('user', $question)], $tripId));
+            ->postJson(route('support.chat'), $this->useChatBody([$this->message('user', $question)], $tripId, $conversationId));
     }
 
     /**
      * The body that `useChat` sends: the id of the chat, all the messages of the page, and the trigger. The page
-     * adds the trip id when the user gave one.
+     * adds the trip id when the user gave one, and the id of the stored conversation after the first answer.
      *
      * @param  list<array<string, mixed>>  $messages
      * @return array<string, mixed>
      */
-    private function useChatBody(array $messages, ?int $tripId = null): array
+    private function useChatBody(array $messages, ?int $tripId = null, ?string $conversationId = null): array
     {
         return array_filter(
-            ['id' => 'twR6xQx0DvNdP418', 'messages' => $messages, 'trigger' => 'submit-message', 'trip_id' => $tripId],
+            ['id' => 'twR6xQx0DvNdP418', 'messages' => $messages, 'trigger' => 'submit-message', 'trip_id' => $tripId, 'conversation_id' => $conversationId],
             fn (mixed $value): bool => $value !== null,
         );
     }
@@ -398,5 +446,17 @@ class ChatControllerTest extends TestCase
 
             return $data === '[DONE]' ? $data : json_decode($data, true);
         }, explode("\n\n", trim($response->streamedContent())));
+    }
+
+    /**
+     * The text of each message of the history that the agent of the prompt sent.
+     *
+     * @return list<string>
+     */
+    private function historyOf(AgentPrompt $prompt): array
+    {
+        $this->assertInstanceOf(SupportAgent::class, $prompt->agent);
+
+        return array_map(fn ($message): string => (string) $message->content, [...$prompt->agent->messages()]);
     }
 }

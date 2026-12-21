@@ -3,11 +3,11 @@
 namespace Modules\Support\database\factories;
 
 use Illuminate\Database\Eloquent\Factories\Factory;
-use Illuminate\Support\Str;
 use Modules\Support\Models\ConversationSummary;
+use Modules\Support\Models\StoredConversation;
 
 /**
- * Makes the summary of the first four turns of a conversation about the trips of a rider.
+ * Makes the summary of the first four turns of a stored conversation about the trips of a rider.
  *
  * @extends Factory<ConversationSummary>
  */
@@ -21,7 +21,7 @@ class ConversationSummaryFactory extends Factory
     public function definition(): array
     {
         return [
-            'conversation_id' => (string) Str::uuid7(),
+            'conversation_id' => StoredConversation::factory(),
             'through_turn' => 4,
             'summary' => [
                 'notes' => [

@@ -1,0 +1,11 @@
+{
+    "user": "layla@oktopus.test",
+    "channel": "user-app",
+    "starts_at": "2026-12-01T10:00:00+04:00",
+    "turns": [
+        {"after_minutes": 0, "text": "How much was my last trip?", "expected": {"answer_has": ["59.08"]}},
+        {"after_minutes": 1, "text": "And the one before it?", "expected": {"answer_has": ["57.56"]}},
+        {"after_minutes": 1, "text": "Which of the two trips took longer?", "expected": {"answer_has": ["31"]}},
+        {"after_minutes": 2, "text": "What is the difference between the two fares?", "expected": {"answer_has": ["1.52"]}}
+    ]
+}
