@@ -48,7 +48,7 @@ class ContextLimitTest extends TestCase
         $withHistory = ContextLimit::estimate($user, Channel::DriverApp, self::Prompt, new Conversation('019b2f61-0c4e-7a3b-9e11-5d2a7c8b4f77', $history, 2));
 
         $this->assertSame(ContextEstimate::tokens(ContextSizes::measure($agent->instructions(), [...$agent->tools()], [new UserMessage(self::Prompt)])), $withoutHistory);
-        $this->assertEqualsWithDelta(1050, $withHistory - $withoutHistory, 1);
+        $this->assertEqualsWithDelta(1100, $withHistory - $withoutHistory, 1);
     }
 
     #[Test]

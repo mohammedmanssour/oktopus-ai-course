@@ -3,7 +3,7 @@
 namespace Modules\Support\Enums;
 
 /**
- * Who gave the fact of a conversation note (ADR 0024). Code decides it from the stored messages of the turn
+ * Who gave the fact of a conversation note (ADR 0024). Code decides it from the messages of the turn
  * (CheckConversationNotes): a model proposes a source, and code can change it. Code never makes a note a note
  * from a tool: only a tool result of the turn can prove that.
  */

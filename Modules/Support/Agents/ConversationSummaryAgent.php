@@ -24,7 +24,7 @@ use Modules\Support\Enums\NoteSource;
  * result, the message of the user, or the answer of the assistant. A note from a tool names the tool, so the model
  * of the conversation can read the data again. The wishes of the user and the open questions have their own lists,
  * because a later answer must obey them. CheckConversationNotes then checks the source of each note against the
- * stored messages, and CheckConversationSummary refuses a summary with a value in the other parts that is not in
+ * messages, and CheckConversationSummary refuses a summary with a value in the other parts that is not in
  * the turns.
  *
  * The model writes the notes and the wishes of the new turns only. SummarizeConversation adds them to the stored

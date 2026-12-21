@@ -26,7 +26,7 @@ With the two stages, `omar-long` reached turn 25 with the context at 8,815 input
 
 - **No compaction, and the limit only.** Rejected: the conversation ends before turn 10, and the user loses its history.
 - **Cut the oldest turns.** Rejected: it loses each fact of those turns. "The first trip I asked about" has no tool that reads it again.
-- **A free summary after each turn.** Rejected: it is the failure. A paragraph has no place for an exact value, and a summary of a summary loses the older facts first.
+- **A free summary after each turn.** Rejected: it is the failure. It kept the exact values of the newest turns. But a summary of a summary loses the older facts first, and a paragraph keeps no sequence.
 - **A summary in each step, in the request.** Rejected: it adds a request before the first text of each step, and the start of the history changes in each step.
 - **A summary of the tool results.** Rejected: a tool result is data that Oktopus can read again. A model that rewrites data can change a value. Stage 1 removes the result, and the tool reads it again.
 - **The model rewrites the whole record in each summary.** Rejected after a run: the summary of the turns 1 to 10 had 32 facts, and the summary of the turns 1 to 11, written from it, had 2.

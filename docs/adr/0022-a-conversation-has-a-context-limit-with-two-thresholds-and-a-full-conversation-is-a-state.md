@@ -32,3 +32,15 @@ With the limit, `omar-long` got the warning after turn 6 and the state "conversa
 - An answer of a limited run has `is_complete` false. The model had no tool in that step, also when it needed none.
 - The limit is a configuration value with its calculation next to it. It changes with the step limit, the daily token budget, and the price of the model.
 - Oktopus stores no conversation before Module 9. The history comes from the caller in the code: a conversation script that `support:conversation` and the eval `conversation` run. The chat route gets the history from the stored conversation in Module 9, and never from the body of the client.
+
+## Note (ADR 0025)
+
+Three things changed at the end of Module 8, after a conversation of 60 turns (`omar-60`) with compaction, the notes, and the prompt cache.
+
+- **A limited step fits the limit by the estimate.** One step called `LookupTrip` 14 times. The guard limited the next step, but that step was still sent with each result: 15,588 input tokens against the limit of 12,000. `LimitContext` now gives the tool results of the step before the limited step one line in place of their text, the last result first, until the estimate is at or below the limit. The model answers from the results that stay, and it names the data that it could not read. The first run with this change sent 12,082 tokens in that step.
+- **The estimate has a ratio for the conversation summary, and a margin of 10%.** With the two ratios and the margin of 5% of this decision, the estimate was below the real count in 29 of 113 steps of that run, by 7.8% at most. The block of a summary has more tokens for each character than the instructions, and the estimate does not count the id and the structure of a tool call. Measured on 293 steps of six conversations: with 2.0 characters for one token of the summary, the estimate without a margin was between 6.9% below and 7.4% above the real count. With the margin of 10%, it is above the real count in each measured step.
+- **The kept tool results have a maximum of 3,000 characters, not 5,000 (ADR 0024).** With the new estimate, a conversation is full at approximately 11,000 real tokens. `omar-60` was then full before turn 56: the kept results of two pages of `ListTrips` were 4,317 characters (eval run 55).
+
+Eval run 56 has the three changes: each case of the eval `conversation` passed each check. In `omar-60`, the estimate was 2.6% to 16.1% above the real count in each of 122 steps, and the largest step sent 11,521 tokens. In the limited step of turn 36, each of the 15 results got the line: 15 tool calls with their lines used approximately 1,800 real tokens, and the step had no room for a result.
+
+The estimate is a guard with a price. It is approximately 10% above the real count, so a conversation is full before its real context reaches the limit. A team that needs that room counts the tokens of a step with the count endpoint of the AI provider, and pays one more request for each turn.

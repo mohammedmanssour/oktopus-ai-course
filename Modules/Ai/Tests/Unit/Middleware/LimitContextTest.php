@@ -51,6 +51,40 @@ class LimitContextTest extends TestCase
     }
 
     #[Test]
+    public function the_results_of_the_step_before_get_one_line_from_the_last_one_until_the_limited_step_fits(): void
+    {
+        $pending = $this->step(resultCharacters: 4000, results: 4);
+        $limit = ContextEstimate::tokens(ContextSizes::of($this->step(resultCharacters: 4000, results: 2))) + 400;
+
+        $step = $this->passedOn($pending, limit: $limit);
+
+        $results = $this->results($step);
+        $this->assertSame(['call-1', 'call-2', 'call-3', 'call-4'], $results->pluck('id')->all());
+        $this->assertSame(4000, mb_strlen($results[0]->text()));
+        $this->assertSame(4000, mb_strlen($results[1]->text()));
+        $this->assertSame(LimitContext::NotSentResult, $results[2]->text());
+        $this->assertSame(LimitContext::NotSentResult, $results[3]->text());
+        $this->assertLessThanOrEqual($limit, ContextEstimate::tokens(ContextSizes::of($step)));
+        $this->assertSame(4000, mb_strlen($this->results($pending)[3]->text()));
+    }
+
+    #[Test]
+    public function a_result_that_is_shorter_than_the_line_stays_and_the_step_is_still_sent(): void
+    {
+        $step = $this->passedOn($this->step(resultCharacters: 20), limit: 1);
+
+        $this->assertSame(str_repeat('a', 20), $this->results($step)[0]->text());
+        $this->assertInstanceOf(StepInstruction::class, $step->messages[array_key_last($step->messages)]);
+    }
+
+    #[Test]
+    public function the_line_tells_the_model_to_name_the_data_that_it_could_not_read(): void
+    {
+        $this->assertStringContainsString('was not sent', LimitContext::NotSentResult);
+        $this->assertStringContainsString('which data you could not read', LimitContext::NotSentResult);
+    }
+
+    #[Test]
     public function a_step_at_or_below_the_limit_passes_unchanged(): void
     {
         $pending = $this->step(resultCharacters: 4000);
@@ -122,11 +156,24 @@ class LimitContextTest extends TestCase
     }
 
     /**
-     * A step after one tool result of the given size.
+     * The tool results of the step before: the second message of the step that the helper step() builds.
+     *
+     * @return Collection<int, ToolResult>
+     */
+    private function results(PendingStep $step): Collection
+    {
+        $message = $step->messages[1];
+        $this->assertInstanceOf(ToolResultMessage::class, $message);
+
+        return $message->toolResults;
+    }
+
+    /**
+     * A step after tool results of the given size: one result, or the given count of results of one step.
      *
      * @param  ?list<Tool>  $tools
      */
-    private function step(int $resultCharacters, bool $isFinalStep = false, ?array $tools = null, int $number = 1): PendingStep
+    private function step(int $resultCharacters, bool $isFinalStep = false, ?array $tools = null, int $number = 1, int $results = 1): PendingStep
     {
         return new PendingStep(
             number: $number,
@@ -136,7 +183,7 @@ class LimitContextTest extends TestCase
             instructions: self::Instructions,
             messages: [
                 new UserMessage('How much did I pay?'),
-                new ToolResultMessage(new Collection([new ToolResult('call-1', 'ListTrips', [], str_repeat('a', $resultCharacters))])),
+                new ToolResultMessage(Collection::times($results, fn (int $call): ToolResult => new ToolResult("call-{$call}", 'ListTrips', [], str_repeat('a', $resultCharacters)))),
             ],
             tools: $tools ?? [new ListTripsTool],
             schema: null,

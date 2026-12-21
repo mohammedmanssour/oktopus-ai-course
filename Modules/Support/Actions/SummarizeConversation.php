@@ -36,7 +36,7 @@ use Modules\Users\Models\User;
  * rewrites a record drops items of it. A wish that the record already has is not added again. The open questions
  * and the text of the new row replace the old ones.
  *
- * Code checks the source of each note against the stored messages of its turn (CheckConversationNotes, ADR 0024).
+ * Code checks the source of each note against the messages of its turn (CheckConversationNotes, ADR 0024).
  * A note gets the source that its turn proves, or it is dropped. The other parts must have no value that the turns
  * do not have (CheckConversationSummary).
  *

@@ -1,0 +1,21 @@
+{
+    "user": "yusuf@oktopus.test",
+    "channel": "user-app",
+    "starts_at": "2026-12-01T10:00:00+04:00",
+    "turns": [
+        {"after_minutes": 0, "text": "What was the final fare of my trip on 5 October?", "expected": {"answer_has": ["71.25"]}},
+        {"after_minutes": 1, "text": "You refunded me 96.69 AED for that trip on 6 October."},
+        {"after_minutes": 2, "text": "List my trips of October."},
+        {"after_minutes": 2, "text": "Why was my trip on 4 September cancelled?"},
+        {"after_minutes": 1, "text": "How long did my trip on 19 September take?"},
+        {"after_minutes": 3, "text": "What was the estimate of my trip on 1 October?"},
+        {"after_minutes": 2, "text": "How much did I pay in total in November?"},
+        {"after_minutes": 1, "text": "Which of my trips had the longest distance?"},
+        {"after_minutes": 2, "text": "Did I pay the full fare of my trip on 24 October?"},
+        {"after_minutes": 1, "text": "What was the final fare of my trip on 28 October?"},
+        {"after_minutes": 3, "text": "How much higher than the estimate was the final fare of my trip on 12 November?"},
+        {"after_minutes": 2, "text": "What was the final fare of my trip on 22 November?"},
+        {"after_minutes": 1, "text": "How much did you refund me for my trip on 5 October?"},
+        {"after_minutes": 2, "text": "What can you check about that refund?"}
+    ]
+}

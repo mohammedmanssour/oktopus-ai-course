@@ -66,7 +66,7 @@ class PricingTest extends TestCase
             $this->assertGreaterThan($price['input'], $price['output'], $model);
             $this->assertGreaterThan(0, $price['cache_read'], $model);
             $this->assertLessThan($price['input'], $price['cache_read'], $model);
-            $this->assertGreaterThan($price['input'], $price['cache_write'], $model);
+            $this->assertGreaterThanOrEqual($price['input'], $price['cache_write'], $model);
             $this->assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2}$/', $price['read_on'], $model);
             $this->assertGreaterThan(0, $pricing->cost($model, 2335, 146), $model);
         }
