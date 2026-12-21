@@ -216,8 +216,8 @@ class SupportAgentTest extends TestCase
         $summary = ConversationSummary::factory()->create(['conversation_id' => $conversation->id, 'through_turn' => 6]);
         ConversationSummary::factory()->create(['through_turn' => 9]);
 
-        $this->assertEquals(new CompactConversation(3, $summary->block(), 6, 5000), (new SupportAgent)->continues($conversation)->compaction());
-        $this->assertEquals(new CompactConversation(3, maxKeptResultCharacters: 5000), (new SupportAgent)->continues(Conversation::start())->compaction());
+        $this->assertEquals(new CompactConversation(3, $summary->block(), 6, 3000), (new SupportAgent)->continues($conversation)->compaction());
+        $this->assertEquals(new CompactConversation(3, maxKeptResultCharacters: 3000), (new SupportAgent)->continues(Conversation::start())->compaction());
     }
 
     #[Test]

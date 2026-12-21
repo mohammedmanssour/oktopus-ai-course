@@ -13,7 +13,7 @@ use Modules\Support\Enums\NoteSource;
 use Modules\Support\Prompts\ConversationSummaryPrompt;
 
 /**
- * Checks the source of each note that the summary agent proposes, against the stored messages of its turn (ADR
+ * Checks the source of each note that the summary agent proposes, against the messages of its turn (ADR
  * 0024). The model proposes a source. Code decides it: a model must not make a statement of the user into data of
  * Oktopus.
  *

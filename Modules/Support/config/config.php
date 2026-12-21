@@ -10,6 +10,10 @@ return [
         /*
          * The most tokens, input plus output, that the questions of one user may use in one day.
          * A user at the budget gets a 429 until the next day starts, in the timezone of the app.
+         *
+         * An input token counts at its price, as a share of the input price of its model (BudgetTokens, ADR 0025).
+         * With claude-sonnet-5-5, a token that the AI provider read from the prompt cache counts as 0.05, and a
+         * token that it wrote to the cache counts as 1.25. An output token counts as one.
          */
         'daily_token_budget' => (int) env('SUPPORT_DAILY_TOKEN_BUDGET', 60000),
     ],
@@ -49,9 +53,12 @@ return [
          * results of the oldest kept turn are removed first, and their tool calls stay. Measured on the script
          * omar-60: the kept results were 800 to 3,975 characters at the start of a turn, and 1,459 at most in
          * hassan-short. Turn 36 called LookupTrip 14 times, and its results made the next turn start at 133% of
-         * the context limit. The value keeps each other turn of the two scripts whole.
+         * the context limit. The first value was 5,000. With the estimate of the end of Module 8 (ADR 0022, the
+         * note), two pages of ListTrips in the kept turns were 4,317 characters, and omar-60 was full before turn
+         * 56. With 3,000, omar-60 reached turn 60, and the fact checks of omar-long and omar-60 passed (eval run
+         * 56). A follow-up question whose result was removed calls its tool again.
          */
-        'max_kept_result_characters' => (int) env('SUPPORT_CONVERSATION_MAX_KEPT_RESULT_CHARACTERS', 5000),
+        'max_kept_result_characters' => (int) env('SUPPORT_CONVERSATION_MAX_KEPT_RESULT_CHARACTERS', 3000),
 
         /*
          * The threshold of a conversation summary, as a share of the context limit. After a turn, when the

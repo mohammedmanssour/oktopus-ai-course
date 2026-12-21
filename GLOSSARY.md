@@ -373,7 +373,7 @@ A short record of the old turns of a conversation, written by a model with a for
 _Avoid_: Recap, abstract, memory (Module 17)
 
 **Conversation note**:
-One fact of a conversation, with its turn and its source: a tool result, the message of the user, or the answer of the assistant. Code checks the source against the stored messages of the turn. A note from a tool keeps its tool call as a pointer, so the model can read the data again. Only a note from a tool is a fact of Oktopus: a note of the user is a statement.
+One fact of a conversation, with its turn and its source: a tool result, the message of the user, or the answer of the assistant. Code checks the source against the messages of the turn. A note from a tool keeps its tool call as a pointer, so the model can read the data again. Only a note from a tool is a fact of Oktopus: a note of the user is a statement.
 _Avoid_: Fact (without a source), memory (Module 17), note of an admin
 
 **Context poisoning**:
