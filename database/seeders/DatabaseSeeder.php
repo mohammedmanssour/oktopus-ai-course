@@ -5,7 +5,7 @@ namespace Database\Seeders;
 use Illuminate\Database\Seeder;
 
 /**
- * The data of a development database: the setup data, then the demo data.
+ * The data of a development database: the setup data, the demo data, then the help articles.
  */
 class DatabaseSeeder extends Seeder
 {
@@ -18,6 +18,7 @@ class DatabaseSeeder extends Seeder
             InstallSeeder::class,
             DemoSeeder::class,
             SupportRequestSeeder::class,
+            HelpArticleSeeder::class,
         ]);
     }
 }

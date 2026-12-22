@@ -252,6 +252,14 @@ _Avoid_: Outstanding trip, trip in debt
 A written message from a rider or a driver who asks for help. It names the app that sent it and, when the writer attached one, a trip. An admin answers it.
 _Avoid_: Ticket, case, complaint (for every message)
 
+**Help article**:
+A text that states rules of Oktopus for one audience, for example how a rider pays an unpaid trip. Each help article is a Markdown file in version control, and the import writes it to a table. An article is a second copy of a rule: the code holds the first.
+_Avoid_: FAQ, knowledge base entry, document (for one article)
+
+**Audience**:
+The readers of a help article: riders, drivers, all users, or admins. Each help article has one audience. The channel of a request decides which audiences it can read, so the user app never reads an admin policy.
+_Avoid_: Visibility, role (for the readers of an article)
+
 **Draft answer**:
 An answer to a support request that the model wrote and no admin has checked yet. An admin reads it, corrects it and sends it; the app never sends it.
 _Avoid_: Reply, suggestion, auto-answer
