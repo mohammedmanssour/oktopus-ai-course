@@ -28,8 +28,9 @@ class StrayEmbeddingsAreRefusedTest extends TestCase
     {
         Embeddings::fake();
 
-        $first = EmbedTexts::make()->handle(['How do I pay it?'], EmbeddingPurpose::Query)->vectors[0];
-        $second = EmbedTexts::make()->handle(['How do I pay it?'], EmbeddingPurpose::Query)->vectors[0];
+        // A document, because the vector of a query comes from the cache the second time.
+        $first = EmbedTexts::make()->handle(['How do I pay it?'], EmbeddingPurpose::Document)->vectors[0];
+        $second = EmbedTexts::make()->handle(['How do I pay it?'], EmbeddingPurpose::Document)->vectors[0];
 
         $this->assertNotSame($first, $second, 'With random vectors, a search test passes or fails by chance.');
     }

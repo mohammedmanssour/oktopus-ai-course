@@ -26,7 +26,8 @@ use UnexpectedValueException;
  * - The provider is ai.default_for_embeddings, and the model and the dimensions are in its configuration. The
  *   call names the three. It gives no list of providers: a vector of a second provider has no meaning next to
  *   the vectors of the first, so a failover is not permitted.
- * - The purpose sets the input type and the timeout (EmbeddingPurpose).
+ * - The purpose sets the input type, the timeout, and the cache (EmbeddingPurpose). A query that is in the cache makes
+ *   no request: its result has 0 tokens and a cost of 0, and no log line.
  * - An empty list and an empty text are refused before the request. A model with no price is refused before the
  *   request too: each request of Oktopus has a cost.
  * - A text or a request above a limit of the model is refused before the request (EmbeddingLimits). The provider
@@ -66,12 +67,14 @@ class EmbedTexts
             throw ModelPriceUnknownException::forModel($model);
         }
 
+        $request = Embeddings::for($texts)
+            ->dimensions($dimensions)
+            ->timeout($purpose->timeoutSeconds())
+            ->withProviderOptions($purpose->providerOptions())
+            ->cache($purpose->isCached() ? (int) config('ai.caching.embeddings.query_seconds') : 0);
+
         try {
-            $response = Embeddings::for($texts)
-                ->dimensions($dimensions)
-                ->timeout($purpose->timeoutSeconds())
-                ->withProviderOptions($purpose->providerOptions())
-                ->generate($provider, $model);
+            $response = $request->generate($provider, $model);
         } catch (ProviderConnectionException $exception) {
             throw new AiProviderTimeoutException($exception);
         } catch (AiException|RequestException $exception) {

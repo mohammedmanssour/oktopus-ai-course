@@ -2,6 +2,9 @@
 
 namespace Modules\Ai\Tests\Unit\Actions;
 
+use ArrayObject;
+use Illuminate\Cache\ArrayStore;
+use Illuminate\Support\Facades\Cache;
 use InvalidArgumentException;
 use Laravel\Ai\Embeddings;
 use Laravel\Ai\Exceptions\AiException;
@@ -194,6 +197,63 @@ class EmbedTextsTest extends TestCase
         } catch (AiProviderUnavailableException $exception) {
             $this->assertSame('The vector at index 0 has 512 numbers, not 1024.', $exception->getPrevious()?->getMessage());
         }
+    }
+
+    #[Test]
+    public function a_repeated_query_is_read_from_the_cache_and_a_document_is_sent_each_time(): void
+    {
+        $inputTypes = $this->recordRequests();
+
+        $first = EmbedTexts::make()->handle(['How do I pay it?'], EmbeddingPurpose::Query);
+        $second = EmbedTexts::make()->handle(['How do I pay it?'], EmbeddingPurpose::Query);
+        EmbedTexts::make()->handle(['How do I pay it?'], EmbeddingPurpose::Document);
+        EmbedTexts::make()->handle(['How do I pay it?'], EmbeddingPurpose::Document);
+
+        $this->assertSame(['query', 'document', 'document'], $inputTypes->getArrayCopy());
+        $this->assertEquals($first->vectors, $second->vectors);
+        $this->assertSame(40, $first->tokens);
+        $this->assertSame(0, $second->tokens);
+        $this->assertSame(0.0, $second->cost_usd);
+    }
+
+    #[Test]
+    public function the_cache_of_a_query_ends_after_its_lifetime_and_its_key_holds_no_text(): void
+    {
+        config(['ai.caching.embeddings.query_seconds' => 3600]);
+        $inputTypes = $this->recordRequests();
+
+        EmbedTexts::make()->handle(['How do I pay it?'], EmbeddingPurpose::Query);
+        $this->travel(3599)->seconds();
+        EmbedTexts::make()->handle(['How do I pay it?'], EmbeddingPurpose::Query);
+        $this->travel(2)->seconds();
+        EmbedTexts::make()->handle(['How do I pay it?'], EmbeddingPurpose::Query);
+
+        $this->assertCount(2, $inputTypes);
+
+        $store = Cache::store('array')->getStore();
+        assert($store instanceof ArrayStore);
+        $keys = array_map(strval(...), array_keys($store->all()));
+        $this->assertCount(1, $keys);
+        $this->assertMatchesRegularExpression('/^laravel-embeddings:[0-9a-f]{64}$/', $keys[0]);
+    }
+
+    /**
+     * Fakes the embeddings with 40 tokens for each request, and records the input type of each request that reaches
+     * the fake. A request that the cache answers does not reach it.
+     *
+     * @return ArrayObject<int, string>
+     */
+    private function recordRequests(): ArrayObject
+    {
+        $inputTypes = new ArrayObject;
+
+        Embeddings::fake(function (EmbeddingsPrompt $prompt) use ($inputTypes): EmbeddingsResponse {
+            $inputTypes[] = $prompt->providerOptions['input_type'];
+
+            return new EmbeddingsResponse([FakeVectors::vector([1, 0])], new Usage(40), new Meta('voyageai', 'voyage-4'));
+        });
+
+        return $inputTypes;
     }
 
     /**

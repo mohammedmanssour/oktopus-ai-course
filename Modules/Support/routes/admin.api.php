@@ -3,6 +3,7 @@
 use Modules\Support\Http\Controllers\Admin\SupportRequestDraftsController;
 use Modules\Support\Http\Controllers\Admin\SupportRequestsController;
 use Modules\Support\Http\Controllers\Admin\SupportRequestTriagesController;
+use Modules\Support\Http\Controllers\HelpArticlesController;
 
 /**
  * The list and one draft answer read stored data and make no request to the AI provider, so they have no limit
@@ -27,4 +28,17 @@ Route::middleware(['admin-panel', 'throttle:support-drafts'])->group(function ()
  */
 Route::middleware(['admin-panel', 'throttle:support-triages'])->group(function () {
     Route::post('support/requests/{supportRequest}/triages', [SupportRequestTriagesController::class, 'store'])->whereNumber('supportRequest')->name('support.requests.triages.store');
+});
+
+/**
+ * An admin searches the help articles by meaning, and reads one article (ADR 0033). The channel of the credential
+ * selects the audiences. A search is a request to the embedding model, so it has its own limit; the three apps share
+ * it. The read of one article makes no request to the AI provider, so it has no limit of its own.
+ */
+Route::middleware(['admin-panel', 'throttle:support-article-searches'])->group(function () {
+    Route::get('support/articles', [HelpArticlesController::class, 'index'])->name('support.articles.index');
+});
+
+Route::middleware('admin-panel')->group(function () {
+    Route::get('support/articles/{slug}', [HelpArticlesController::class, 'show'])->where('slug', '[a-z0-9-]+')->name('support.articles.show');
 });

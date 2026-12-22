@@ -21,4 +21,11 @@ class EmbeddingPurposeTest extends TestCase
         $this->assertSame(5, EmbeddingPurpose::Query->timeoutSeconds());
         $this->assertSame(30, EmbeddingPurpose::Document->timeoutSeconds());
     }
+
+    #[Test]
+    public function only_a_query_is_cached(): void
+    {
+        $this->assertTrue(EmbeddingPurpose::Query->isCached());
+        $this->assertFalse(EmbeddingPurpose::Document->isCached());
+    }
 }

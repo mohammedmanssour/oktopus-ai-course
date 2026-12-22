@@ -143,6 +143,44 @@ return [
         'deferred_loading' => (bool) env('SUPPORT_DEFERRED_TOOL_LOADING', false),
     ],
 
+    'articles' => [
+        'search' => [
+            /*
+             * The lowest similarity of a help article that a search returns (SearchHelpArticles, ADR 0033). Below
+             * it, the search returns no article, and the client shows the way to send a support request.
+             *
+             * Measured on 2026-12-22 with voyage-4, 1,024 dimensions, and the 36 articles: the first result of 18
+             * probe questions (support:articles:search --min=0). The questions that an article answers: 0.396 to
+             * 0.654. The questions that are not about Oktopus: 0.100 to 0.213. 0.30 is the middle of the space
+             * between the two groups. The questions about Oktopus that no article answers: 0.186 to 0.458, so 4 of 5
+             * still get a near article that does not answer them. No minimum separates them. Measure again when the
+             * model, the dimensions, or the articles change.
+             */
+            'min_similarity' => (float) env('SUPPORT_ARTICLE_SEARCH_MIN_SIMILARITY', 0.30),
+
+            /*
+             * The articles of one search when the client gives no limit, and the most that it can ask for. A
+             * page for a person shows a few results. Module 13 selects the number for the model.
+             */
+            'default_limit' => 5,
+            'max_limit' => 10,
+
+            /*
+             * The characters of a question. A search question is a sentence, not a document. The questions of the
+             * probe had 4 to 13 tokens. 300 characters have 1,300 tokens at most, by the bound of EmbeddingLimits.
+             */
+            'min_question_length' => 3,
+            'max_question_length' => 300,
+
+            /*
+             * The most searches of one user in one hour, in the three apps together. A search is one request to
+             * the embedding model, and a repeated question is free (the cache of the query vectors). So the limit
+             * is three times the limit of the questions to the assistant, and it has no daily token budget.
+             */
+            'rate_limit_per_hour' => (int) env('SUPPORT_ARTICLE_SEARCHES_PER_HOUR', 60),
+        ],
+    ],
+
     'requests' => [
         /*
          * The most support requests one user may send in one hour, from the user app and the driver app

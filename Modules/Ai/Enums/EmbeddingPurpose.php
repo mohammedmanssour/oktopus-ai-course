@@ -29,6 +29,16 @@ enum EmbeddingPurpose: string
     }
 
     /**
+     * True when the vector of a text of this purpose is read from the cache, and written to it (ADR 0033). Users
+     * ask the same questions, so a repeated query makes no request. A document is not cached: its vector is stored
+     * in its row, and a document that changed must be sent again.
+     */
+    public function isCached(): bool
+    {
+        return $this === self::Query;
+    }
+
+    /**
      * The seconds that a request may take. A query waits for a person, so it fails fast. Documents are embedded
      * on the queue, in batches, and a batch takes longer.
      */
