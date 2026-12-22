@@ -71,17 +71,6 @@ final class ConversationSummaryPrompt
             return array_values(filled($message->content) ? ['Assistant: '.trim((string) $message->content), ...$lines] : $lines);
         }
 
-        return ['User: '.self::question((string) $message->content)];
-    }
-
-    /**
-     * The text of the user in a prompt of QuestionPrompt: the text between the tags `<support_request>`. A message
-     * without the tags is the text of the user.
-     */
-    public static function question(string $prompt): string
-    {
-        return preg_match('/'.preg_quote(UserText::OpeningTag, '/').'\s*(.*?)\s*'.preg_quote(UserText::ClosingTag, '/').'/s', $prompt, $match) === 1
-            ? $match[1]
-            : trim($prompt);
+        return ['User: '.QuestionPrompt::questionOf((string) $message->content)];
     }
 }

@@ -99,6 +99,14 @@ return [
          * refund of the last months. "We keep it" is not a reason.
          */
         'retention_days' => (int) env('SUPPORT_CONVERSATION_RETENTION_DAYS', 90),
+
+        /*
+         * The most reads of the stored conversations by one user in one hour: the list, a transcript, and a
+         * deletion (ADR 0028). The reads cost no tokens. While a run is in progress, the chat page reads the
+         * transcript every 2 seconds, and the worst run takes 100 seconds: 50 reads. So the limit is above the
+         * limit of the questions, and two runs in one hour still fit.
+         */
+        'rate_limit_per_hour' => (int) env('SUPPORT_CONVERSATION_READS_PER_HOUR', 120),
     ],
 
     'cache' => [

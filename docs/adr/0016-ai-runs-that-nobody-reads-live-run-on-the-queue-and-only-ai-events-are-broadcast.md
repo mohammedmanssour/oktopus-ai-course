@@ -32,3 +32,7 @@ A broadcast is information, and the record is the result. Each queued run with a
 - `then()` and `catch()` of a queued run are closures that the SDK stores in the job. They are static, and they hold ids, not models.
 - The count of workers of the AI queue is a limit of cost also. Module 33 revisits it with the cost data.
 - `support:draft-set` keeps the direct call (`DraftSupportRequestAnswer`): a console command has no request to hold.
+
+## Note (ADR 0028)
+
+A run in the request, as a stream, stopped when the client closed the connection: Octane stops the generator of the response. With a stored conversation (ADR 0026), that loses a paid turn, and the next turn misses its question and its answer. From Module 9, Lesson 3, the chat route reads its run to the end after the client leaves, and the SDK stores the turn. The worker of Octane is busy for the whole run in each case, so the limits of this decision do not change: the rate limit and the daily token budget limit the runs of a rider.

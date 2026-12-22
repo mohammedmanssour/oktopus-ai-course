@@ -23,6 +23,11 @@ use Modules\Users\Enums\Channel;
  * When the user attached a trip, the prompt names its id, so the model knows which trip to read, with LookupTrip
  * or with LookupDrivenTrip. The action read the trip from the trips of the user in that app first: the id in the
  * prompt is always a trip of the user.
+ *
+ * The SDK stores the prompt as the agent got it: it is the record of what the model read (ADR 0028). questionOf()
+ * reads the text of the user back from it, for the transcript and the conversation summary. Code wrote the tags, and
+ * UserText removed each tag from the text of the user, so the read is exact. A change of this prompt must keep the
+ * tags: QuestionPromptTest reads a stored prompt of each earlier form.
  */
 class QuestionPrompt
 {
@@ -51,5 +56,16 @@ class QuestionPrompt
     public static function tripTool(Channel $channel): string
     {
         return class_basename($channel === Channel::DriverApp ? LookupDrivenTrip::class : LookupTrip::class);
+    }
+
+    /**
+     * The text of the user in a prompt of this class: the text between the tags `<support_request>`. A message
+     * without the tags is the text of the user.
+     */
+    public static function questionOf(string $prompt): string
+    {
+        return preg_match('/'.preg_quote(UserText::OpeningTag, '/').'\s*(.*?)\s*'.preg_quote(UserText::ClosingTag, '/').'/s', $prompt, $match) === 1
+            ? $match[1]
+            : trim($prompt);
     }
 }

@@ -1,6 +1,7 @@
 <?php
 
 use Modules\Support\Http\Controllers\ChatController;
+use Modules\Support\Http\Controllers\ConversationsController;
 use Modules\Support\Http\Controllers\SupportRequestsController;
 
 /**
@@ -11,6 +12,16 @@ use Modules\Support\Http\Controllers\SupportRequestsController;
  */
 Route::middleware(['driver-app', 'throttle:support-questions'])->group(function () {
     Route::post('support/chat', ChatController::class)->name('support.chat');
+});
+
+/**
+ * A driver reads the stored conversations of the driver app. They are the routes of the user app with a different
+ * credential: a conversation of the user app is not found here (ADR 0027).
+ */
+Route::middleware(['driver-app', 'throttle:support-conversations'])->group(function () {
+    Route::get('support/conversations', [ConversationsController::class, 'index'])->name('support.conversations.index');
+    Route::get('support/conversations/{conversation}', [ConversationsController::class, 'show'])->whereUuid('conversation')->name('support.conversations.show');
+    Route::delete('support/conversations/{conversation}', [ConversationsController::class, 'destroy'])->whereUuid('conversation')->name('support.conversations.destroy');
 });
 
 /**

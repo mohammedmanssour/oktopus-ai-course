@@ -13,6 +13,7 @@ use Modules\Support\Conversations\ConversationLock;
 use Modules\Support\Models\QuestionTokenUsage;
 use Modules\Support\Models\StoredConversation;
 use Modules\Support\Prompts\QuestionPrompt;
+use Modules\Support\Streaming\SupportChatProtocol;
 use Modules\Support\Tests\Support\MakesAnswers;
 use Modules\Support\Tests\Support\StoresTurns;
 use Modules\Trips\Models\Trip;
@@ -262,6 +263,49 @@ class ChatControllerTest extends TestCase
 
         $this->chat($user)->assertOk()->streamedContent();
 
+        $this->assertSame(5580, QuestionTokenUsage::usedToday($user));
+    }
+
+    #[Test]
+    public function a_client_that_leaves_after_the_first_part_does_not_stop_the_run_and_the_turn_is_stored(): void
+    {
+        // Oktopus runs on Octane: the response gets the generator of the parts, and a write finds the connection closed.
+        $_SERVER['LARAVEL_OCTANE'] = 1;
+        $this->app->bind(SupportChatProtocol::class, fn (): SupportChatProtocol => new class extends SupportChatProtocol
+        {
+            private int $writes = 0;
+
+            protected function clientIsConnected(): bool
+            {
+                return $this->writes === 0;
+            }
+
+            protected function write(string $chunk): void
+            {
+                $this->writes++;
+
+                parent::write($chunk);
+            }
+        });
+
+        try {
+            $user = User::factory()->create();
+            $trip = Trip::factory()->for($user, 'rider')->paid()->create();
+            SupportAgent::fake([new ToolCall('call-1', 'LookupTrip', ['trip_id' => $trip->id]), $this->textResponse(self::AnswerText, 5400, 180)]);
+
+            $parts = $this->parts($this->chat($user, tripId: $trip->id)->assertOk());
+        } finally {
+            unset($_SERVER['LARAVEL_OCTANE']);
+        }
+
+        $this->assertSame(['start'], array_column($parts, 'type'));
+        $stored = StoredConversation::query()->sole();
+        $rows = $stored->messages()->orderBy('id')->get();
+        $this->assertSame(['user', 'assistant'], $rows->pluck('role')->all());
+        $this->assertSame('completed', $rows[1]->status->value);
+        $this->assertCount(2, $rows[1]->steps);
+        $this->assertSame(self::AnswerText, $rows[1]->content);
+        $this->assertFalse(ConversationLock::isHeld($stored->id));
         $this->assertSame(5580, QuestionTokenUsage::usedToday($user));
     }
 
