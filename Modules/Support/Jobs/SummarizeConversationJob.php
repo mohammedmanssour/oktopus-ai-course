@@ -12,7 +12,6 @@ use Modules\Support\Actions\LoadConversation;
 use Modules\Support\Actions\SummarizeConversation;
 use Modules\Support\Exceptions\AiProviderTimeoutException;
 use Modules\Support\Exceptions\AiProviderUnavailableException;
-use Modules\Support\Models\StoredConversation;
 use Throwable;
 
 /**
@@ -64,7 +63,8 @@ class SummarizeConversationJob implements ShouldBeUnique, ShouldQueue
 
     public function handle(): void
     {
-        $stored = StoredConversation::query()->find($this->conversationId);
+        // The job has no request and no user: the background entry reads the conversation by its id (ADR 0027).
+        $stored = LoadConversation::make()->findForBackground($this->conversationId);
 
         // The conversation was deleted after the dispatch: nothing to summarize.
         if ($stored === null) {

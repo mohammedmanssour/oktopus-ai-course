@@ -14,6 +14,7 @@ use Modules\Support\Models\QuestionTokenUsage;
 use Modules\Support\Models\StoredConversation;
 use Modules\Support\Prompts\QuestionPrompt;
 use Modules\Support\Tests\Support\MakesAnswers;
+use Modules\Support\Tests\Support\StoresTurns;
 use Modules\Trips\Models\Trip;
 use Modules\Users\Enums\Channel;
 use Modules\Users\Enums\Role;
@@ -28,7 +29,8 @@ class ChatControllerTest extends TestCase
 {
     use CreatesUsersWithRoles,
         MakesAnswers,
-        RefreshDatabase;
+        RefreshDatabase,
+        StoresTurns;
 
     private const string QUESTION = 'Why is my final fare higher than the estimate?';
 
@@ -139,6 +141,46 @@ class ChatControllerTest extends TestCase
 
         SupportAgent::assertNeverPrompted();
         $this->assertSame(0, StoredConversation::query()->count());
+    }
+
+    #[Test]
+    #[TestWith(['a different user'])]
+    #[TestWith(['a deleted conversation'])]
+    public function a_conversation_that_is_not_a_conversation_of_the_user_gives_404_before_the_stream_and_no_row_is_written(string $case): void
+    {
+        $omar = User::factory()->create();
+        $yusuf = User::factory()->create();
+        $stored = StoredConversation::factory()->ownedBy($omar)->create();
+        $this->storeTurns($stored, 2);
+        SupportAgent::fake([$this->textResponse()]);
+
+        if ($case === 'a deleted conversation') {
+            $stored->messages()->delete();
+            $stored->delete();
+        }
+
+        $this->chat($case === 'a different user' ? $yusuf : $omar, 'What was the final fare of the trip we talked about?', conversationId: $stored->id)
+            ->assertNotFound();
+
+        // The two prompts of the stored turns of Omar, and no third.
+        SupportAgent::assertPromptedTimes(2);
+        $this->assertSame($case === 'a different user' ? 4 : 0, $stored->messages()->count());
+        $this->assertSame(0, $stored->messages()->where('participant_id', $yusuf->id)->count());
+        $this->assertSame($case === 'a different user' ? 1 : 0, StoredConversation::query()->count());
+    }
+
+    #[Test]
+    public function each_row_of_a_turn_has_the_owner_of_the_conversation_as_its_participant(): void
+    {
+        $user = User::factory()->create();
+        SupportAgent::fake([$this->textResponse('Your last trip cost 59.08 AED.'), $this->textResponse('The trip before it cost 57.56 AED.')]);
+
+        $start = $this->parts($this->chat($user, 'How much was my last trip?')->assertOk())[0];
+        $this->assertIsArray($start);
+        $this->chat($user, 'And the one before it?', conversationId: $start['messageMetadata']['conversationId'])->assertOk()->streamedContent();
+
+        $stored = StoredConversation::query()->sole();
+        $this->assertSame([$user->id, $user->id, $user->id, $user->id], $stored->messages()->orderBy('id')->pluck('participant_id')->all());
     }
 
     #[Test]
@@ -373,6 +415,21 @@ class ChatControllerTest extends TestCase
     }
 
     #[Test]
+    public function the_driver_route_gives_404_for_a_conversation_of_the_user_app_of_the_same_user(): void
+    {
+        $user = $this->userWithRole(Role::Driver);
+        $stored = StoredConversation::factory()->ownedBy($user)->create();
+        $this->storeTurns($stored, 1);
+        SupportAgent::fake([$this->textResponse()]);
+
+        $this->driverChat($user, 'And the one before it?', conversationId: $stored->id)->assertNotFound();
+
+        // The prompt of the stored turn in the user app, and no second.
+        SupportAgent::assertPromptedTimes(1);
+        $this->assertSame(2, $stored->messages()->count());
+    }
+
+    #[Test]
     public function a_user_who_rides_and_drives_has_one_daily_budget_for_the_two_routes(): void
     {
         $user = $this->userWithRole(Role::Driver);
@@ -389,12 +446,12 @@ class ChatControllerTest extends TestCase
     /**
      * @return TestResponse<Response>
      */
-    private function driverChat(User $user, string $question = self::QUESTION, Channel $channel = Channel::DriverApp, ?int $tripId = null): TestResponse
+    private function driverChat(User $user, string $question = self::QUESTION, Channel $channel = Channel::DriverApp, ?int $tripId = null, ?string $conversationId = null): TestResponse
     {
         $this->app['auth']->forgetGuards();
 
         return $this->withToken($this->tokenFor($user, $channel))
-            ->postJson(route('driver.support.chat'), $this->useChatBody([$this->message('user', $question)], $tripId));
+            ->postJson(route('driver.support.chat'), $this->useChatBody([$this->message('user', $question)], $tripId, $conversationId));
     }
 
     /**

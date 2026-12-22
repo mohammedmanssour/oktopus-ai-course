@@ -88,6 +88,17 @@ return [
          * after turn 33. A larger value keeps more values and saves tool calls, but the block grows again.
          */
         'max_notes' => (int) env('SUPPORT_CONVERSATION_MAX_NOTES', 15),
+
+        /*
+         * The days that a stored conversation stays after its last turn (ADR 0027). Each day,
+         * support:conversations:prune deletes the older conversations with their messages, summaries, and notes.
+         *
+         * A stored conversation holds the questions of a user and the data of each tool result: trips, fares, and
+         * payments. The business and the law decide this number, not the code: the data protection officer of the
+         * company writes it down with its reason. 90 days lets a rider continue a conversation about a trip and a
+         * refund of the last months. "We keep it" is not a reason.
+         */
+        'retention_days' => (int) env('SUPPORT_CONVERSATION_RETENTION_DAYS', 90),
     ],
 
     'cache' => [

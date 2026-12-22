@@ -2,6 +2,8 @@
 
 namespace Modules\Support\Models;
 
+use Illuminate\Database\Eloquent\Attributes\Scope;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -18,6 +20,10 @@ use Modules\Users\Models\User;
  *
  * StartConversation writes the row before the first turn, and LoadConversation reads it with its history. The
  * participant is always a user of Oktopus, so `participant_id` is the id of the user.
+ *
+ * A conversation belongs to a user and an app (ADR 0027). The history holds the data of the user, and the tool set
+ * and the instructions of a run come from the app. So each read for a request starts at ownedBy(), with the user
+ * and the app of the credential.
  *
  * @property string $id a UUIDv7 that the server makes
  * @property ?string $participant_type
@@ -40,6 +46,20 @@ class StoredConversation extends Conversation
         return [
             'channel' => Channel::class,
         ];
+    }
+
+    /**
+     * Only the conversations of this user in this app (ADR 0027). A conversation of a different user and a
+     * conversation of the other app are not found, as an unknown id.
+     *
+     * @param  Builder<self>  $query
+     */
+    #[Scope]
+    protected function ownedBy(Builder $query, User $user, Channel $channel): void
+    {
+        $query->where('participant_type', $user->getMorphClass())
+            ->where('participant_id', $user->id)
+            ->where('channel', $channel);
     }
 
     /**

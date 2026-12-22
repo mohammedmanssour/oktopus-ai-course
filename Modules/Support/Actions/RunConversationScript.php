@@ -3,7 +3,6 @@
 namespace Modules\Support\Actions;
 
 use Closure;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Laravel\Ai\Responses\StreamableAgentResponse;
 use Laravel\Ai\Responses\StreamedAgentResponse;
@@ -37,7 +36,8 @@ use Throwable;
  * The runner holds no history. It starts a stored conversation for the user of the script, and gives the chat
  * route the question and the conversation id of each turn, as a client does. The SDK stores each turn, and the
  * next turn reads the history from the store (ADR 0026). After the run, the runner deletes the conversation with
- * its summaries, unless the caller keeps it. The rows of the context inspector stay: they have no text.
+ * its record (DeleteConversation, ADR 0027), unless the caller keeps it. The rows of the context inspector stay:
+ * they have no text.
  *
  * After each turn, the run makes the conversation summary when one is due (SummarizeConversation, ADR 0023). In the
  * chat, the summary runs on the AI queue after the turn, and a fast user can start the next turn first. Here it runs
@@ -73,16 +73,13 @@ class RunConversationScript
         $user = $script->user();
         $scriptTurns = array_slice($script->turns, 0, $turns);
         $conversation = StartConversation::make()->handle($user, $script->channel, $scriptTurns[0]->text ?? $script->name);
-        $stored = StoredConversation::query()->findOrFail($conversation->id);
+        $stored = LoadConversation::make()->find($user, $script->channel, $conversation->id);
 
         try {
             return $this->run($script, $stored, $user, $scriptTurns, $model, $countBudget, $afterTurn);
         } finally {
             if (! $keep) {
-                DB::transaction(function () use ($stored): void {
-                    $stored->messages()->delete();
-                    $stored->delete();
-                });
+                DeleteConversation::make()->handle($stored);
             }
         }
     }
