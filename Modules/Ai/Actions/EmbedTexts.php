@@ -13,7 +13,9 @@ use Modules\Ai\Data\EmbeddedTextsData;
 use Modules\Ai\Enums\EmbeddingPurpose;
 use Modules\Ai\Exceptions\AiProviderTimeoutException;
 use Modules\Ai\Exceptions\AiProviderUnavailableException;
+use Modules\Ai\Exceptions\EmbeddingInputTooLargeException;
 use Modules\Ai\Exceptions\ModelPriceUnknownException;
+use Modules\Ai\Support\EmbeddingLimits;
 use Modules\Ai\Support\Pricing;
 use UnexpectedValueException;
 
@@ -27,6 +29,8 @@ use UnexpectedValueException;
  * - The purpose sets the input type and the timeout (EmbeddingPurpose).
  * - An empty list and an empty text are refused before the request. A model with no price is refused before the
  *   request too: each request of Oktopus has a cost.
+ * - A text or a request above a limit of the model is refused before the request (EmbeddingLimits). The provider
+ *   refuses it each time, and a retry pays nothing back.
  * - A provider that is down or refuses becomes AiProviderUnavailableException, and a provider that is too slow
  *   or cannot be reached becomes AiProviderTimeoutException. So is a response with the wrong count of vectors
  *   or of numbers: a wrong vector must not reach a table.
@@ -44,6 +48,7 @@ class EmbedTexts
      * @param  list<string>  $texts
      *
      * @throws InvalidArgumentException when the list or a text is empty
+     * @throws EmbeddingInputTooLargeException when a text or the request is above a limit of the embedding model
      * @throws ModelPriceUnknownException when the price table has no price for the embedding model
      * @throws AiProviderUnavailableException when the AI provider failed, refused, or returned wrong vectors
      * @throws AiProviderTimeoutException when the AI provider did not answer in time, or could not be reached
@@ -51,9 +56,10 @@ class EmbedTexts
     public function handle(array $texts, EmbeddingPurpose $purpose): EmbeddedTextsData
     {
         $this->refuseEmptyTexts($texts);
+        $this->refuseTooLargeInput($texts, EmbeddingLimits::fromConfig());
 
         $provider = (string) config('ai.default_for_embeddings');
-        $model = (string) config("ai.providers.{$provider}.models.embeddings.default");
+        $model = self::model();
         $dimensions = (int) config("ai.providers.{$provider}.models.embeddings.dimensions");
 
         if (! $this->pricing->knowsEmbeddingModel($model)) {
@@ -85,6 +91,17 @@ class EmbedTexts
     }
 
     /**
+     * The embedding model of the configuration. A stored vector is comparable with a new one only when it has
+     * this name.
+     */
+    public static function model(): string
+    {
+        $provider = (string) config('ai.default_for_embeddings');
+
+        return (string) config("ai.providers.{$provider}.models.embeddings.default");
+    }
+
+    /**
      * @param  list<string>  $texts
      */
     private function refuseEmptyTexts(array $texts): void
@@ -97,6 +114,28 @@ class EmbedTexts
             if (trim($text) === '') {
                 throw new InvalidArgumentException("The text at index {$index} is empty. An empty text has no meaning to embed.");
             }
+        }
+    }
+
+    /**
+     * @param  list<string>  $texts
+     */
+    private function refuseTooLargeInput(array $texts, EmbeddingLimits $limits): void
+    {
+        $total = 0;
+
+        foreach ($texts as $index => $text) {
+            $maxTokens = EmbeddingLimits::maxTokensOf($text);
+
+            if ($maxTokens > $limits->maxTextTokens) {
+                throw EmbeddingInputTooLargeException::forText($index, $maxTokens, $limits->maxTextTokens);
+            }
+
+            $total += $maxTokens;
+        }
+
+        if (count($texts) > $limits->maxRequestTexts || $total > $limits->maxRequestTokens) {
+            throw EmbeddingInputTooLargeException::forRequest(count($texts), $total, $limits);
         }
     }
 

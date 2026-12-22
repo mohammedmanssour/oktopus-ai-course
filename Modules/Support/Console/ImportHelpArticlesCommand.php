@@ -8,10 +8,14 @@ use Illuminate\Console\Command;
 use Modules\Support\Actions\ImportHelpArticles;
 use Modules\Support\Exceptions\HelpArticleFileNotValidException;
 use Modules\Support\HelpArticles\HelpArticleFile;
+use Modules\Support\Jobs\EmbedHelpArticlesJob;
+use Modules\Support\Models\HelpArticle;
 
 /**
  * Imports the help article files of the Support module into the table `help_articles` (ADR 0030). A deploy runs it
- * after the migrations, and `db:seed` runs it for a development database. It makes no request to an AI provider.
+ * after the migrations, and `db:seed` runs the same import for a development database. It makes no request to an
+ * AI provider: when an article has no current vector after the import, it dispatches EmbedHelpArticlesJob on the
+ * AI queue (ADR 0032).
  */
 #[Signature('support:articles:import')]
 #[Description('Make the help articles in the database agree with the help article files.')]
@@ -44,6 +48,13 @@ class ImportHelpArticlesCommand extends Command
             if ($slugs !== []) {
                 $this->line("{$label}: ".implode(', ', $slugs).'.');
             }
+        }
+
+        $withoutVector = HelpArticle::query()->withoutCurrentEmbedding()->count();
+
+        if ($withoutVector > 0) {
+            EmbedHelpArticlesJob::dispatch();
+            $this->line("Help articles without a current vector: {$withoutVector}. The embedding job is on the AI queue.");
         }
 
         return self::SUCCESS;

@@ -5,6 +5,7 @@ namespace Modules\Support\Tests\Unit\Actions;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
+use Modules\Ai\Tests\Support\FakeVectors;
 use Modules\Support\Actions\ImportHelpArticles;
 use Modules\Support\Data\ImportedHelpArticlesData;
 use Modules\Support\Enums\HelpArticleAudience;
@@ -66,6 +67,39 @@ class ImportHelpArticlesTest extends TestCase
         $this->assertSame($before->id, $after->id);
         $this->assertSame('Open the trip, and select a card.', $after->body);
         $this->assertNotSame($before->content_hash, $after->content_hash);
+    }
+
+    #[Test]
+    public function a_changed_article_loses_its_vector_in_the_same_update(): void
+    {
+        $this->write('pay-an-unpaid-trip', 'Pay for an unpaid trip', 'rider', 'Open the trip in the app.');
+        $this->import();
+        $this->embedEachArticle();
+
+        $this->write('pay-an-unpaid-trip', 'Pay for an unpaid trip', 'rider', 'Open the trip, and select a card.');
+        $this->import();
+
+        $article = HelpArticle::query()->sole();
+        $this->assertNull($article->embedding);
+        $this->assertNull($article->embedding_model);
+        $this->assertNull($article->embedded_hash);
+        $this->assertNull($article->embedded_at);
+        $this->assertFalse($article->hasCurrentEmbedding());
+    }
+
+    #[Test]
+    public function an_article_that_did_not_change_keeps_its_vector(): void
+    {
+        $this->write('pay-an-unpaid-trip', 'Pay for an unpaid trip', 'rider', 'Open the trip in the app.');
+        $this->write('cancel-a-trip', 'Cancel a trip as a rider', 'rider', 'Open the trip, and select Cancel.');
+        $this->import();
+        $this->embedEachArticle();
+
+        $this->write('cancel-a-trip', 'Cancel a trip as a rider', 'rider', 'Open the trip, and select Cancel trip.');
+        $this->import();
+
+        $this->assertSame(['pay-an-unpaid-trip'], HelpArticle::query()->searchable()->pluck('slug')->all());
+        $this->assertSame(['cancel-a-trip'], HelpArticle::query()->withoutCurrentEmbedding()->pluck('slug')->all());
     }
 
     #[Test]
@@ -205,6 +239,20 @@ class ImportHelpArticlesTest extends TestCase
     private function write(string $slug, string $title, string $audience, string $body): void
     {
         File::put("{$this->directory}/{$slug}.md", "---\ntitle: {$title}\naudience: {$audience}\n---\n\n{$body}\n");
+    }
+
+    private function embedEachArticle(): void
+    {
+        foreach (HelpArticle::query()->get() as $article) {
+            $article->update([
+                'embedding' => FakeVectors::vector([1, 0]),
+                'embedding_model' => 'voyage-4',
+                'embedded_hash' => $article->content_hash,
+                'embedded_at' => now(),
+            ]);
+        }
+
+        $this->assertSame(HelpArticle::query()->count(), HelpArticle::query()->searchable()->count());
     }
 
     private function import(): ImportedHelpArticlesData

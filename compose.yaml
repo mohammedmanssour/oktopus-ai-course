@@ -67,7 +67,7 @@ services:
             - laravel.test
             - redis
     pgsql:
-        image: 'postgres:18-alpine'
+        image: 'pgvector/pgvector:1.0.0-pg18-trixie'
         ports:
             - '${FORWARD_DB_PORT:-5432}:5432'
         environment:
