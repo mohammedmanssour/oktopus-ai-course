@@ -2,8 +2,8 @@
 
 namespace Modules\Support\Enums;
 
-use Modules\Support\Exceptions\AiProviderTimeoutException;
-use Modules\Support\Exceptions\AiProviderUnavailableException;
+use Modules\Ai\Exceptions\AiProviderTimeoutException;
+use Modules\Ai\Exceptions\AiProviderUnavailableException;
 use Throwable;
 
 /**

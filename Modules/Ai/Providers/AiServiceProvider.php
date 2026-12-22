@@ -2,7 +2,11 @@
 
 namespace Modules\Ai\Providers;
 
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
+use Laravel\Ai\Events\EmbeddingsFailed;
+use Laravel\Ai\Events\EmbeddingsGenerated;
+use Laravel\Ai\Events\GeneratingEmbeddings;
 use Modules\Ai\Console\ContextConversationCommand;
 use Modules\Ai\Console\ContextRunsCommand;
 use Modules\Ai\Console\ContextShowCommand;
@@ -10,9 +14,11 @@ use Modules\Ai\Console\EvalCommand;
 use Modules\Ai\Console\EvalCompareCommand;
 use Modules\Ai\Console\EvalRunsCommand;
 use Modules\Ai\Console\EvalShowCommand;
+use Modules\Ai\Console\SimilarityCommand;
 use Modules\Ai\Context\CompactedSteps;
 use Modules\Ai\Context\LimitedRuns;
 use Modules\Ai\Evals\EvalRegistry;
+use Modules\Ai\Listeners\LogEmbeddingRequests;
 use Modules\Ai\Support\Pricing;
 
 /**
@@ -27,6 +33,9 @@ use Modules\Ai\Support\Pricing;
  *
  * It has the parts of the context limit that each agent can use (ADR 0022): the estimate of the tokens of a step
  * before the request (ContextEstimate), and the middleware LimitContext that ends a run above the limit.
+ *
+ * It has the embeddings (ADR 0031): the action EmbedTexts that makes each embedding of Oktopus, a log line for each
+ * embedding request (LogEmbeddingRequests), and the command ai:similarity.
  */
 class AiServiceProvider extends ServiceProvider
 {
@@ -43,12 +52,17 @@ class AiServiceProvider extends ServiceProvider
         $this->app->singleton(EvalRegistry::class);
         $this->app->scoped(LimitedRuns::class);
         $this->app->scoped(CompactedSteps::class);
-        $this->app->bind(Pricing::class, fn (): Pricing => new Pricing((array) config('prices.models')));
+        $this->app->scoped(LogEmbeddingRequests::class);
+        $this->app->bind(Pricing::class, fn (): Pricing => new Pricing((array) config('prices.models'), (array) config('prices.embedding_models')));
     }
 
     public function boot(): void
     {
         $this->loadMigrationsFrom(module_path($this->moduleName, 'database/migrations'));
+
+        Event::listen(GeneratingEmbeddings::class, [LogEmbeddingRequests::class, 'started']);
+        Event::listen(EmbeddingsGenerated::class, [LogEmbeddingRequests::class, 'generated']);
+        Event::listen(EmbeddingsFailed::class, [LogEmbeddingRequests::class, 'failed']);
 
         if ($this->app->runningInConsole()) {
             $this->commands([
@@ -59,6 +73,7 @@ class AiServiceProvider extends ServiceProvider
                 ContextRunsCommand::class,
                 ContextShowCommand::class,
                 ContextConversationCommand::class,
+                SimilarityCommand::class,
             ]);
         }
     }

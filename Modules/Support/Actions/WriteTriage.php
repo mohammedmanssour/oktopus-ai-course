@@ -7,10 +7,10 @@ use Laravel\Ai\Exceptions\AiException;
 use Laravel\Ai\Exceptions\ProviderConnectionException;
 use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
+use Modules\Ai\Exceptions\AiProviderTimeoutException;
+use Modules\Ai\Exceptions\AiProviderUnavailableException;
 use Modules\Support\Agents\SupportRequestTriageAgent;
 use Modules\Support\Data\TriageData;
-use Modules\Support\Exceptions\AiProviderTimeoutException;
-use Modules\Support\Exceptions\AiProviderUnavailableException;
 
 /**
  * Sends one prompt to SupportRequestTriageAgent and returns its triage as typed data, with the token usage.

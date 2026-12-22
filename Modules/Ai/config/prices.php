@@ -17,11 +17,18 @@
  *
  * A model that is not in this table has no price, not a price of zero. An eval refuses to run with it
  * (Modules\Ai\Support\Pricing).
+ *
+ * An embedding model has one price: an input token. It writes no text, so it has no output token and no prompt
+ * cache (ADR 0031). VoyageAI gives each account its first 200 million tokens of voyage-4 free: the table holds the
+ * list price, so a cost of Oktopus is the cost after the free tokens are used.
  */
 return [
     'models' => [
         'claude-opus-5-5' => ['input' => 4.00, 'output' => 20.00, 'cache_read' => 0.20, 'cache_write' => 5.00, 'read_on' => '2026-12-20'],
         'claude-sonnet-5-5' => ['input' => 2.00, 'output' => 10.00, 'cache_read' => 0.10, 'cache_write' => 2.50, 'read_on' => '2026-12-20'],
         'claude-haiku-5-5' => ['input' => 0.10, 'output' => 0.50, 'cache_read' => 0.01, 'cache_write' => 0.125, 'read_on' => '2026-12-20'],
+    ],
+    'embedding_models' => [
+        'voyage-4' => ['input' => 0.06, 'read_on' => '2026-12-22'],
     ],
 ];

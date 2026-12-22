@@ -7,9 +7,9 @@ use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 use Illuminate\Console\ConfirmableTrait;
+use Modules\Ai\Exceptions\AiProviderTimeoutException;
+use Modules\Ai\Exceptions\AiProviderUnavailableException;
 use Modules\Support\Actions\DraftSupportRequestAnswer;
-use Modules\Support\Exceptions\AiProviderTimeoutException;
-use Modules\Support\Exceptions\AiProviderUnavailableException;
 use Modules\Users\Enums\Role;
 use Modules\Users\Models\User;
 

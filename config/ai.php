@@ -17,7 +17,7 @@ return [
     'default_for_images' => 'gemini',
     'default_for_audio' => 'openai',
     'default_for_transcription' => 'openai',
-    'default_for_embeddings' => 'openai',
+    'default_for_embeddings' => 'voyageai',
     'default_for_reranking' => 'cohere',
     'default_for_classification' => 'typesafe',
 
@@ -170,6 +170,16 @@ return [
         'voyageai' => [
             'driver' => 'voyageai',
             'key' => env('VOYAGEAI_API_KEY'),
+            // Each embedding of Oktopus comes from this model, with this number of dimensions (ADR 0031). They are
+            // fixed here, not read from .env: a vector of one model has no meaning next to a vector of a different
+            // model. A change is a planned re-embedding of each stored vector. The vector column of the help
+            // articles (Module 10, Lesson 3) takes its size from the dimensions.
+            'models' => [
+                'embeddings' => [
+                    'default' => 'voyage-4',
+                    'dimensions' => 1024,
+                ],
+            ],
         ],
 
         'xai' => [

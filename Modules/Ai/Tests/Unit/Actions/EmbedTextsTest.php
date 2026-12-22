@@ -1,0 +1,173 @@
+<?php
+
+namespace Modules\Ai\Tests\Unit\Actions;
+
+use InvalidArgumentException;
+use Laravel\Ai\Embeddings;
+use Laravel\Ai\Exceptions\AiException;
+use Laravel\Ai\Exceptions\ProviderConnectionException;
+use Laravel\Ai\Exceptions\RateLimitedException;
+use Laravel\Ai\Prompts\EmbeddingsPrompt;
+use Laravel\Ai\Responses\Data\Meta;
+use Laravel\Ai\Responses\Data\Usage;
+use Laravel\Ai\Responses\EmbeddingsResponse;
+use Modules\Ai\Actions\EmbedTexts;
+use Modules\Ai\Enums\EmbeddingPurpose;
+use Modules\Ai\Exceptions\AiProviderTimeoutException;
+use Modules\Ai\Exceptions\AiProviderUnavailableException;
+use Modules\Ai\Exceptions\ModelPriceUnknownException;
+use Modules\Ai\Support\Pricing;
+use Modules\Ai\Tests\Support\FakeVectors;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Test;
+use Tests\TestCase;
+use Throwable;
+
+class EmbedTextsTest extends TestCase
+{
+    #[Test]
+    public function the_configuration_fixes_one_provider_one_model_and_one_number_of_dimensions_with_a_price(): void
+    {
+        $this->assertSame('voyageai', config('ai.default_for_embeddings'));
+        $this->assertSame('voyage-4', config('ai.providers.voyageai.models.embeddings.default'));
+        $this->assertSame(1024, config('ai.providers.voyageai.models.embeddings.dimensions'));
+        $this->assertTrue(app(Pricing::class)->knowsEmbeddingModel('voyage-4'));
+    }
+
+    #[Test]
+    #[DataProvider('purposes')]
+    public function the_request_names_the_provider_the_model_the_dimensions_and_the_options_of_the_purpose(EmbeddingPurpose $purpose, string $inputType, int $timeout): void
+    {
+        FakeVectors::fake(['How do I pay it?' => [1, 0]]);
+
+        EmbedTexts::make()->handle(['How do I pay it?'], $purpose);
+
+        Embeddings::assertGenerated(fn (EmbeddingsPrompt $prompt): bool => $prompt->provider->name() === 'voyageai'
+            && $prompt->model === 'voyage-4'
+            && $prompt->dimensions === 1024
+            && $prompt->inputs === ['How do I pay it?']
+            && $prompt->providerOptions === ['input_type' => $inputType, 'truncation' => false]
+            && $prompt->timeout === $timeout);
+    }
+
+    /**
+     * @return array<string, array{EmbeddingPurpose, string, int}>
+     */
+    public static function purposes(): array
+    {
+        return [
+            'a query' => [EmbeddingPurpose::Query, 'query', 5],
+            'a document' => [EmbeddingPurpose::Document, 'document', 30],
+        ];
+    }
+
+    #[Test]
+    public function it_returns_one_vector_for_each_text_in_the_sequence_of_the_texts_with_the_tokens_and_the_cost(): void
+    {
+        $settle = FakeVectors::vector([1, 0]);
+        $cancel = FakeVectors::vector([0, 1]);
+        Embeddings::fake([new EmbeddingsResponse([$settle, $cancel], new Usage(120), new Meta('voyageai', 'voyage-4'))]);
+
+        $result = EmbedTexts::make()->handle(['Settle an unpaid trip', 'Cancel a trip as a rider'], EmbeddingPurpose::Document);
+
+        $this->assertSame([$settle, $cancel], $result->vectors);
+        $this->assertSame('voyage-4', $result->model);
+        $this->assertSame(1024, $result->dimensions);
+        $this->assertSame(120, $result->tokens);
+        // 120 tokens at $0.06 for one million.
+        $this->assertEqualsWithDelta(0.0000072, $result->cost_usd, 1e-12);
+    }
+
+    #[Test]
+    public function an_empty_list_is_refused_before_the_request(): void
+    {
+        $this->assertRefusedBeforeTheRequest(InvalidArgumentException::class, 'Give at least one text to embed.', []);
+    }
+
+    #[Test]
+    public function an_empty_text_is_refused_before_the_request(): void
+    {
+        $this->assertRefusedBeforeTheRequest(InvalidArgumentException::class, 'The text at index 1 is empty. An empty text has no meaning to embed.', ['How do I pay it?', "  \n"]);
+    }
+
+    #[Test]
+    public function a_model_with_no_price_is_refused_before_the_request(): void
+    {
+        config(['prices.embedding_models' => []]);
+
+        $this->assertRefusedBeforeTheRequest(ModelPriceUnknownException::class, 'No price is known for the model voyage-4.', ['How do I pay it?']);
+    }
+
+    /**
+     * @param  class-string<Throwable>  $expected
+     */
+    #[Test]
+    #[DataProvider('providerErrors')]
+    public function a_provider_error_becomes_the_exception_of_the_app(Throwable $error, string $expected): void
+    {
+        Embeddings::fake(fn () => throw $error);
+
+        try {
+            EmbedTexts::make()->handle(['How do I pay it?'], EmbeddingPurpose::Query);
+            $this->fail('The provider error was not thrown.');
+        } catch (AiProviderUnavailableException|AiProviderTimeoutException $exception) {
+            $this->assertInstanceOf($expected, $exception);
+            $this->assertSame($error, $exception->getPrevious());
+        }
+    }
+
+    /**
+     * @return array<string, array{Throwable, class-string<Throwable>}>
+     */
+    public static function providerErrors(): array
+    {
+        return [
+            'no connection or too slow' => [ProviderConnectionException::forProvider('voyageai'), AiProviderTimeoutException::class],
+            'a rate limit' => [RateLimitedException::forProvider('voyageai'), AiProviderUnavailableException::class],
+            'another error' => [new AiException('The provider failed.'), AiProviderUnavailableException::class],
+        ];
+    }
+
+    #[Test]
+    public function a_response_with_a_vector_too_few_is_refused(): void
+    {
+        Embeddings::fake([[FakeVectors::vector([1, 0])]]);
+
+        $this->expectException(AiProviderUnavailableException::class);
+
+        EmbedTexts::make()->handle(['Settle an unpaid trip', 'Cancel a trip as a rider'], EmbeddingPurpose::Document);
+    }
+
+    #[Test]
+    public function a_vector_with_the_wrong_number_of_dimensions_is_refused(): void
+    {
+        Embeddings::fake([[FakeVectors::vector([1, 0], 512)]]);
+
+        try {
+            EmbedTexts::make()->handle(['Settle an unpaid trip'], EmbeddingPurpose::Document);
+            $this->fail('The wrong vector was accepted.');
+        } catch (AiProviderUnavailableException $exception) {
+            $this->assertSame('The vector at index 0 has 512 numbers, not 1024.', $exception->getPrevious()?->getMessage());
+        }
+    }
+
+    /**
+     * @param  class-string<Throwable>  $exception
+     * @param  non-empty-string  $message
+     * @param  list<string>  $texts
+     */
+    private function assertRefusedBeforeTheRequest(string $exception, string $message, array $texts): void
+    {
+        FakeVectors::fake(['How do I pay it?' => [1, 0]]);
+
+        try {
+            EmbedTexts::make()->handle($texts, EmbeddingPurpose::Query);
+            $this->fail('The texts were not refused.');
+        } catch (Throwable $thrown) {
+            $this->assertInstanceOf($exception, $thrown);
+            $this->assertStringStartsWith($message, $thrown->getMessage());
+        }
+
+        Embeddings::assertNothingGenerated();
+    }
+}
