@@ -14,6 +14,7 @@ use Modules\Support\Console\EmbedHelpArticlesCommand;
 use Modules\Support\Console\HelpArticlesStatusCommand;
 use Modules\Support\Console\ImportHelpArticlesCommand;
 use Modules\Support\Console\PruneConversationsCommand;
+use Modules\Support\Console\SearchHelpArticlesCommand;
 use Modules\Support\Console\TriageCommand;
 use Modules\Support\Conversations\SupportConversationStore;
 use Modules\Support\Evals\AssistantEval;
@@ -39,9 +40,10 @@ class SupportServiceProvider extends ServiceProvider
         $this->limitSupportRequests();
         $this->limitDrafts();
         $this->limitTriages();
+        $this->limitArticleSearches();
 
         if ($this->app->runningInConsole()) {
-            $this->commands([ConversationCommand::class, DraftSetCommand::class, EmbedHelpArticlesCommand::class, HelpArticlesStatusCommand::class, ImportHelpArticlesCommand::class, PruneConversationsCommand::class, TriageCommand::class]);
+            $this->commands([ConversationCommand::class, DraftSetCommand::class, EmbedHelpArticlesCommand::class, HelpArticlesStatusCommand::class, ImportHelpArticlesCommand::class, PruneConversationsCommand::class, SearchHelpArticlesCommand::class, TriageCommand::class]);
             $this->app->make(EvalRegistry::class)->register(TriageEval::class);
             $this->app->make(EvalRegistry::class)->register(AssistantEval::class);
             $this->app->make(EvalRegistry::class)->register(ConversationEval::class);
@@ -110,6 +112,17 @@ class SupportServiceProvider extends ServiceProvider
     {
         RateLimiter::for('support-triages', fn (Request $request): Limit => Limit::perHour(
             (int) config('support.triage.rate_limit_per_hour'),
+        )->by((string) $request->user()?->getAuthIdentifier()));
+    }
+
+    /**
+     * One user searches the help articles `support.articles.search.rate_limit_per_hour` times an hour at most, in
+     * the three apps together. Each search that is not in the cache is a request to the embedding model.
+     */
+    private function limitArticleSearches(): void
+    {
+        RateLimiter::for('support-article-searches', fn (Request $request): Limit => Limit::perHour(
+            (int) config('support.articles.search.rate_limit_per_hour'),
         )->by((string) $request->user()?->getAuthIdentifier()));
     }
 }

@@ -2,6 +2,7 @@
 
 use Modules\Support\Http\Controllers\ChatController;
 use Modules\Support\Http\Controllers\ConversationsController;
+use Modules\Support\Http\Controllers\HelpArticlesController;
 use Modules\Support\Http\Controllers\QuestionsController;
 use Modules\Support\Http\Controllers\SupportRequestsController;
 
@@ -33,4 +34,17 @@ Route::middleware(['user-app', 'throttle:support-conversations'])->group(functio
  */
 Route::middleware(['user-app', 'throttle:support-requests'])->group(function () {
     Route::post('support/requests', [SupportRequestsController::class, 'store'])->name('support.requests.store');
+});
+
+/**
+ * A rider searches the help articles by meaning, and reads one article (ADR 0033). The channel of the credential
+ * selects the audiences. A search is a request to the embedding model, so it has its own limit; the three apps share
+ * it. The read of one article makes no request to the AI provider, so it has no limit of its own.
+ */
+Route::middleware(['user-app', 'throttle:support-article-searches'])->group(function () {
+    Route::get('support/articles', [HelpArticlesController::class, 'index'])->name('support.articles.index');
+});
+
+Route::middleware('user-app')->group(function () {
+    Route::get('support/articles/{slug}', [HelpArticlesController::class, 'show'])->where('slug', '[a-z0-9-]+')->name('support.articles.show');
 });

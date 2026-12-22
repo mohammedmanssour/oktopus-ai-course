@@ -37,6 +37,11 @@ return [
             'cache' => false,
             'store' => env('CACHE_STORE', 'database'),
             'individually' => true,
+
+            // The seconds that the vector of a query stays in the cache (EmbeddingPurpose::Query, ADR 0033). The
+            // key is a hash of the model, the dimensions, the options, and the text, so a change of the model
+            // makes new keys: this lifetime is a storage decision only. The cache holds the vector, not the text.
+            'query_seconds' => (int) env('AI_EMBEDDING_QUERY_CACHE_SECONDS', 60 * 60 * 24 * 7),
         ],
     ],
 

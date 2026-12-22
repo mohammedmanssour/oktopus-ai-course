@@ -304,6 +304,10 @@ _Avoid_: Array (for this meaning), tensor
 A number for how near two vectors are in direction: the cosine of the angle between them. 1 is the same direction, and 0 is no relation. It is a rank: compare it only with a similarity of the same embedding model and the same input type.
 _Avoid_: Score (alone), relevance, distance (distance is 1 minus the similarity)
 
+**Minimum similarity**:
+The lowest similarity of a help article that a search returns. Below it, the search returns no article. It is measured from the scores of real questions for one embedding model and one set of articles, and it is measured again when one of them changes.
+_Avoid_: Threshold (alone), cutoff, confidence
+
 **Token**:
 The unit in which a model reads and writes text, and in which the AI provider bills: a part of a word. The input tokens are what the model read; the output tokens are what it wrote.
 _Avoid_: Word, character (for the billed unit)
