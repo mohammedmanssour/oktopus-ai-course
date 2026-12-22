@@ -22,7 +22,9 @@ class ChatController extends Controller
      * and `tokensLeftToday`. No part names the model.
      *
      * The checks run before the stream: a trip of another user and a missing trip give 404, and a user at the budget
-     * gets 429, as on the questions route. After the status 200, an error of the AI provider is one `error` part with
+     * gets 429, as on the questions route. A `conversation_id` must name a conversation of the user in this app: a
+     * conversation of a different user, of the other app, a deleted one, and an unknown id give the same 404 (ADR
+     * 0027). After the status 200, an error of the AI provider is one `error` part with
      * the text "An error occurred.", and the stream ends.
      *
      * A user who closes the stream stops the run. Each step that ended is in the daily token budget of the user.

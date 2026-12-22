@@ -18,7 +18,6 @@ use Modules\Support\Exceptions\ConversationBusyException;
 use Modules\Support\Exceptions\ConversationFullException;
 use Modules\Support\Exceptions\TokenBudgetExceededException;
 use Modules\Support\Jobs\SummarizeConversationJob;
-use Modules\Support\Models\StoredConversation;
 use Modules\Support\Streaming\SupportChatProtocol;
 use Modules\Users\Enums\Channel;
 use Modules\Users\Models\User;
@@ -35,7 +34,8 @@ use Throwable;
  *
  * The sequence is the contract. Each check runs before the stream exists, so the route can answer with a status and the
  * model gets no request:
- * 1. An unknown conversation throws ModelNotFoundException: 404.
+ * 1. A conversation that is not a conversation of this user in this app throws ModelNotFoundException: 404 (ADR
+ *    0027). A conversation of a different user, of the other app, a deleted one, and an unknown id get the same 404.
  * 2. A conversation with a run in progress throws ConversationBusyException: 409 `conversation_busy`. The lock comes
  *    before the read of the history, so the history has each turn of the run that held it.
  * 3. PrepareQuestion: a trip of another user (404), a full conversation (409 `conversation_full`), and a user at the
@@ -85,7 +85,7 @@ class StreamQuestion
         bool $countBudget = true,
         bool $queueSummary = true,
     ): StreamableAgentResponse {
-        $stored = $question->conversation_id === null ? null : StoredConversation::query()->findOrFail($question->conversation_id);
+        $stored = $question->conversation_id === null ? null : LoadConversation::make()->find($user, $channel, $question->conversation_id);
         $lock = $stored === null ? null : ConversationLock::take($stored->id);
 
         try {

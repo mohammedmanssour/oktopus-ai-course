@@ -2,6 +2,7 @@
 
 namespace Modules\Support\Tests\Unit\Actions;
 
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Ai\Messages\AssistantMessage;
 use Laravel\Ai\Messages\Message;
@@ -11,14 +12,61 @@ use Modules\Support\Models\ConversationSummary;
 use Modules\Support\Models\StoredConversation;
 use Modules\Support\Tests\Support\StoresTurns;
 use Modules\Trips\Models\Trip;
+use Modules\Users\Enums\Channel;
 use Modules\Users\Models\User;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
 class LoadConversationTest extends TestCase
 {
     use RefreshDatabase,
         StoresTurns;
+
+    #[Test]
+    public function find_gives_the_conversation_of_the_user_in_the_app(): void
+    {
+        $user = User::factory()->create();
+        $stored = StoredConversation::factory()->ownedBy($user)->create();
+
+        $this->assertTrue(LoadConversation::make()->find($user, Channel::UserApp, $stored->id)->is($stored));
+    }
+
+    #[Test]
+    #[TestWith(['a different user'])]
+    #[TestWith(['the other app'])]
+    #[TestWith(['a deleted conversation'])]
+    #[TestWith(['an unknown id'])]
+    public function find_gives_the_same_not_found_for_each_conversation_that_is_not_a_conversation_of_the_user_in_the_app(string $case): void
+    {
+        $omar = User::factory()->create();
+        $yusuf = User::factory()->create();
+        $stored = StoredConversation::factory()->ownedBy($omar)->create();
+
+        [$user, $channel, $id] = match ($case) {
+            'a different user' => [$yusuf, Channel::UserApp, $stored->id],
+            'the other app' => [$omar, Channel::DriverApp, $stored->id],
+            'a deleted conversation' => [$omar, Channel::UserApp, tap($stored->id, fn () => $stored->delete())],
+            'an unknown id' => [$omar, Channel::UserApp, '019b2f61-0c4e-7a3b-9e11-5d2a7c8b4f77'],
+            default => $this->fail("No case {$case}."),
+        };
+
+        $this->expectException(ModelNotFoundException::class);
+
+        LoadConversation::make()->find($user, $channel, $id);
+    }
+
+    #[Test]
+    public function the_background_entry_reads_a_conversation_by_its_id_and_gives_null_for_a_deleted_one(): void
+    {
+        $stored = StoredConversation::factory()->create();
+
+        $this->assertTrue(LoadConversation::make()->findForBackground($stored->id)?->is($stored));
+
+        $stored->delete();
+
+        $this->assertNull(LoadConversation::make()->findForBackground($stored->id));
+    }
 
     #[Test]
     public function the_history_has_each_prompt_each_assistant_message_with_its_tool_calls_and_each_tool_result_in_sequence(): void
