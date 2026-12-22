@@ -7,11 +7,11 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Support\Facades\Log;
+use Modules\Ai\Exceptions\AiProviderTimeoutException;
+use Modules\Ai\Exceptions\AiProviderUnavailableException;
 use Modules\Ai\Support\AiQueue;
 use Modules\Support\Actions\LoadConversation;
 use Modules\Support\Actions\SummarizeConversation;
-use Modules\Support\Exceptions\AiProviderTimeoutException;
-use Modules\Support\Exceptions\AiProviderUnavailableException;
 use Throwable;
 
 /**

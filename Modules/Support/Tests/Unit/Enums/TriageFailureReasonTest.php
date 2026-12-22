@@ -3,9 +3,9 @@
 namespace Modules\Support\Tests\Unit\Enums;
 
 use LogicException;
+use Modules\Ai\Exceptions\AiProviderTimeoutException;
+use Modules\Ai\Exceptions\AiProviderUnavailableException;
 use Modules\Support\Enums\TriageFailureReason;
-use Modules\Support\Exceptions\AiProviderTimeoutException;
-use Modules\Support\Exceptions\AiProviderUnavailableException;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 

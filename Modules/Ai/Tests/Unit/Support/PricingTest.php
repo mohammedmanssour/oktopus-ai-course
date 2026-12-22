@@ -86,6 +86,47 @@ class PricingTest extends TestCase
     }
 
     #[Test]
+    public function an_embedding_request_costs_its_input_tokens_at_the_one_price_of_the_embedding_model(): void
+    {
+        $pricing = new Pricing([], ['voyage-4' => ['input' => 0.06, 'read_on' => '2026-12-22']]);
+
+        $this->assertTrue($pricing->knowsEmbeddingModel('voyage-4'));
+        // 16,450 tokens at $0.06 for one million.
+        $this->assertEqualsWithDelta(0.000987, $pricing->embeddingCost('voyage-4', 16_450), 1e-12);
+        $this->assertSame(0.0, $pricing->embeddingCost('voyage-4', 0));
+    }
+
+    #[Test]
+    public function an_embedding_model_that_is_not_in_the_table_has_no_price_and_no_cost(): void
+    {
+        $pricing = new Pricing(['claude-sonnet-5-5' => self::Sonnet], ['voyage-4' => ['input' => 0.06, 'read_on' => '2026-12-22']]);
+
+        $this->assertFalse($pricing->knowsEmbeddingModel('voyage-4-large'));
+        $this->assertFalse($pricing->knowsEmbeddingModel('claude-sonnet-5-5'));
+        $this->assertFalse($pricing->knows('voyage-4'));
+
+        $this->expectException(ModelPriceUnknownException::class);
+        $this->expectExceptionMessage('No price is known for the model voyage-4-large.');
+
+        $pricing->embeddingCost('voyage-4-large', 100);
+    }
+
+    #[Test]
+    public function each_embedding_model_of_the_price_table_has_a_price_and_the_date_it_was_read(): void
+    {
+        $models = (require __DIR__.'/../../../config/prices.php')['embedding_models'];
+        $pricing = new Pricing([], $models);
+
+        $this->assertNotEmpty($models);
+
+        foreach ($models as $model => $price) {
+            $this->assertTrue($pricing->knowsEmbeddingModel($model));
+            $this->assertGreaterThan(0, $price['input'], $model);
+            $this->assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2}$/', $price['read_on'], $model);
+        }
+    }
+
+    #[Test]
     public function a_model_without_its_cache_prices_has_no_price(): void
     {
         // A price table of Module 4, before the cache prices existed.

@@ -14,15 +14,20 @@ use Modules\Ai\Exceptions\ModelPriceUnknownException;
  * are parts of it. So the cost takes the input tokens and the two parts, and the price of an input token applies to
  * the rest. An AI provider that reports no cache counts gives null, and the cost is the cost with two prices.
  *
- * The table is the one place in Oktopus that knows a price. The evals, the conversation command, and the daily
- * budget (BudgetTokens) use it; Module 28 reads the same table for the cost report of each AI feature.
+ * An embedding model has one price, for an input token (embeddingCost()). It has its own table, because a text
+ * model needs its four prices and an embedding model has one (ADR 0031).
+ *
+ * The table is the one place in Oktopus that knows a price. The evals, the conversation command, the daily
+ * budget (BudgetTokens), and the embeddings (EmbedTexts) use it; Module 28 reads the same table for the cost
+ * report of each AI feature.
  */
 final class Pricing
 {
     /**
      * @param  array<string, array{input: float|int, output: float|int, cache_read: float|int, cache_write: float|int, read_on: string}>  $models  by model name: USD for one million tokens of each kind, and the date the prices were read
+     * @param  array<string, array{input: float|int, read_on: string}>  $embeddingModels  by embedding model name: USD for one million input tokens, and the date the price was read
      */
-    public function __construct(private readonly array $models) {}
+    public function __construct(private readonly array $models, private readonly array $embeddingModels = []) {}
 
     /**
      * True when the table has the four prices of the model.
@@ -86,5 +91,27 @@ final class Pricing
     public function costOf(string $model, TextUsage $usage): float
     {
         return $this->cost($model, $usage->inputTokens, $usage->outputTokens, $usage->cacheReadInputTokens, $usage->cacheWriteInputTokens);
+    }
+
+    /**
+     * True when the table has the price of the embedding model.
+     */
+    public function knowsEmbeddingModel(string $model): bool
+    {
+        return isset($this->embeddingModels[$model]['input']);
+    }
+
+    /**
+     * The cost in USD of the input tokens of one embedding request.
+     *
+     * @throws ModelPriceUnknownException when the table has no price for the embedding model
+     */
+    public function embeddingCost(string $model, int $tokens): float
+    {
+        if (! $this->knowsEmbeddingModel($model)) {
+            throw ModelPriceUnknownException::forModel($model);
+        }
+
+        return $tokens * (float) $this->embeddingModels[$model]['input'] / 1_000_000;
     }
 }

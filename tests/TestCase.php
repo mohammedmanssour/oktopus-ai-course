@@ -9,6 +9,7 @@ use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Laravel\Ai\Contracts\Agent;
+use Laravel\Ai\Embeddings;
 use Modules\Shared\Support\Money;
 use Modules\Support\Agents\ConversationSummaryAgent;
 use Modules\Support\Agents\SupportAgent;
@@ -36,6 +37,7 @@ abstract class TestCase extends BaseTestCase
         parent::setUp();
         Http::preventStrayRequests();
         $this->preventStrayPrompts();
+        $this->preventStrayEmbeddings();
     }
 
     /**
@@ -46,6 +48,16 @@ abstract class TestCase extends BaseTestCase
         foreach (self::Agents as $agent) {
             $agent::fake()->preventStrayPrompts();
         }
+    }
+
+    /**
+     * Gives the embeddings a fake with no response, which refuses each request. The default fake of the SDK returns
+     * random vectors: a test that forgets its fake would pass or fail by chance. A test that needs vectors calls
+     * FakeVectors::fake() or Embeddings::fake() again; that call replaces this one.
+     */
+    protected function preventStrayEmbeddings(): void
+    {
+        Embeddings::fake()->preventStrayEmbeddings();
     }
 
     /**

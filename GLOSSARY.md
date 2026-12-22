@@ -281,12 +281,28 @@ The first eight support requests of the demo data. A change of the instructions 
 _Avoid_: Test set, samples
 
 **AI provider**:
-An outside service that runs a model and answers a prompt: Anthropic. The app reaches it only through the Laravel AI SDK.
+An outside service that runs a model: Anthropic for the text models, and VoyageAI for the embedding model. The app reaches each one only through the Laravel AI SDK.
 _Avoid_: LLM vendor, AI service, the AI
 
 **Model**:
 One program of an AI provider that writes text from text, with its own name, price and speed. The app names the model it uses in its configuration.
 _Avoid_: LLM (as a domain term), engine, bot
+
+**Embedding**:
+A list of numbers that an embedding model makes from a text, so that texts with a similar meaning get numbers that point in a similar direction. An embedding is a vector. Oktopus makes each embedding with one model and one number of dimensions.
+_Avoid_: Encoding, vectorization (for the result)
+
+**Embedding model**:
+A model that reads a text and returns its embedding. It writes no text and has no instructions or tools, and the AI provider bills its input tokens only. A vector of one embedding model has no meaning next to a vector of a different embedding model.
+_Avoid_: Encoder, embedder
+
+**Vector**:
+A list of numbers with a fixed length, the number of dimensions. In Oktopus, a vector is the embedding of a text, with 1,024 dimensions.
+_Avoid_: Array (for this meaning), tensor
+
+**Similarity**:
+A number for how near two vectors are in direction: the cosine of the angle between them. 1 is the same direction, and 0 is no relation. It is a rank: compare it only with a similarity of the same embedding model and the same input type.
+_Avoid_: Score (alone), relevance, distance (distance is 1 minus the similarity)
 
 **Token**:
 The unit in which a model reads and writes text, and in which the AI provider bills: a part of a word. The input tokens are what the model read; the output tokens are what it wrote.

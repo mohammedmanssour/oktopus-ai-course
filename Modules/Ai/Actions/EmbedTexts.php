@@ -1,0 +1,122 @@
+<?php
+
+namespace Modules\Ai\Actions;
+
+use Illuminate\Http\Client\RequestException;
+use InvalidArgumentException;
+use Laravel\Ai\Embeddings;
+use Laravel\Ai\Exceptions\AiException;
+use Laravel\Ai\Exceptions\ProviderConnectionException;
+use Lorisleiva\Actions\Concerns\AsFake;
+use Lorisleiva\Actions\Concerns\AsObject;
+use Modules\Ai\Data\EmbeddedTextsData;
+use Modules\Ai\Enums\EmbeddingPurpose;
+use Modules\Ai\Exceptions\AiProviderTimeoutException;
+use Modules\Ai\Exceptions\AiProviderUnavailableException;
+use Modules\Ai\Exceptions\ModelPriceUnknownException;
+use Modules\Ai\Support\Pricing;
+use UnexpectedValueException;
+
+/**
+ * Makes the embeddings of a list of texts: one vector for each text, in one request (ADR 0031). Each embedding of
+ * Oktopus comes from this action, so each one has the same provider, model, and number of dimensions.
+ *
+ * - The provider is ai.default_for_embeddings, and the model and the dimensions are in its configuration. The
+ *   call names the three. It gives no list of providers: a vector of a second provider has no meaning next to
+ *   the vectors of the first, so a failover is not permitted.
+ * - The purpose sets the input type and the timeout (EmbeddingPurpose).
+ * - An empty list and an empty text are refused before the request. A model with no price is refused before the
+ *   request too: each request of Oktopus has a cost.
+ * - A provider that is down or refuses becomes AiProviderUnavailableException, and a provider that is too slow
+ *   or cannot be reached becomes AiProviderTimeoutException. So is a response with the wrong count of vectors
+ *   or of numbers: a wrong vector must not reach a table.
+ *
+ * Each request writes one log line (LogEmbeddingRequests).
+ */
+class EmbedTexts
+{
+    use AsFake,
+        AsObject;
+
+    public function __construct(private readonly Pricing $pricing) {}
+
+    /**
+     * @param  list<string>  $texts
+     *
+     * @throws InvalidArgumentException when the list or a text is empty
+     * @throws ModelPriceUnknownException when the price table has no price for the embedding model
+     * @throws AiProviderUnavailableException when the AI provider failed, refused, or returned wrong vectors
+     * @throws AiProviderTimeoutException when the AI provider did not answer in time, or could not be reached
+     */
+    public function handle(array $texts, EmbeddingPurpose $purpose): EmbeddedTextsData
+    {
+        $this->refuseEmptyTexts($texts);
+
+        $provider = (string) config('ai.default_for_embeddings');
+        $model = (string) config("ai.providers.{$provider}.models.embeddings.default");
+        $dimensions = (int) config("ai.providers.{$provider}.models.embeddings.dimensions");
+
+        if (! $this->pricing->knowsEmbeddingModel($model)) {
+            throw ModelPriceUnknownException::forModel($model);
+        }
+
+        try {
+            $response = Embeddings::for($texts)
+                ->dimensions($dimensions)
+                ->timeout($purpose->timeoutSeconds())
+                ->withProviderOptions($purpose->providerOptions())
+                ->generate($provider, $model);
+        } catch (ProviderConnectionException $exception) {
+            throw new AiProviderTimeoutException($exception);
+        } catch (AiException|RequestException $exception) {
+            throw new AiProviderUnavailableException($exception);
+        }
+
+        $vectors = array_values($response->embeddings);
+        $this->refuseWrongVectors($vectors, count($texts), $dimensions);
+
+        return EmbeddedTextsData::fromArray([
+            'vectors' => $vectors,
+            'model' => $model,
+            'dimensions' => $dimensions,
+            'tokens' => $response->usage->inputTokens,
+            'cost_usd' => $this->pricing->embeddingCost($model, $response->usage->inputTokens),
+        ]);
+    }
+
+    /**
+     * @param  list<string>  $texts
+     */
+    private function refuseEmptyTexts(array $texts): void
+    {
+        if ($texts === []) {
+            throw new InvalidArgumentException('Give at least one text to embed.');
+        }
+
+        foreach ($texts as $index => $text) {
+            if (trim($text) === '') {
+                throw new InvalidArgumentException("The text at index {$index} is empty. An empty text has no meaning to embed.");
+            }
+        }
+    }
+
+    /**
+     * @param  array<int, array<float>>  $vectors
+     */
+    private function refuseWrongVectors(array $vectors, int $texts, int $dimensions): void
+    {
+        if (count($vectors) !== $texts) {
+            throw new AiProviderUnavailableException(new UnexpectedValueException(
+                sprintf('The AI provider returned %d vectors for %d texts.', count($vectors), $texts),
+            ));
+        }
+
+        foreach ($vectors as $index => $vector) {
+            if (count($vector) !== $dimensions) {
+                throw new AiProviderUnavailableException(new UnexpectedValueException(
+                    sprintf('The vector at index %d has %d numbers, not %d.', $index, count($vector), $dimensions),
+                ));
+            }
+        }
+    }
+}

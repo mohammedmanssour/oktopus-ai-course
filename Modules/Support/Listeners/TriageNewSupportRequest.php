@@ -6,6 +6,8 @@ use Illuminate\Broadcasting\BroadcastException;
 use Illuminate\Contracts\Queue\ShouldQueueAfterCommit;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\MaxAttemptsExceededException;
+use Modules\Ai\Exceptions\AiProviderTimeoutException;
+use Modules\Ai\Exceptions\AiProviderUnavailableException;
 use Modules\Ai\Support\AiQueue;
 use Modules\Support\Actions\StoreFailedTriage;
 use Modules\Support\Actions\TriageSupportRequest;
@@ -16,8 +18,6 @@ use Modules\Support\Events\SupportRequestBroadcast;
 use Modules\Support\Events\SupportRequestCreated;
 use Modules\Support\Events\SupportRequestNeedsAHuman;
 use Modules\Support\Events\UrgentSupportRequest;
-use Modules\Support\Exceptions\AiProviderTimeoutException;
-use Modules\Support\Exceptions\AiProviderUnavailableException;
 use Throwable;
 
 /**

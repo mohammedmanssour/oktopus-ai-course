@@ -1,6 +1,6 @@
 <?php
 
-namespace Modules\Support\Exceptions;
+namespace Modules\Ai\Exceptions;
 
 use Modules\Shared\Exceptions\HTTPException;
 use Throwable;
