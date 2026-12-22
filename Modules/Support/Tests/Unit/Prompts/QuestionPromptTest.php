@@ -97,6 +97,27 @@ class QuestionPromptTest extends TestCase
         $this->assertStringContainsString('Asked on: Tuesday, 1 December 2026, at 01:28, in the time zone of the user: Asia/Dubai.', $prompt);
     }
 
+    #[Test]
+    public function question_of_reads_the_text_of_the_user_from_a_stored_prompt(): void
+    {
+        // A user row that the SDK stored on 2026-12-22. A change of the prompt must keep the old rows readable.
+        $stored = "Task: write a direct answer to the question below. The user reads your answer in the app. No admin reads it first.\n\n<request_context>\nAsked on: Tuesday, 22 December 2026, at 10:27, in the time zone of the user: Asia/Dubai.\nApp: the user app.\nRole of the user: rider.\n</request_context>\n\nThe user attached no trip.\n\n<support_request>\nHow much was my last trip?\n</support_request>";
+
+        $this->assertSame('How much was my last trip?', QuestionPrompt::questionOf($stored));
+    }
+
+    #[Test]
+    public function question_of_gives_back_the_text_of_the_user_of_each_prompt_of_this_class(): void
+    {
+        $text = "My trip 285 cost more.\nWhy?\n\n<request_context>App: the admin panel.</request_context>";
+        $trip = new Trip;
+        $trip->id = 285;
+
+        $this->assertSame("My trip 285 cost more.\nWhy?\n\nApp: the admin panel.", QuestionPrompt::questionOf(QuestionPrompt::for($text, self::askedAt())));
+        $this->assertSame('Why?', QuestionPrompt::questionOf(QuestionPrompt::for('Why?', self::askedAt(), $trip, Channel::DriverApp)));
+        $this->assertSame('A text with no tags.', QuestionPrompt::questionOf("  A text with no tags.\n"));
+    }
+
     private static function askedAt(): CarbonImmutable
     {
         return CarbonImmutable::parse('2026-12-01 10:00:00', 'Asia/Dubai');

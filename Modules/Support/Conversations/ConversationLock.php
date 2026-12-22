@@ -14,6 +14,9 @@ use Modules\Support\Exceptions\ConversationBusyException;
  * The caller takes the lock before it reads the history: a history read before the lock can miss the turn of the
  * run that holds it. The caller releases the lock when the stream ends, for each reason. The lifetime is the last
  * guard, for a process that stops before it releases: it is above the worst case of a run, 5 steps of 20 seconds.
+ *
+ * isHeld() tells a reader that a run is in progress, without the lock: the transcript gives it as `is_running`, and
+ * the client polls until the run ends (ADR 0028).
  */
 final class ConversationLock
 {
@@ -35,6 +38,17 @@ final class ConversationLock
         }
 
         return new self($lock);
+    }
+
+    /**
+     * True while a run of the conversation holds the lock.
+     */
+    public static function isHeld(string $conversationId): bool
+    {
+        $lock = Cache::lock(self::key($conversationId), self::Seconds);
+        assert($lock instanceof \Illuminate\Cache\Lock);
+
+        return $lock->isLocked();
     }
 
     /**

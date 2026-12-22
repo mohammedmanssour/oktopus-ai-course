@@ -32,6 +32,7 @@ class SupportServiceProvider extends ServiceProvider
         $this->loadMigrationsFrom(module_path($this->moduleName, 'database/migrations'));
 
         $this->limitQuestions();
+        $this->limitConversationReads();
         $this->limitSupportRequests();
         $this->limitDrafts();
         $this->limitTriages();
@@ -62,6 +63,18 @@ class SupportServiceProvider extends ServiceProvider
     {
         RateLimiter::for('support-questions', fn (Request $request): Limit => Limit::perHour(
             (int) config('support.questions.rate_limit_per_hour'),
+        )->by((string) $request->user()?->getAuthIdentifier()));
+    }
+
+    /**
+     * One user reads the stored conversations `support.conversations.rate_limit_per_hour` times an hour at most:
+     * the list, a transcript, and a deletion. The reads cost no tokens, but each one reads the database, and the page
+     * polls the transcript while a run is in progress. The two apps share the limit.
+     */
+    private function limitConversationReads(): void
+    {
+        RateLimiter::for('support-conversations', fn (Request $request): Limit => Limit::perHour(
+            (int) config('support.conversations.rate_limit_per_hour'),
         )->by((string) $request->user()?->getAuthIdentifier()));
     }
 

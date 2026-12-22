@@ -1,6 +1,7 @@
 <?php
 
 use Modules\Support\Http\Controllers\ChatController;
+use Modules\Support\Http\Controllers\ConversationsController;
 use Modules\Support\Http\Controllers\QuestionsController;
 use Modules\Support\Http\Controllers\SupportRequestsController;
 
@@ -12,6 +13,17 @@ use Modules\Support\Http\Controllers\SupportRequestsController;
 Route::middleware(['user-app', 'throttle:support-questions'])->group(function () {
     Route::post('support/questions', [QuestionsController::class, 'store'])->name('support.questions.store');
     Route::post('support/chat', ChatController::class)->name('support.chat');
+});
+
+/**
+ * A rider reads the stored conversations of the user app: the list, a transcript, and the deletion (ADR 0028). The
+ * routes make no request to the AI provider, so they have their own limit, above the limit of the questions: the page
+ * polls the transcript while a run is in progress. The binding of `{conversation}` is the check of ADR 0027.
+ */
+Route::middleware(['user-app', 'throttle:support-conversations'])->group(function () {
+    Route::get('support/conversations', [ConversationsController::class, 'index'])->name('support.conversations.index');
+    Route::get('support/conversations/{conversation}', [ConversationsController::class, 'show'])->whereUuid('conversation')->name('support.conversations.show');
+    Route::delete('support/conversations/{conversation}', [ConversationsController::class, 'destroy'])->whereUuid('conversation')->name('support.conversations.destroy');
 });
 
 /**

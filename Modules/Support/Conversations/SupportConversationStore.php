@@ -2,6 +2,7 @@
 
 namespace Modules\Support\Conversations;
 
+use Illuminate\Contracts\Pagination\CursorPaginator;
 use Laravel\Ai\Messages\Message;
 use Laravel\Ai\Storage\DatabaseConversationStore;
 
@@ -19,6 +20,9 @@ use Laravel\Ai\Storage\DatabaseConversationStore;
  * after its first step. A run that failed before its first step writes no row. The ids are UUIDv7, so the sequence
  * of the ids is the sequence of the turns. StoredRowFormTest holds the form of the rows that this class reads: run it
  * after each upgrade of the SDK.
+ *
+ * transcriptPage() reads the rows for the client, the newest first, a page at a time (Transcript, ADR 0028). The
+ * history and the transcript come from the same rows.
  */
 class SupportConversationStore extends DatabaseConversationStore
 {
@@ -49,5 +53,19 @@ class SupportConversationStore extends DatabaseConversationStore
         }
 
         return $messages;
+    }
+
+    /**
+     * One page of the rows of the conversation, the newest first, with a cursor for the older rows. A turn is two
+     * rows, so a page of an even number of rows never cuts a turn.
+     *
+     * @return CursorPaginator<int, object{id: string, role: string, content: string, steps: string, status: string, created_at: string}>
+     */
+    public function transcriptPage(string $conversationId, int $rows, ?string $cursor = null): CursorPaginator
+    {
+        return $this->table($this->messagesTable())
+            ->where('conversation_id', $conversationId)
+            ->orderByDesc('id')
+            ->cursorPaginate($rows, ['*'], 'cursor', $cursor);
     }
 }

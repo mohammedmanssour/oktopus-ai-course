@@ -10,7 +10,7 @@ use Modules\Ai\Context\Turns;
 use Modules\Support\Conversations\CheckedNotes;
 use Modules\Support\Conversations\ConversationNote;
 use Modules\Support\Enums\NoteSource;
-use Modules\Support\Prompts\ConversationSummaryPrompt;
+use Modules\Support\Prompts\QuestionPrompt;
 
 /**
  * Checks the source of each note that the summary agent proposes, against the messages of its turn (ADR
@@ -143,7 +143,7 @@ final class CheckConversationNotes
     {
         foreach ($messages as $message) {
             if (Turns::starts($message)) {
-                return ConversationSummaryPrompt::question((string) $message->content);
+                return QuestionPrompt::questionOf((string) $message->content);
             }
         }
 

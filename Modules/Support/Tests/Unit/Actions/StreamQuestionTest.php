@@ -295,7 +295,7 @@ class StreamQuestionTest extends TestCase
     }
 
     #[Test]
-    public function the_lock_is_free_after_a_client_closes_the_stream_and_the_turn_is_not_stored(): void
+    public function the_lock_is_free_when_the_parts_stop_before_the_last_event_and_no_turn_is_stored(): void
     {
         $user = User::factory()->create();
         $stored = StoredConversation::factory()->ownedBy($user)->create();
@@ -304,7 +304,7 @@ class StreamQuestionTest extends TestCase
         $protocol = (fn (): ?StreamProtocol => $this->protocol)->call($stream);
         $this->assertInstanceOf(SupportChatProtocol::class, $protocol);
 
-        // The response reads the parts of the protocol. A closed connection destroys the generator after the first part.
+        // A process that stops destroys the generator of the parts after the first part. A client that leaves does not (ChatControllerTest).
         $parts = (fn (): Generator => $this->parts($stream))->call($protocol);
         $this->assertSame('start', $parts->current()['type']);
         $this->assertSame(['conversationId' => $stored->id], $parts->current()['messageMetadata']);

@@ -10,6 +10,7 @@ use Modules\Ai\Context\ContextSizes;
 use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Enums\SupportTask;
 use Modules\Support\Exceptions\ConversationFullException;
+use Modules\Support\Prompts\QuestionPrompt;
 use Modules\Users\Enums\Channel;
 use Modules\Users\Models\User;
 
@@ -25,6 +26,9 @@ use Modules\Users\Models\User;
  * Before a turn, the size is an estimate from the characters of the first step (ContextEstimate): the AI provider
  * counts the tokens only after the step. The estimate measures the history after compaction (SupportAgent::
  * compaction()), as the first step sends it. After a turn, the size is a real count (shareAfter()).
+ *
+ * A client that loads a conversation gets the same state before its next turn (stateBefore()): the estimate with an
+ * empty question. A question adds its own text, up to 1,000 characters.
  */
 final class ContextLimit
 {
@@ -77,6 +81,20 @@ final class ContextLimit
         $last = $response->steps->last();
 
         return $last === null ? 0.0 : round(($last->usage->inputTokens + $last->usage->outputTokens) / self::tokens(), 2);
+    }
+
+    /**
+     * The state of a stored conversation before its next turn, for a client that loads it: the estimated share of
+     * the limit, the warning, and the full state. A full conversation can be read. It cannot continue.
+     *
+     * @return array{contextShare: float, isAlmostFull: bool, isFull: bool}
+     */
+    public static function stateBefore(User $user, Channel $channel, Conversation $conversation): array
+    {
+        $estimate = self::estimate($user, $channel, QuestionPrompt::for('', $user->now(), channel: $channel), $conversation);
+        $share = round($estimate / self::tokens(), 2);
+
+        return ['contextShare' => $share, 'isAlmostFull' => self::isAlmostFull($share), 'isFull' => $estimate > self::tokens()];
     }
 
     /**

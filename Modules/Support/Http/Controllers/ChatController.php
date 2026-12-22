@@ -27,7 +27,8 @@ class ChatController extends Controller
      * 0027). After the status 200, an error of the AI provider is one `error` part with
      * the text "An error occurred.", and the stream ends.
      *
-     * A user who closes the stream stops the run. Each step that ended is in the daily token budget of the user.
+     * A user who closes the stream does not stop the run (ADR 0028). The run completes, the conversation stores the
+     * turn, and each step is in the daily token budget of the user. The client reads the turn from the transcript.
      */
     public function __invoke(StoreChatMessageRequest $request): Response
     {

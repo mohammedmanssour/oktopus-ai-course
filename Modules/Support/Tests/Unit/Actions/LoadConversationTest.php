@@ -4,10 +4,13 @@ namespace Modules\Support\Tests\Unit\Actions;
 
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Laravel\Ai\Messages\AssistantMessage;
 use Laravel\Ai\Messages\Message;
 use Laravel\Ai\Messages\ToolResultMessage;
 use Modules\Support\Actions\LoadConversation;
+use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Models\ConversationSummary;
 use Modules\Support\Models\StoredConversation;
 use Modules\Support\Tests\Support\StoresTurns;
@@ -105,6 +108,30 @@ class LoadConversationTest extends TestCase
 
         $this->assertSame([7, 5], [$conversation->turn, $conversation->firstTurn]);
         $this->assertSame(['Question 5?', 'Answer 5.', 'Question 6?', 'Answer 6.'], array_map(fn (Message $message): string => (string) $message->content, $conversation->history));
+    }
+
+    #[Test]
+    public function in_the_history_a_tool_call_of_a_failed_turn_without_a_result_gets_the_result_of_the_sdk(): void
+    {
+        $stored = StoredConversation::factory()->create();
+        $this->storeTurns($stored, 1);
+        // A failed turn as the SDK stores it: the run stopped in a tool call, before the result.
+        foreach ([['user', 'Question 2?', '[]', 'completed'], ['assistant', '', json_encode([['content' => '', 'tool_calls' => [['id' => 'call-2', 'name' => 'LookupTrip', 'arguments' => ['trip_id' => 285]]], 'reasoning' => '', 'replay_blocks' => [], 'provider_tool_calls' => []]]), 'failed']] as [$role, $content, $steps, $status]) {
+            DB::table('agent_conversation_messages')->insert([
+                'id' => (string) Str::uuid7(), 'conversation_id' => $stored->id, 'participant_type' => $stored->participant_type, 'participant_id' => $stored->participant_id,
+                'agent' => SupportAgent::class, 'role' => $role, 'content' => $content, 'attachments' => '[]', 'steps' => $steps, 'usage' => '[]', 'meta' => '[]', 'status' => $status,
+                'created_at' => now(), 'updated_at' => now(),
+            ]);
+        }
+
+        $history = LoadConversation::make()->handle($stored)->history;
+
+        [$question, $call, $result] = array_slice($history, -3);
+        $this->assertSame('Question 2?', $question->content);
+        $this->assertInstanceOf(AssistantMessage::class, $call);
+        $this->assertSame('call-2', $call->toolCalls->sole()->id);
+        $this->assertInstanceOf(ToolResultMessage::class, $result);
+        $this->assertSame(['call-2', 'This tool call was interrupted before a result was recorded, so it may or may not have run.'], [$result->toolResults->sole()->id, $result->toolResults->sole()->text()]);
     }
 
     #[Test]

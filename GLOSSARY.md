@@ -362,7 +362,11 @@ _Avoid_: Step (one request to the AI provider), round, exchange
 
 **History**:
 The messages of the earlier turns of a conversation, as each step of the current turn sends them again: the prompt of each turn, each assistant message with its tool calls, and each tool result. The history comes from the code, never from a client.
-_Avoid_: Memory (Module 17), context (the history is one part of it), transcript
+_Avoid_: Memory (Module 17), context (the history is one part of it), transcript (what the client shows)
+
+**Transcript**:
+The messages of a conversation as the client shows them: the question of the user, each step with its tool calls and their results, the answer, and the status of each turn. It comes from the same stored rows as the history, but it is not the history: the history has the prompt as the model read it, and the transcript has the text that the user wrote.
+_Avoid_: History (what the model reads), chat log, the copy of the client (the client keeps no copy)
 
 **Context limit**:
 The most input tokens of one step of a conversation that Oktopus permits. It comes from the cost that the team accepts for one turn, not from the context window of the model. A turn that starts above it gets the state "conversation full", and a run that grows above it ends with an answer.

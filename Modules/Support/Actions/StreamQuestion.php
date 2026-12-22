@@ -45,11 +45,11 @@ use Throwable;
  * the status: it becomes a part of the stream.
  *
  * The lock is released when the stream ends: in then() after the SDK stored the turn, in catch(), and in the protocol
- * when the client closes the connection. Its lifetime is the last guard (ConversationLock).
+ * when the parts end for a different reason. Its lifetime is the last guard (ConversationLock).
  *
  * The action records no usage. The agent counts its tokens for this user, and RecordStepTokenUsage adds each step
- * to the budget when the step ends. A user who closes the stream ends the run before then(): the steps that ended
- * are in the budget, the log has no line for the answer, and the SDK stores no turn.
+ * to the budget when the step ends. A user who closes the stream does not end the run (SupportChatProtocol, ADR
+ * 0028): the run completes, each step counts, the SDK stores the turn, and the log has the line of the answer.
  *
  * After the last event of the run (then()), the action writes the log lines, gives the protocol the values of the
  * `finish` part, and puts SummarizeConversationJob on the AI queue. `contextShare` is the share of the context limit
@@ -97,7 +97,7 @@ class StreamQuestion
                 $lock = ConversationLock::take($conversation->id);
             }
 
-            $protocol = (new SupportChatProtocol)
+            $protocol = app(SupportChatProtocol::class)
                 ->forConversation($conversation->id)
                 ->whenTheStreamEnds(fn () => $lock->release());
 

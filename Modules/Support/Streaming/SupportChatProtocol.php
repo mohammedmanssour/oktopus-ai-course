@@ -7,6 +7,9 @@ use Generator;
 use Laravel\Ai\Responses\Data\TextUsage;
 use Laravel\Ai\Responses\StreamableAgentResponse;
 use Laravel\Ai\Streaming\Protocols\VercelDataProtocol;
+use ReflectionFunction;
+use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
  * The stream protocol of the chat route: the UI message stream of the Vercel AI SDK, with two things of Oktopus.
@@ -22,9 +25,18 @@ use Laravel\Ai\Streaming\Protocols\VercelDataProtocol;
  * The `start` part has `messageMetadata` with `conversationId`: the id of the stored conversation, which the server
  * made (ADR 0026). The client sends it with the next message. The `id` that `useChat` sends is not read.
  *
- * whenTheStreamEnds() runs a callback when the parts end, for each reason: the last part, an error, or a client that
- * closed the connection (PHP runs the `finally` of a generator when it is destroyed). StreamQuestion releases the
- * lock of the conversation there.
+ * whenTheStreamEnds() runs a callback when the parts end, for each reason: the last part or an error. A client that
+ * closed the connection no longer ends the parts (see below), but a process that stops still destroys the generator,
+ * and PHP runs the `finally` of a generator when it is destroyed. StreamQuestion releases the lock of the
+ * conversation there.
+ *
+ * A run completes after the client leaves (ADR 0028). The SDK stores a turn after the last event of the run, so a run
+ * that stops with the connection loses the turn: the question, the paid steps, and the answer. Octane writes each
+ * part of a generator and stops the generator when a write finds the connection closed. So response() gives Octane
+ * a callback that is not a generator: it reads each part to the end, and writes a part only while the client is
+ * connected. `ignore_user_abort(true)` keeps PHP from ending the request at a write to a closed connection, as it
+ * does without Octane. The worker stays busy to the end of the run, as for a client that reads to the end. The step
+ * limit, the context limit, and the daily token budget give the maximum cost of the run.
  *
  * Without `X-Accel-Buffering: no`, a proxy such as nginx can hold each part, and the client gets the whole stream
  * at the end of the run. The protocol of the SDK does not send the header.
@@ -73,6 +85,58 @@ class SupportChatProtocol extends VercelDataProtocol
             'tokensLeftToday' => $tokensLeftToday,
             'conversation' => ['contextShare' => $contextShare, 'isAlmostFull' => $isAlmostFull],
         ];
+    }
+
+    /**
+     * The response of the SDK, with a callback that reads the run to its end, also after the client left.
+     */
+    public function response(StreamableAgentResponse $response): Response
+    {
+        $stream = parent::response($response);
+        assert($stream instanceof StreamedResponse);
+
+        $send = $stream->getCallback();
+        assert($send instanceof Closure);
+
+        return $stream->setCallback(function () use ($send): void {
+            $ignored = ignore_user_abort(true);
+
+            try {
+                if (! (new ReflectionFunction($send))->isGenerator()) {
+                    // Without Octane, Laravel already wrapped the generator: each write to a closed connection fails, and the run continues.
+                    $send();
+
+                    return;
+                }
+
+                foreach ($send() as $chunk) {
+                    if ($this->clientIsConnected()) {
+                        $this->write($chunk);
+                    }
+                }
+            } finally {
+                ignore_user_abort((bool) $ignored);
+            }
+        });
+    }
+
+    /**
+     * False after a write found the connection closed.
+     */
+    protected function clientIsConnected(): bool
+    {
+        return connection_aborted() === 0;
+    }
+
+    protected function write(string $chunk): void
+    {
+        echo $chunk;
+
+        if (ob_get_level() > 0) {
+            ob_flush();
+        }
+
+        flush();
     }
 
     /**
