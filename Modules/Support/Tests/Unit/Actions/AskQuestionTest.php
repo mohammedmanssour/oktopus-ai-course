@@ -10,6 +10,7 @@ use Mockery;
 use Modules\Support\Actions\AnswerQuestion;
 use Modules\Support\Actions\AskQuestion;
 use Modules\Support\Actions\LogAnswer;
+use Modules\Support\Actions\ReadUserState;
 use Modules\Support\Actions\RecordTokenUsage;
 use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Data\QuestionData;
@@ -19,6 +20,7 @@ use Modules\Support\Models\QuestionTokenUsage;
 use Modules\Support\Prompts\QuestionPrompt;
 use Modules\Support\Tests\Support\MakesAnswers;
 use Modules\Trips\Models\Trip;
+use Modules\Users\Enums\Channel;
 use Modules\Users\Models\User;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
@@ -82,7 +84,7 @@ class AskQuestionTest extends TestCase
         $user = User::factory()->create();
         $trip = Trip::factory()->for($user, 'rider')->paid()->create();
         $this->freezeTime();
-        $this->expectAnswer($user, QuestionPrompt::for(self::QUESTION, $user->now(), $trip));
+        $this->expectAnswer($user, QuestionPrompt::for(self::QUESTION, $user->now(), ReadUserState::make()->handle($user, Channel::UserApp), $trip));
 
         AskQuestion::make()->handle($user, $this->question($trip->id));
     }

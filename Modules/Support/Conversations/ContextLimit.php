@@ -7,6 +7,7 @@ use Laravel\Ai\Responses\AgentResponse;
 use Laravel\Ai\Responses\Data\Step;
 use Modules\Ai\Context\ContextEstimate;
 use Modules\Ai\Context\ContextSizes;
+use Modules\Support\Actions\ReadUserState;
 use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Enums\SupportTask;
 use Modules\Support\Exceptions\ConversationFullException;
@@ -91,7 +92,8 @@ final class ContextLimit
      */
     public static function stateBefore(User $user, Channel $channel, Conversation $conversation): array
     {
-        $estimate = self::estimate($user, $channel, QuestionPrompt::for('', $user->now(), channel: $channel), $conversation);
+        $prompt = QuestionPrompt::for('', $user->now(), ReadUserState::make()->handle($user, $channel), channel: $channel);
+        $estimate = self::estimate($user, $channel, $prompt, $conversation);
         $share = round($estimate / self::tokens(), 2);
 
         return ['contextShare' => $share, 'isAlmostFull' => self::isAlmostFull($share), 'isFull' => $estimate > self::tokens()];

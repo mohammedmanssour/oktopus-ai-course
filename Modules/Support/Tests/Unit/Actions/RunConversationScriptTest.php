@@ -7,8 +7,12 @@ use Illuminate\Support\Facades\Log;
 use Laravel\Ai\Exceptions\ProviderConnectionException;
 use Laravel\Ai\Exceptions\ProviderOverloadedException;
 use Laravel\Ai\Models\ConversationMessage;
+use Laravel\Ai\Prompts\AgentPrompt;
 use Laravel\Ai\Responses\Data\ToolCall;
 use Modules\Ai\Models\ContextStep;
+use Modules\Billing\Models\Payment;
+use Modules\Shared\Support\Money;
+use Modules\Support\Actions\ReadUserState;
 use Modules\Support\Actions\RunConversationScript;
 use Modules\Support\Agents\ConversationSummaryAgent;
 use Modules\Support\Agents\SupportAgent;
@@ -17,13 +21,16 @@ use Modules\Support\Conversations\ConversationScript;
 use Modules\Support\Conversations\TurnResult;
 use Modules\Support\Enums\ConversationStop;
 use Modules\Support\Exceptions\AiProviderUnavailableException;
+use Modules\Support\Exceptions\ConversationScriptNotValidException;
 use Modules\Support\Models\QuestionTokenUsage;
 use Modules\Support\Models\StoredConversation;
 use Modules\Support\Prompts\QuestionPrompt;
 use Modules\Support\Tests\Support\MakesAnswers;
 use Modules\Support\Tests\Unit\Conversations\ConversationScriptTest;
 use Modules\Trips\Models\Trip;
+use Modules\Users\Enums\Channel;
 use Modules\Users\Models\User;
+use Money\Currency;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
@@ -90,9 +97,9 @@ class RunConversationScriptTest extends TestCase
 
         RunConversationScript::make()->handle($this->script, turns: 2);
 
-        SupportAgent::assertPrompted(QuestionPrompt::for('What was the final fare of my last trip?', $this->script->askedAt(1, $this->omar)));
-        SupportAgent::assertPrompted(QuestionPrompt::for('And the estimate?', $this->script->askedAt(2, $this->omar)));
-        SupportAgent::assertNotPrompted(QuestionPrompt::for('Thank you.', $this->script->askedAt(3, $this->omar)));
+        SupportAgent::assertPrompted(QuestionPrompt::for('What was the final fare of my last trip?', $this->script->askedAt(1, $this->omar), ReadUserState::make()->handle($this->omar, Channel::UserApp)));
+        SupportAgent::assertPrompted(QuestionPrompt::for('And the estimate?', $this->script->askedAt(2, $this->omar), ReadUserState::make()->handle($this->omar, Channel::UserApp)));
+        SupportAgent::assertNotPrompted(QuestionPrompt::for('Thank you.', $this->script->askedAt(3, $this->omar), ReadUserState::make()->handle($this->omar, Channel::UserApp)));
     }
 
     #[Test]
@@ -146,7 +153,7 @@ class RunConversationScriptTest extends TestCase
     public function a_turn_whose_context_is_above_the_limit_does_not_run_and_the_conversation_is_full(): void
     {
         $this->fakeThreeTurns();
-        $firstTurn = ContextLimit::estimate($this->omar, $this->script->channel, QuestionPrompt::for($this->script->turns[0]->text, $this->script->askedAt(1, $this->omar)));
+        $firstTurn = ContextLimit::estimate($this->omar, $this->script->channel, QuestionPrompt::for($this->script->turns[0]->text, $this->script->askedAt(1, $this->omar), ReadUserState::make()->handle($this->omar, Channel::UserApp)));
         config(['support.conversations.context_limit' => $firstTurn + 20]);
 
         $run = RunConversationScript::make()->handle($this->script);
@@ -225,6 +232,69 @@ class RunConversationScriptTest extends TestCase
         $this->assertSame(3, $run->lastTurn());
         $this->assertSame([], $run->summaries());
         $log->shouldHaveReceived('warning')->twice()->withArgs(fn (string $message, array $context): bool => str_contains($message, 'The conversation summary failed') && $context['exception'] === AiProviderUnavailableException::class);
+    }
+
+    #[Test]
+    public function a_change_of_the_demo_data_runs_before_its_turn_and_the_turn_reads_the_new_state(): void
+    {
+        $unpaid = $this->unpaidTrip(7269);
+        SupportAgent::fake([$this->textResponse('Trip is unpaid.', 5400, 40), $this->textResponse('Yes, you can.', 5600, 10)]);
+
+        RunConversationScript::make()->handle(ConversationScript::fromFile(ConversationScriptTest::PayBeforeTurn2));
+
+        SupportAgent::assertPrompted(fn (AgentPrompt $prompt): bool => str_contains($prompt->prompt, 'Why can I not request a trip?')
+            && str_contains($prompt->prompt, "Unpaid trip of the user: trip {$unpaid->id}, 72.69 {$unpaid->currency} to pay."));
+        SupportAgent::assertPrompted(fn (AgentPrompt $prompt): bool => str_contains($prompt->prompt, 'Can I request a trip now?')
+            && str_contains($prompt->prompt, 'Unpaid trip of the user: none.'));
+    }
+
+    #[Test]
+    public function the_run_undoes_each_change_of_the_demo_data_after_the_run_and_after_an_error(): void
+    {
+        $unpaid = $this->unpaidTrip(7269);
+        $script = ConversationScript::fromFile(ConversationScriptTest::PayBeforeTurn2);
+
+        SupportAgent::fake([$this->textResponse('Trip is unpaid.', 5400, 40), $this->textResponse('Yes, you can.', 5600, 10)]);
+        RunConversationScript::make()->handle($script);
+
+        $this->assertSame(1, $unpaid->payments()->count());
+        $this->assertTrue(ReadUserState::unpaidTripOf($this->omar)?->is($unpaid));
+
+        $turns = 0;
+        SupportAgent::fake(function () use (&$turns): object {
+            return ++$turns === 1 ? $this->textResponse('Trip is unpaid.', 5400, 40) : throw ProviderConnectionException::forProvider('anthropic');
+        });
+        $run = RunConversationScript::make()->handle($script);
+
+        $this->assertSame([ConversationStop::ProviderError, 1], [$run->stop, $run->lastTurn()]);
+        $this->assertSame(1, $unpaid->payments()->count());
+    }
+
+    #[Test]
+    public function a_change_that_the_demo_data_cannot_take_stops_the_run_and_deletes_the_conversation(): void
+    {
+        SupportAgent::fake([$this->textResponse('Trip is unpaid.', 5400, 40)]);
+
+        try {
+            RunConversationScript::make()->handle(ConversationScript::fromFile(ConversationScriptTest::PayBeforeTurn2));
+            $this->fail('The run did not throw.');
+        } catch (ConversationScriptNotValidException $exception) {
+            $this->assertSame('The user omar@oktopus.test has no unpaid trip to pay. Run php artisan db:seed first.', $exception->getMessage());
+        }
+
+        $this->assertSame(0, StoredConversation::query()->count());
+    }
+
+    /**
+     * A completed trip of Omar with a failed payment of its final fare.
+     */
+    private function unpaidTrip(int $finalFare): Trip
+    {
+        $trip = Trip::factory()->for($this->omar, 'rider')->completed()->create();
+        $trip->update(['final_fare' => Money::fromInt($finalFare, $trip->final_fare?->getCurrency() ?? new Currency('AED'))]);
+        Payment::factory()->for($trip)->failed()->create(['amount' => $trip->final_fare]);
+
+        return $trip;
     }
 
     private function fakeThreeTurns(): void

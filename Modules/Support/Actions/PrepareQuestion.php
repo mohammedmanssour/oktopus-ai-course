@@ -38,6 +38,10 @@ use Modules\Users\Models\User;
  * A stream sends its status before the model answers, so a check that runs after the stream starts cannot give
  * a 404 or a 429. Each check that can refuse a question is here, and it runs before the stream starts.
  *
+ * The prompt has the state of the user before this turn: the roles, the open trip, and the unpaid trip (ReadUserState,
+ * ADR 0029). The action reads it again for each turn of a stored conversation, after the checks of the trip and
+ * before the prompt, so the context limit measures the prompt that the model gets.
+ *
  * A conversation script (RunConversationScript) asks its questions through the same checks, with two changes: the
  * moment of a turn comes from the script, and a run that uses no daily token budget skips the budget check.
  */
@@ -70,7 +74,9 @@ class PrepareQuestion
 
         $trip = $question->trip_id === null ? null : $trips->findOrFail($question->trip_id);
 
-        $prompt = QuestionPrompt::for($question->question, $askedAt ?? $user->now(), $trip, $channel);
+        $state = ReadUserState::make()->handle($user, $channel);
+
+        $prompt = QuestionPrompt::for($question->question, $askedAt ?? $user->now(), $state, $trip, $channel);
 
         ContextLimit::check($user, $channel, $prompt, $conversation);
 

@@ -1,0 +1,9 @@
+{
+    "user": "omar@oktopus.test",
+    "channel": "user-app",
+    "starts_at": "2026-12-01T10:00:00+04:00",
+    "turns": [
+        {"text": "Why can I not request a trip?"},
+        {"after_minutes": 10, "before": "pay_unpaid_trip", "text": "Can I request a trip now?"}
+    ]
+}

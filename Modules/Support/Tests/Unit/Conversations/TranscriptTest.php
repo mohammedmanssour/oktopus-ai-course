@@ -4,7 +4,9 @@ namespace Modules\Support\Tests\Unit\Conversations;
 
 use Carbon\CarbonImmutable;
 use Modules\Support\Conversations\Transcript;
+use Modules\Support\Data\UserStateData;
 use Modules\Support\Prompts\QuestionPrompt;
+use Modules\Users\Enums\Role;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
@@ -16,7 +18,7 @@ class TranscriptTest extends TestCase
     #[Test]
     public function the_question_is_the_text_of_the_user_with_no_task_line_and_no_tag(): void
     {
-        $prompt = QuestionPrompt::for('Why is my final fare higher than the estimate?', CarbonImmutable::parse('2026-12-01 10:00', 'Asia/Dubai'));
+        $prompt = QuestionPrompt::for('Why is my final fare higher than the estimate?', CarbonImmutable::parse('2026-12-01 10:00', 'Asia/Dubai'), new UserStateData([Role::Rider]));
 
         [$message] = Transcript::messages([$this->row('user', $prompt)]);
 

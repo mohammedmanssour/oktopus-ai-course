@@ -14,7 +14,8 @@ use Modules\Users\Models\User;
  * run that a developer can repeat, and that an eval can score.
  *
  * The file names the user by email and the moment of the first turn, with its offset from UTC. Each turn has its
- * text and the minutes after the turn before it. So each run of the script gives the model the same moments, and a
+ * text and the minutes after the turn before it. A turn can name a change of the demo data, `before`, that the
+ * runner makes before the turn and undoes after the run (ScriptChange). So each run of the script gives the model the same moments, and a
  * question about "last month" has the same correct answer on each day.
  *
  * The version is the first eight characters of the hash of the file, as for a dataset of an eval.
@@ -128,11 +129,18 @@ final readonly class ConversationScript
 
         $afterMinutes = $turn['after_minutes'] ?? 0;
         $expected = $turn['expected'] ?? [];
+        $before = isset($turn['before']) ? ScriptChange::tryFrom((string) $turn['before']) : null;
 
         if (! is_int($afterMinutes) || $afterMinutes < 0 || ! is_array($expected)) {
             throw new ConversationScriptNotValidException("Turn {$number} of the script file {$path} has an after_minutes or an expected that is not valid.");
         }
 
-        return new ScriptTurn($turn['text'], $afterMinutes, $expected);
+        if (isset($turn['before']) && $before === null) {
+            $changes = implode(', ', array_column(ScriptChange::cases(), 'value'));
+
+            throw new ConversationScriptNotValidException("Turn {$number} of the script file {$path} has a before that is not a change of the demo data. Use one of: {$changes}.");
+        }
+
+        return new ScriptTurn($turn['text'], $afterMinutes, $expected, $before);
     }
 }

@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use LogicException;
 use Modules\Support\Actions\PrepareQuestion;
+use Modules\Support\Actions\ReadUserState;
 use Modules\Support\Actions\RecordTokenUsage;
 use Modules\Support\Conversations\Conversation;
 use Modules\Support\Data\QuestionData;
@@ -40,7 +41,7 @@ class PrepareQuestionTest extends TestCase
         $user = User::factory()->create();
         RecordTokenUsage::make()->handle($user, 400, 500);
 
-        $this->assertSame(QuestionPrompt::for(self::QUESTION, $user->now()), PrepareQuestion::make()->handle($user, $this->question()));
+        $this->assertSame(QuestionPrompt::for(self::QUESTION, $user->now(), ReadUserState::make()->handle($user, Channel::UserApp)), PrepareQuestion::make()->handle($user, $this->question()));
     }
 
     #[Test]
@@ -49,7 +50,7 @@ class PrepareQuestionTest extends TestCase
         $user = User::factory()->create();
         $trip = Trip::factory()->for($user, 'rider')->paid()->create();
 
-        $this->assertSame(QuestionPrompt::for(self::QUESTION, $user->now(), $trip), PrepareQuestion::make()->handle($user, $this->question($trip->id)));
+        $this->assertSame(QuestionPrompt::for(self::QUESTION, $user->now(), ReadUserState::make()->handle($user, Channel::UserApp), $trip), PrepareQuestion::make()->handle($user, $this->question($trip->id)));
     }
 
     #[Test]
@@ -76,7 +77,7 @@ class PrepareQuestionTest extends TestCase
         $user = User::factory()->create();
         $conversation = new Conversation('019b2f61-0c4e-7a3b-9e11-5d2a7c8b4f77', $this->oneTurn('How much did I pay in October?', 'You paid 720.26 AED in October.'), 2);
 
-        $this->assertSame(QuestionPrompt::for(self::QUESTION, $user->now()), PrepareQuestion::make()->handle($user, $this->question(), conversation: $conversation));
+        $this->assertSame(QuestionPrompt::for(self::QUESTION, $user->now(), ReadUserState::make()->handle($user, Channel::UserApp)), PrepareQuestion::make()->handle($user, $this->question(), conversation: $conversation));
     }
 
     #[Test]
@@ -185,7 +186,7 @@ class PrepareQuestionTest extends TestCase
         RecordTokenUsage::make()->handle(User::factory()->create(), 400, 600);
         $user = User::factory()->create();
 
-        $this->assertSame(QuestionPrompt::for(self::QUESTION, $user->now()), PrepareQuestion::make()->handle($user, $this->question()));
+        $this->assertSame(QuestionPrompt::for(self::QUESTION, $user->now(), ReadUserState::make()->handle($user, Channel::UserApp)), PrepareQuestion::make()->handle($user, $this->question()));
     }
 
     #[Test]
@@ -196,7 +197,7 @@ class PrepareQuestionTest extends TestCase
 
         $this->travelTo(now()->addDay());
 
-        $this->assertSame(QuestionPrompt::for(self::QUESTION, $user->now()), PrepareQuestion::make()->handle($user, $this->question()));
+        $this->assertSame(QuestionPrompt::for(self::QUESTION, $user->now(), ReadUserState::make()->handle($user, Channel::UserApp)), PrepareQuestion::make()->handle($user, $this->question()));
     }
 
     private function question(?int $tripId = null): QuestionData
