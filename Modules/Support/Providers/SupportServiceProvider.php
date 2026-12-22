@@ -10,6 +10,8 @@ use Laravel\Ai\Contracts\ConversationStore;
 use Modules\Ai\Evals\EvalRegistry;
 use Modules\Support\Console\ConversationCommand;
 use Modules\Support\Console\DraftSetCommand;
+use Modules\Support\Console\EmbedHelpArticlesCommand;
+use Modules\Support\Console\HelpArticlesStatusCommand;
 use Modules\Support\Console\ImportHelpArticlesCommand;
 use Modules\Support\Console\PruneConversationsCommand;
 use Modules\Support\Console\TriageCommand;
@@ -39,7 +41,7 @@ class SupportServiceProvider extends ServiceProvider
         $this->limitTriages();
 
         if ($this->app->runningInConsole()) {
-            $this->commands([ConversationCommand::class, DraftSetCommand::class, ImportHelpArticlesCommand::class, PruneConversationsCommand::class, TriageCommand::class]);
+            $this->commands([ConversationCommand::class, DraftSetCommand::class, EmbedHelpArticlesCommand::class, HelpArticlesStatusCommand::class, ImportHelpArticlesCommand::class, PruneConversationsCommand::class, TriageCommand::class]);
             $this->app->make(EvalRegistry::class)->register(TriageEval::class);
             $this->app->make(EvalRegistry::class)->register(AssistantEval::class);
             $this->app->make(EvalRegistry::class)->register(ConversationEval::class);

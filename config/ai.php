@@ -178,6 +178,11 @@ return [
                 'embeddings' => [
                     'default' => 'voyage-4',
                     'dimensions' => 1024,
+                    // The limits that VoyageAI documents for voyage-4: the tokens of one text, and the texts and the
+                    // tokens of one request. EmbedTexts refuses a request above them before it is sent.
+                    'max_text_tokens' => 32_000,
+                    'max_request_texts' => 1_000,
+                    'max_request_tokens' => 320_000,
                 ],
             ],
         ],

@@ -15,6 +15,7 @@ use Modules\Ai\Actions\EmbedTexts;
 use Modules\Ai\Enums\EmbeddingPurpose;
 use Modules\Ai\Exceptions\AiProviderTimeoutException;
 use Modules\Ai\Exceptions\AiProviderUnavailableException;
+use Modules\Ai\Exceptions\EmbeddingInputTooLargeException;
 use Modules\Ai\Exceptions\ModelPriceUnknownException;
 use Modules\Ai\Support\Pricing;
 use Modules\Ai\Tests\Support\FakeVectors;
@@ -96,6 +97,50 @@ class EmbedTextsTest extends TestCase
         config(['prices.embedding_models' => []]);
 
         $this->assertRefusedBeforeTheRequest(ModelPriceUnknownException::class, 'No price is known for the model voyage-4.', ['How do I pay it?']);
+    }
+
+    #[Test]
+    public function a_text_above_the_maximum_input_of_the_model_is_refused_before_the_request(): void
+    {
+        // 31,901 bytes and the instruction of 100 tokens: one token above the limit of 32,000.
+        $this->assertRefusedBeforeTheRequest(
+            EmbeddingInputTooLargeException::class,
+            'The text at index 1 can have up to 32,001 tokens, and the embedding model takes 32,000. Divide the text before its embedding.',
+            ['How do I pay it?', str_repeat('a', 31_901)],
+        );
+    }
+
+    #[Test]
+    public function a_text_at_the_maximum_input_of_the_model_is_sent(): void
+    {
+        Embeddings::fake(fn (EmbeddingsPrompt $prompt): array => [FakeVectors::vector([1, 0])]);
+
+        $result = EmbedTexts::make()->handle([str_repeat('a', 31_900)], EmbeddingPurpose::Document);
+
+        $this->assertCount(1, $result->vectors);
+    }
+
+    #[Test]
+    public function a_request_with_more_texts_than_one_request_takes_is_refused_before_the_request(): void
+    {
+        config(['ai.providers.voyageai.models.embeddings.max_request_texts' => 1]);
+
+        $this->assertRefusedBeforeTheRequest(
+            EmbeddingInputTooLargeException::class,
+            'The request has 2 texts with up to 232 tokens, and one request takes 1 texts and 320,000 tokens. Send the texts in batches.',
+            ['How do I pay it?', 'How do I pay it?'],
+        );
+    }
+
+    #[Test]
+    public function a_request_with_more_tokens_than_one_request_takes_is_refused_before_the_request(): void
+    {
+        // 11 texts of 29,900 bytes: each one fits, and together they can have 330,000 tokens.
+        $this->assertRefusedBeforeTheRequest(
+            EmbeddingInputTooLargeException::class,
+            'The request has 11 texts with up to 330,000 tokens, and one request takes 1,000 texts and 320,000 tokens.',
+            array_fill(0, 11, str_repeat('a', 29_900)),
+        );
     }
 
     /**
