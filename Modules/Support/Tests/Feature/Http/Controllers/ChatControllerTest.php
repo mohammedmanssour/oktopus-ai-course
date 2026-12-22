@@ -7,6 +7,9 @@ use Illuminate\Testing\TestResponse;
 use Laravel\Ai\Exceptions\ProviderConnectionException;
 use Laravel\Ai\Prompts\AgentPrompt;
 use Laravel\Ai\Responses\Data\ToolCall;
+use Modules\Billing\Enums\PaymentStatus;
+use Modules\Billing\Models\Payment;
+use Modules\Support\Actions\ReadUserState;
 use Modules\Support\Actions\RecordTokenUsage;
 use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Conversations\ConversationLock;
@@ -109,7 +112,7 @@ class ChatControllerTest extends TestCase
             ->assertOk()
             ->streamedContent();
 
-        SupportAgent::assertPrompted(fn (AgentPrompt $prompt): bool => $prompt->prompt === QuestionPrompt::for(self::QUESTION, $user->now())
+        SupportAgent::assertPrompted(fn (AgentPrompt $prompt): bool => $prompt->prompt === QuestionPrompt::for(self::QUESTION, $user->now(), ReadUserState::make()->handle($user, Channel::UserApp))
             && $prompt->messages === null
             && ! str_contains($prompt->prompt, '500 AED'));
     }
@@ -127,10 +130,33 @@ class ChatControllerTest extends TestCase
         $this->chat($user, 'And the one before it?', conversationId: $conversationId)->assertOk()->streamedContent();
 
         SupportAgent::assertPrompted(fn (AgentPrompt $prompt): bool => str_contains($prompt->prompt, 'And the one before it?')
-            && $this->historyOf($prompt) === [QuestionPrompt::for('How much was my last trip?', $user->now()), 'Your last trip cost 59.08 AED.']);
+            && $this->historyOf($prompt) === [QuestionPrompt::for('How much was my last trip?', $user->now(), ReadUserState::make()->handle($user, Channel::UserApp)), 'Your last trip cost 59.08 AED.']);
         $stored = StoredConversation::query()->sole();
         $this->assertSame([$conversationId, $user->id, Channel::UserApp, 'How much was my last trip?'], [$stored->id, $stored->participant_id, $stored->channel, $stored->title]);
         $this->assertSame(4, $stored->messages()->count());
+    }
+
+    /**
+     * The state of the user is read again before each turn (ADR 0029). The stored prompt of turn 1 keeps its old
+     * block in the history, and the prompt of turn 2 has the new state.
+     */
+    #[Test]
+    public function each_turn_reads_the_state_of_the_user_again_and_turn_2_has_the_new_state_after_the_trip_is_paid(): void
+    {
+        $user = User::factory()->create();
+        $unpaid = Trip::factory()->for($user, 'rider')->completed()->create();
+        $failed = Payment::factory()->for($unpaid)->failed()->create(['amount' => $unpaid->final_fare]);
+        SupportAgent::fake([$this->textResponse('Trip is unpaid.'), $this->textResponse('Yes, you can.')]);
+
+        $start = $this->parts($this->chat($user, 'Why can I not request a trip?')->assertOk())[0];
+        $this->assertIsArray($start);
+        $conversationId = $start['messageMetadata']['conversationId'];
+        $failed->update(['status' => PaymentStatus::Succeeded]);
+        $this->chat($user, 'Can I request a trip now?', conversationId: $conversationId)->assertOk()->streamedContent();
+
+        SupportAgent::assertPrompted(fn (AgentPrompt $prompt): bool => str_contains($prompt->prompt, 'Can I request a trip now?')
+            && str_contains($prompt->prompt, 'Unpaid trip of the user: none.')
+            && str_contains($this->historyOf($prompt)[0], "Unpaid trip of the user: trip {$unpaid->id}, "));
     }
 
     #[Test]

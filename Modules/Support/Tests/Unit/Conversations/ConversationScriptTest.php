@@ -5,6 +5,7 @@ namespace Modules\Support\Tests\Unit\Conversations;
 use Database\Seeders\DemoSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Modules\Support\Conversations\ConversationScript;
+use Modules\Support\Conversations\ScriptChange;
 use Modules\Support\Evals\ConversationEval;
 use Modules\Support\Exceptions\ConversationScriptNotValidException;
 use Modules\Users\Enums\Channel;
@@ -18,6 +19,8 @@ class ConversationScriptTest extends TestCase
     use RefreshDatabase;
 
     public const string ThreeTurns = __DIR__.'/../../Fixtures/conversations/three-turns.json';
+
+    public const string PayBeforeTurn2 = __DIR__.'/../../Fixtures/conversations/pay-before-turn-2.json';
 
     #[Test]
     public function it_reads_the_user_the_app_the_moment_and_the_turns_of_a_file(): void
@@ -33,6 +36,15 @@ class ConversationScriptTest extends TestCase
         $this->assertSame(2, $script->turns[1]->afterMinutes);
         $this->assertSame(['answer_has' => ['44.98'], 'answer_lacks' => ['46.07']], $script->turns[1]->expected);
         $this->assertSame([0, []], [$script->turns[0]->afterMinutes, $script->turns[2]->expected]);
+    }
+
+    #[Test]
+    public function a_turn_can_name_a_change_of_the_demo_data_that_the_runner_makes_before_it(): void
+    {
+        $script = ConversationScript::fromFile(self::PayBeforeTurn2);
+
+        $this->assertNull($script->turns[0]->before);
+        $this->assertSame(ScriptChange::PayUnpaidTrip, $script->turns[1]->before);
     }
 
     #[Test]
@@ -110,6 +122,7 @@ class ConversationScriptTest extends TestCase
             'a start without an offset' => [[...$valid, 'starts_at' => '2026-12-01 10:00:00'], 'has no starts_at'],
             'a turn without text' => [[...$valid, 'turns' => [['text' => 'Hello'], ['text' => ' ']]], 'Turn 2'],
             'minutes below zero' => [[...$valid, 'turns' => [['text' => 'Hello', 'after_minutes' => -1]]], 'Turn 1'],
+            'a change that does not exist' => [[...$valid, 'turns' => [['text' => 'Hello', 'before' => 'delete_trips']]], 'is not a change of the demo data. Use one of: pay_unpaid_trip.'],
         ];
     }
 

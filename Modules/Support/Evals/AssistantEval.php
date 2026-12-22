@@ -16,6 +16,7 @@ use Modules\Ai\Evals\Dataset;
 use Modules\Ai\Evals\EvalCase;
 use Modules\Ai\Exceptions\DatasetNotValidException;
 use Modules\Support\Actions\AnswerQuestion;
+use Modules\Support\Actions\ReadUserState;
 use Modules\Support\Actions\StreamAnswer;
 use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Data\AnswerData;
@@ -42,7 +43,8 @@ use Throwable;
  *
  * The eval reads the answer as a stream, through StreamAnswer, as the chat route does. It records the time to the
  * first text of each case, and the command records the time of the whole case. It does not call PrepareQuestion or
- * StreamQuestion: it records no token usage for the user, and the daily budget does not stop a run.
+ * StreamQuestion: it records no token usage for the user, and the daily budget does not stop a run. It reads the
+ * state of the user (ReadUserState) as PrepareQuestion does, so the prompt has the user data block of the chat.
  *
  * Each case has the moment of its question, `asked_at`, with its offset from UTC. The prompt gives the model that
  * moment in the time zone of the user, as PrepareQuestion gives the moment of a real question. Without a fixed
@@ -113,12 +115,13 @@ final class AssistantEval implements AgentEval
         $trip = self::trip($case, $user);
         $namedTrip = self::namedTrip($case);
         $askedAt = self::askedAt($case, $user);
+        $state = ReadUserState::make()->handle($user, $channel);
 
         $started = hrtime(true);
         $firstTextMs = null;
 
         try {
-            $stream = StreamAnswer::make()->handle(QuestionPrompt::for(self::question($case, $namedTrip), $askedAt, $trip, $channel), $model, $user, channel: $channel);
+            $stream = StreamAnswer::make()->handle(QuestionPrompt::for(self::question($case, $namedTrip), $askedAt, $state, $trip, $channel), $model, $user, channel: $channel);
 
             foreach ($stream as $event) {
                 if ($firstTextMs === null && $event instanceof TextDelta) {

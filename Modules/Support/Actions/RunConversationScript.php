@@ -48,6 +48,10 @@ use Throwable;
  * user of the script, and the route checks the budget before each turn: the run then ends at the turn that the
  * chat route refuses with a 429.
  *
+ * A turn can change the demo data first, such as a payment of the unpaid trip (ScriptChange): the state of a user
+ * changes during a real conversation. The runner undoes each change after the run, also after an error, so each run
+ * of the script starts from the same data.
+ *
  * An error of the AI provider ends the run with the turns that ran. The action throws nothing for it: the result
  * names the reason.
  */
@@ -74,10 +78,15 @@ class RunConversationScript
         $scriptTurns = array_slice($script->turns, 0, $turns);
         $conversation = StartConversation::make()->handle($user, $script->channel, $scriptTurns[0]->text ?? $script->name);
         $stored = LoadConversation::make()->find($user, $script->channel, $conversation->id);
+        $undo = [];
 
         try {
-            return $this->run($script, $stored, $user, $scriptTurns, $model, $countBudget, $afterTurn);
+            return $this->run($script, $stored, $user, $scriptTurns, $model, $countBudget, $afterTurn, $undo);
         } finally {
+            foreach (array_reverse($undo) as $undoChange) {
+                $undoChange();
+            }
+
             if (! $keep) {
                 DeleteConversation::make()->handle($stored);
             }
@@ -87,12 +96,17 @@ class RunConversationScript
     /**
      * @param  list<ScriptTurn>  $scriptTurns
      * @param  ?Closure(TurnResult): bool  $afterTurn
+     * @param  list<Closure(): void>  $undo  the undo of each change of the demo data that the run made
      */
-    private function run(ConversationScript $script, StoredConversation $stored, User $user, array $scriptTurns, ?string $model, bool $countBudget, ?Closure $afterTurn): ConversationRun
+    private function run(ConversationScript $script, StoredConversation $stored, User $user, array $scriptTurns, ?string $model, bool $countBudget, ?Closure $afterTurn, array &$undo): ConversationRun
     {
         $results = [];
 
         foreach ($scriptTurns as $index => $turn) {
+            if ($turn->before !== null) {
+                $undo[] = $turn->before->apply($user);
+            }
+
             try {
                 $stream = StreamQuestion::make()->handle(
                     $user,

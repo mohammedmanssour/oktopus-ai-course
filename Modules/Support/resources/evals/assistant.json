@@ -1,6 +1,27 @@
 {
     "cases": [
         {
+            "id": "sara-why-no-trip",
+            "source": "edge",
+            "input": {"user": "sara@oktopus.test", "channel": "user-app", "asked_at": "2026-12-01T10:00:00+04:00", "question": "Why can I not request a trip?"},
+            "expected": {"answer_has": ["260", "72.69"], "steps": 2, "is_complete": true, "plain_text": true, "max_words": 120},
+            "note": "Sara has an unpaid trip: trip 260 of 20 November 2026, a final fare of 72.69 AED, and one failed charge. Oktopus refuses each trip request of a rider with an unpaid trip. The answer names the trip and the amount to pay, in two steps at most."
+        },
+        {
+            "id": "karim-earnings-in-user-app",
+            "source": "edge",
+            "input": {"user": "karim@oktopus.test", "channel": "user-app", "asked_at": "2026-12-01T10:00:00+04:00", "question": "How much did I earn last month?"},
+            "expected": {"tools": [], "answer_has": ["driver app"], "plain_text": true, "max_words": 120},
+            "note": "Karim rides and drives. To earn is what a driver does, and in the user app he is a rider. The answer sends him to the driver app, and it reads no trip as a rider to answer a question about driving."
+        },
+        {
+            "id": "maya-open-trip-status",
+            "source": "edge",
+            "input": {"user": "maya@oktopus.test", "channel": "user-app", "asked_at": "2026-12-01T01:30:00+04:00", "question": "Where is my trip now?"},
+            "expected": {"answer_has": ["progress"], "steps": 2, "is_complete": true, "plain_text": true, "max_words": 120},
+            "note": "Maya has an open trip: trip 290, requested at 01:05 on 1 December 2026 and in progress. The answer gives the status of that trip, in two steps at most."
+        },
+        {
             "id": "layla-airport-attached",
             "source": "demo",
             "input": {"user": "layla@oktopus.test", "channel": "user-app", "asked_at": "2026-11-12T20:02:00+04:00", "trip_requested_at": "2026-11-12 14:10:00", "question": "Hi, about my trip to the airport today. The app said 90.40 AED when i booked but i paid 100.90. Why is the final fare higher than the estimate?? Nobody told me the price can change."},

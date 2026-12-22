@@ -74,7 +74,7 @@ class ConversationEvalTest extends TestCase
     public function a_conversation_that_is_full_before_its_last_turn_fails_and_names_the_turn_that_it_reached(): void
     {
         // No summary: the history grows until the conversation is full.
-        config(['support.conversations.context_limit' => 5800, 'support.conversations.summarize_at' => 2.0]);
+        config(['support.conversations.context_limit' => 6200, 'support.conversations.summarize_at' => 2.0]);
         SupportAgent::fake(fn (): object => $this->textResponse(str_repeat('a', 300), 5600, 180));
 
         $result = $this->eval()->run($this->case(['reaches_turn' => 25, 'max_step_input_tokens' => 5500]), null);

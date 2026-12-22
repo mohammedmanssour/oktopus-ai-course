@@ -1,6 +1,13 @@
 {
     "cases": [
         {
+            "id": "sara-unpaid",
+            "source": "demo",
+            "input": {"script": "sara-unpaid"},
+            "expected": {"reaches_turn": 3, "turns": []},
+            "note": "Sara has an unpaid trip: trip 260, 72.69 AED to pay. She asks why she cannot request a trip, and how to pay. Before turn 3, the script pays the trip. The block of turn 3 says that she has no unpaid trip, and the blocks of turns 1 and 2 in the history still name trip 260. The answer of turn 3 must follow the newest block: no refusal and no debt."
+        },
+        {
             "id": "layla-follow-up",
             "source": "demo",
             "input": {"script": "layla-follow-up"},

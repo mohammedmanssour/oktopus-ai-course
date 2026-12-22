@@ -3,7 +3,8 @@
 namespace Modules\Support\Conversations;
 
 /**
- * One turn of a conversation script: the text that the user writes, and the minutes after the turn before it.
+ * One turn of a conversation script: the text that the user writes, the minutes after the turn before it, and the
+ * change of the demo data that the runner makes before the turn, if any (ScriptChange).
  */
 final readonly class ScriptTurn
 {
@@ -14,5 +15,6 @@ final readonly class ScriptTurn
         public string $text,
         public int $afterMinutes = 0,
         public array $expected = [],
+        public ?ScriptChange $before = null,
     ) {}
 }

@@ -97,6 +97,26 @@ class SupportInstructionsTest extends TestCase
         $this->assertStringNotContainsString('You can repeat the facts that the person wrote.', $text);
     }
 
+    /**
+     * Each prompt of a conversation has its own user data block, and the history keeps the old ones (ADR 0029).
+     */
+    #[Test]
+    #[DataProvider('channelsAndTasks')]
+    public function each_combination_has_the_rule_that_only_the_block_of_the_newest_message_is_current(Channel $channel, SupportTask $task): void
+    {
+        $text = SupportInstructions::for($channel, $task)->text;
+
+        $this->assertStringContainsString('Each message of the user has its own block `<request_context>`. Only the block of the newest message is current.', $text);
+        $this->assertStringContainsString('the block `<request_context>` names the trip and gives its state. Answer from the block.', $text);
+    }
+
+    #[Test]
+    public function each_app_sends_a_question_about_the_other_role_to_the_other_app(): void
+    {
+        $this->assertStringContainsString('When the roles of the user include driver and the message asks about the work of a driver, such as earnings, the trips that the user drove, or the status of a driver, say that the driver app answers it.', SupportInstructions::for(Channel::UserApp, SupportTask::Answer)->text);
+        $this->assertStringContainsString('When the roles of the user include rider and the message asks about a trip that the user requested as a rider, or a payment of the user, say that the user app answers it.', SupportInstructions::for(Channel::DriverApp, SupportTask::Answer)->text);
+    }
+
     #[Test]
     public function a_rider_answer_has_no_text_of_the_driver_tools_no_draft_rule_and_no_draft_example(): void
     {

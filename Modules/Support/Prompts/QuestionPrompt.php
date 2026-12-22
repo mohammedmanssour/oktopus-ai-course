@@ -3,6 +3,7 @@
 namespace Modules\Support\Prompts;
 
 use Carbon\CarbonInterface;
+use Modules\Support\Data\UserStateData;
 use Modules\Support\Http\Requests\StoreQuestionRequest;
 use Modules\Support\Tools\LookupDrivenTrip;
 use Modules\Support\Tools\LookupTrip;
@@ -15,7 +16,8 @@ use Modules\Users\Enums\Channel;
  * No admin reads a direct answer first, so the task says it: the model then writes no marker for an admin.
  *
  * The facts of the request are a block of data, `<request_context>` (RequestContext, ADR 0021): the moment of the
- * question, the app, and the role of the user in it. The AI provider has no clock, so "last month" and "today" need
+ * question, the app, and the role of the user in it, and the user data block: the state of the user that the caller
+ * read before the turn (ReadUserState, ADR 0029). The AI provider has no clock, so "last month" and "today" need
  * the moment, in the time zone of the user. A user who rides and drives is a rider in the user app and a driver in
  * the driver app, and the tool set of the run follows the same rule (ToolSet). The facts change with each request,
  * so they are here and not in the instructions.
@@ -33,14 +35,15 @@ class QuestionPrompt
 {
     /**
      * @param  CarbonInterface  $askedAt  the moment of the question, in the time zone of the user
+     * @param  UserStateData  $state  the state of the user before this turn, read in the app of the question
      * @param  Channel  $channel  the app of the question: the user app or the driver app
      */
-    public static function for(string $question, CarbonInterface $askedAt, ?Trip $trip = null, Channel $channel = Channel::UserApp): string
+    public static function for(string $question, CarbonInterface $askedAt, UserStateData $state, ?Trip $trip = null, Channel $channel = Channel::UserApp): string
     {
         return implode("\n", [
             'Task: write a direct answer to the question below. The user reads your answer in the app. No admin reads it first.',
             '',
-            RequestContext::question($askedAt, $channel),
+            RequestContext::question($askedAt, $channel, $state),
             '',
             $trip === null
                 ? 'The user attached no trip.'

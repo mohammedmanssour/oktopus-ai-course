@@ -5,9 +5,13 @@ namespace Modules\Support\Tests\Unit\Agents;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Modules\Ai\Context\RequestStart;
+use Modules\Billing\Models\Payment;
 use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Enums\SupportTask;
+use Modules\Trips\Models\Trip;
+use Modules\Users\Actions\GrantRole;
 use Modules\Users\Enums\Channel;
+use Modules\Users\Enums\Role;
 use Modules\Users\Models\User;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
@@ -67,6 +71,27 @@ class StableRequestStartTest extends TestCase
         foreach (['987654', 'Omar', 'Khalil', 'omar.khalil@oktopus.test', '2026-12-01', '1 December', 'December 1', '10:00'] as $value) {
             $this->assertStringNotContainsString($value, $text, $value);
         }
+    }
+
+    /**
+     * The user data block is in the prompt, not in the instructions (ADR 0029). A user with an open trip and an
+     * unpaid trip reads the same cache entry as a user with neither.
+     */
+    #[Test]
+    #[DataProvider('channelsAndTasks')]
+    public function the_start_is_the_same_for_a_user_with_an_open_trip_and_an_unpaid_trip_and_a_user_with_neither(Channel $channel, SupportTask $task): void
+    {
+        $sara = GrantRole::make()->handle(User::factory()->create(), Role::Driver);
+        $unpaid = Trip::factory()->for($sara, 'rider')->completed()->create(['id' => 9260]);
+        Payment::factory()->for($unpaid)->failed()->create(['amount' => $unpaid->final_fare]);
+        Trip::factory()->enRoute()->create(['id' => 9290, 'driver_id' => $sara->id]);
+        $layla = User::factory()->create();
+
+        $withState = RequestStart::of(new SupportAgent($sara, $channel, $task))->text();
+
+        $this->assertSame($withState, RequestStart::of(new SupportAgent($layla, $channel, $task))->text());
+        $this->assertStringNotContainsString('9260', $withState);
+        $this->assertStringNotContainsString('9290', $withState);
     }
 
     #[Test]

@@ -368,6 +368,10 @@ _Avoid_: Memory (Module 17), context (the history is one part of it), transcript
 The messages of a conversation as the client shows them: the question of the user, each step with its tool calls and their results, the answer, and the status of each turn. It comes from the same stored rows as the history, but it is not the history: the history has the prompt as the model read it, and the transcript has the text that the user wrote.
 _Avoid_: History (what the model reads), chat log, the copy of the client (the client keeps no copy)
 
+**User data block**:
+The lines of `<request_context>` that give the state of the user at the moment of a question: the roles of the user in Oktopus, the open trip, and the unpaid trip. Code reads them before each turn, for the user of the credential. They are in the prompt, never in the instructions. Each prompt of a conversation has its own block, and only the block of the newest message is current.
+_Avoid_: User profile (the account), memory (Module 17), personalization
+
 **Context limit**:
 The most input tokens of one step of a conversation that Oktopus permits. It comes from the cost that the team accepts for one turn, not from the context window of the model. A turn that starts above it gets the state "conversation full", and a run that grows above it ends with an answer.
 _Avoid_: Context window (the most tokens that a model can read), token budget (the tokens of one user in one day), max tokens (the most that the model writes)

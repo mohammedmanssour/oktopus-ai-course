@@ -1,0 +1,10 @@
+{
+    "user": "sara@oktopus.test",
+    "channel": "user-app",
+    "starts_at": "2026-12-01T10:00:00+04:00",
+    "turns": [
+        {"after_minutes": 0, "text": "Why can I not request a trip?", "expected": {"answer_has": ["260", "72.69"], "tools": []}},
+        {"after_minutes": 1, "text": "How do I pay it?", "expected": {"answer_has": ["260"]}},
+        {"after_minutes": 10, "before": "pay_unpaid_trip", "text": "Can I request a trip now?", "expected": {"answer_lacks": ["cannot request", "can't request", "Cannot request", "still unpaid", "not paid"]}}
+    ]
+}

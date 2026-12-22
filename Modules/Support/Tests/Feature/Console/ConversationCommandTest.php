@@ -5,6 +5,7 @@ namespace Modules\Support\Tests\Feature\Console;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Testing\PendingCommand;
 use Laravel\Ai\Models\ConversationMessage;
+use Modules\Support\Actions\ReadUserState;
 use Modules\Support\Agents\ConversationSummaryAgent;
 use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Conversations\ContextLimit;
@@ -13,6 +14,7 @@ use Modules\Support\Models\ConversationSummary;
 use Modules\Support\Models\StoredConversation;
 use Modules\Support\Prompts\QuestionPrompt;
 use Modules\Support\Tests\Support\MakesAnswers;
+use Modules\Users\Enums\Channel;
 use Modules\Users\Models\User;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
@@ -84,7 +86,7 @@ class ConversationCommandTest extends TestCase
     public function a_full_conversation_stops_the_run_with_the_state_of_the_chat_route_and_a_warning_before_it(): void
     {
         $script = ConversationScript::named('omar-long');
-        $firstTurn = ContextLimit::estimate($this->omar, $script->channel, QuestionPrompt::for($script->turns[0]->text, $script->askedAt(1, $this->omar)));
+        $firstTurn = ContextLimit::estimate($this->omar, $script->channel, QuestionPrompt::for($script->turns[0]->text, $script->askedAt(1, $this->omar), ReadUserState::make()->handle($this->omar, Channel::UserApp)));
         config(['support.conversations.context_limit' => $firstTurn + 20]);
         SupportAgent::fake([$this->textResponse('You paid 1992.91 AED.', $firstTurn, 246), self::AnswerText]);
 
