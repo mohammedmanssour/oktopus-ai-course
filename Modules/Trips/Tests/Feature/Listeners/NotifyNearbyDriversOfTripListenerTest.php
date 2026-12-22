@@ -86,7 +86,8 @@ class NotifyNearbyDriversOfTripListenerTest extends TestCase
             'trip_id' => $trip->id,
             'pickup' => ['latitude' => 0, 'longitude' => 0],
             'dropoff' => ['latitude' => 0.111, 'longitude' => 0],
-            'estimate' => $trip->estimate->transform(),
+            // The data is stored as JSON: a whole decimal such as 64.0 comes back as the integer 64.
+            'estimate' => json_decode(json_encode($trip->estimate->transform(), JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR),
             'estimate_is_approximate' => false,
             'distance_metres' => 1_000,
         ], $notification->data);
