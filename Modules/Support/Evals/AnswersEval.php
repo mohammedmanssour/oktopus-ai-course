@@ -36,10 +36,11 @@ use Modules\Support\Data\ToolCallData;
  *   articles answer accepts the two.
  * - `answer_has`, `plain_text`, `max_words`, and `steps` are the scorers of the eval `assistant`.
  *
- * A case with a `question_id` reads its question from the question set of the eval `retrieval`: the text, the app, and
- * the accepted articles, which become the field `source`. So one question has one text and one label, in one file, and
- * the two evals measure the same question. A case whose question no article answers, such as a question about trips
- * only, has its own `channel` and `question`.
+ * A case with a `question_id` reads its question from the question set of the eval `retrieval`: the text, the app, the
+ * group, and the accepted articles, which become the field `source`. So one question has one text and one label, in
+ * one file, and the two evals measure the same question. A question of the groups `none` and `off` accepts no article:
+ * its case expects `names_source` false. A case whose question is about the trips of the user only has its own
+ * `channel`, `question`, and `group`.
  *
  * The run stores the slugs of the block of each case next to the sources, so a failure shows its cause: the search did
  * not find the article, or the model got it and did not name it.
@@ -85,7 +86,7 @@ final class AnswersEval implements AgentEval
                 [...$case->input, 'channel' => $question->input['channel'], 'question' => RetrievalEval::question($question)],
                 $accepted === [] ? $case->expected : [...$case->expected, 'source' => $accepted],
                 $case->note,
-                $case->group,
+                $question->group,
             );
         });
     }

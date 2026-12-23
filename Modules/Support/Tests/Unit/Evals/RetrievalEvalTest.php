@@ -98,6 +98,33 @@ class RetrievalEvalTest extends TestCase
     }
 
     #[Test]
+    public function a_question_that_accepts_no_article_passes_with_an_empty_block_and_scores_no_hit(): void
+    {
+        $this->article('pay-an-unpaid-trip', [0.1, 1]);
+
+        $result = $this->runCase($this->case([], group: 'none'));
+
+        $this->assertTrue($result->passed());
+        $this->assertSame(['empty'], $result->scores->pluck('name')->all());
+        $this->assertSame([], $result->score('empty')?->output);
+        $this->assertNull($result->output->value['rank'] ?? null);
+        $this->assertSame(['pay-an-unpaid-trip'], array_column($result->output->value['ranking'] ?? [], 'slug'));
+    }
+
+    #[Test]
+    public function a_question_that_accepts_no_article_fails_when_a_near_article_is_in_the_block(): void
+    {
+        $this->article('pay-an-unpaid-trip', [1, 0.3]);
+        $this->article('send-a-support-request', [0.1, 1]);
+
+        $result = $this->runCase($this->case([], group: 'none'));
+
+        $this->assertFalse($result->score('empty')?->passed);
+        $this->assertSame(['pay-an-unpaid-trip'], $result->score('empty')->output);
+        $this->assertNull($result->score('hit_at_k'));
+    }
+
+    #[Test]
     public function the_nearest_article_of_an_audience_that_the_app_cannot_read_is_never_in_the_block(): void
     {
         $this->article('unpaid-trip-policy', [1, 0.05], HelpArticleAudience::Admin);
@@ -253,9 +280,9 @@ class RetrievalEvalTest extends TestCase
     /**
      * @param  list<string>  $accepted
      */
-    private function case(array $accepted, string $channel = 'user-app'): EvalCase
+    private function case(array $accepted, string $channel = 'user-app', string $group = 'answered'): EvalCase
     {
-        return new EvalCase('sara-how-to-pay', 'edge', ['channel' => $channel, 'question' => self::QUESTION], ['articles' => $accepted], 'A note.', 'answered');
+        return new EvalCase('sara-how-to-pay', 'edge', ['channel' => $channel, 'question' => self::QUESTION], ['articles' => $accepted], 'A note.', $group);
     }
 
     /**

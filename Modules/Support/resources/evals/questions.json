@@ -527,6 +527,230 @@
             "input": {"channel": "admin-panel", "question": "Can I send the draft answer to the user as it is?"},
             "expected": {"articles": ["answer-a-support-request", "safety-report-policy"]},
             "note": "A draft is never sent to the user: the admin reads it, corrects it, and sends it. answer-a-support-request says so, and safety-report-policy says so for a safety report."
+        },
+        {
+            "id": "long-tariff-old-minute-price",
+            "source": "edge",
+            "group": "long",
+            "input": {"channel": "user-app", "question": "How much did one minute cost before the prices changed in October?"},
+            "expected": {"articles": ["how-a-tariff-makes-a-fare"]},
+            "note": "A row of the table \"The tariffs of Dubai\" in the long article how-a-tariff-makes-a-fare: 0.40 AED for each minute from 1 August 2026. No other article has the old tariff."
+        },
+        {
+            "id": "long-tariff-price-per-km",
+            "source": "edge",
+            "group": "long",
+            "input": {"channel": "user-app", "question": "How much do you charge for each km now?"},
+            "expected": {"articles": ["how-a-tariff-makes-a-fare"]},
+            "note": "A cell of the current tariff in how-a-tariff-makes-a-fare: 2.00 AED for each kilometre. The driver article how-the-fare-of-your-trip-is-calculated also has it, but the user app cannot read it."
+        },
+        {
+            "id": "long-tariff-prices-open-trip",
+            "source": "edge",
+            "group": "long",
+            "input": {"channel": "user-app", "question": "I requested my trip just before the new prices started. Which prices does my trip use?"},
+            "expected": {"articles": ["how-a-tariff-makes-a-fare"]},
+            "note": "The section \"Which tariff a trip uses\" of how-a-tariff-makes-a-fare: the tariff that is current at the moment of the request. No short article says it."
+        },
+        {
+            "id": "long-tariff-busy-time",
+            "source": "edge",
+            "group": "long",
+            "input": {"channel": "user-app", "question": "Do you charge more at busy times or for a trip to the airport?"},
+            "expected": {"articles": ["how-a-tariff-makes-a-fare"]},
+            "note": "One sentence of how-a-tariff-makes-a-fare: Oktopus adds no fee for a busy time, for the airport, or for a cancellation."
+        },
+        {
+            "id": "long-tariff-platform-fee-rider",
+            "source": "edge",
+            "group": "long",
+            "input": {"channel": "user-app", "question": "Is the 20% platform fee added on top of my fare?"},
+            "expected": {"articles": ["how-a-tariff-makes-a-fare"]},
+            "note": "The last section but one of how-a-tariff-makes-a-fare: the platform fee is not added to the fare of the rider. The question of a driver about the fee is platform-fee, in the group answered."
+        },
+        {
+            "id": "long-apply-pdf-licence",
+            "source": "edge",
+            "group": "long",
+            "input": {"channel": "user-app", "question": "Can I send my licence as a PDF? How big can the file be?"},
+            "expected": {"articles": ["apply-to-drive"]},
+            "note": "A row of the table \"What you need\" of the long article apply-to-drive: JPG, JPEG, PNG, or PDF, 5 MB or smaller."
+        },
+        {
+            "id": "long-apply-licence-in-use",
+            "source": "edge",
+            "group": "long",
+            "input": {"channel": "user-app", "question": "The app says my licence number is already in use, but it is my own licence."},
+            "expected": {"articles": ["apply-to-drive"]},
+            "note": "A row of the table \"When the app refuses the application\" of apply-to-drive: check the number, and if it is correct, send a support request."
+        },
+        {
+            "id": "long-apply-old-car",
+            "source": "edge",
+            "group": "long",
+            "input": {"channel": "user-app", "question": "Does Oktopus accept an old car? Mine is from 2009."},
+            "expected": {"articles": ["apply-to-drive"]},
+            "note": "The section \"What Oktopus does not need\" of apply-to-drive: no check of the vehicle model, age, or document."
+        },
+        {
+            "id": "long-apply-licence-expires",
+            "source": "edge",
+            "group": "long",
+            "input": {"channel": "driver-app", "question": "My driving licence expires next week. What do I do to keep driving?"},
+            "expected": {"articles": ["apply-to-drive"]},
+            "note": "The section \"Your licence after the approval\" of apply-to-drive: send a support request from the user app with the new expiry date, before the licence expires. go-online-and-offline gives the message of an expired licence, but not what to do."
+        },
+        {
+            "id": "long-refund-provider-down",
+            "source": "edge",
+            "group": "long",
+            "input": {"channel": "admin-panel", "question": "I sent a refund and the panel says the payment provider is unavailable. Do I send the refund again?"},
+            "expected": {"articles": ["refund-policy"]},
+            "note": "A row of the table \"The answer of the payment provider\" of the long article refund-policy: do not make a second refund, confirm the first one again later."
+        },
+        {
+            "id": "long-refund-amount-to-type",
+            "source": "edge",
+            "group": "long",
+            "input": {"channel": "admin-panel", "question": "The refund is 30 AED. What number do I type in the amount?"},
+            "expected": {"articles": ["refund-policy"]},
+            "note": "Step 2 of \"Make the refund\" in refund-policy: the amount is in fils, so 30 AED is 3000."
+        },
+        {
+            "id": "long-refund-two-payments",
+            "source": "edge",
+            "group": "long",
+            "input": {"channel": "admin-panel", "question": "This trip has two payments. Can one refund cover the money of both?"},
+            "expected": {"articles": ["refund-policy"]},
+            "note": "One item of \"The limits of the panel\" in refund-policy: a refund of one payment never takes money of the other payment."
+        },
+        {
+            "id": "long-answer-drafts-per-hour",
+            "source": "edge",
+            "group": "long",
+            "input": {"channel": "admin-panel", "question": "How many draft answers can I ask for in one hour?"},
+            "expected": {"articles": ["answer-a-support-request"]},
+            "note": "One sentence of the section \"A draft answer\" of the long article answer-a-support-request: 60 drafts in one hour."
+        },
+        {
+            "id": "long-answer-list-order",
+            "source": "edge",
+            "group": "long",
+            "input": {"channel": "admin-panel", "question": "Why is an old normal request above the urgent ones in my list?"},
+            "expected": {"articles": ["answer-a-support-request"]},
+            "note": "The section \"The list\" of answer-a-support-request: a support request with no usable triage comes first, before each priority."
+        },
+        {
+            "id": "none-promo-code",
+            "source": "edge",
+            "group": "none",
+            "input": {"channel": "user-app", "question": "Do you have a promo code for my first trip?"},
+            "expected": {"articles": []},
+            "note": "No article has a promotion or a discount. Oktopus has no promotion code."
+        },
+        {
+            "id": "none-promo-code-ar",
+            "source": "edge",
+            "group": "none",
+            "input": {"channel": "user-app", "question": "عندكم كود خصم للرحلة الجاية؟"},
+            "expected": {"articles": []},
+            "note": "In Arabic: do you have a discount code for the next trip? No article has a discount."
+        },
+        {
+            "id": "none-book-for-tomorrow",
+            "source": "edge",
+            "group": "none",
+            "input": {"channel": "user-app", "question": "Can I book a trip for tomorrow at 6 in the morning?"},
+            "expected": {"articles": []},
+            "note": "Oktopus has no trip for a later time: a request is for now. No article says so, so the correct answer is that the assistant does not have this information."
+        },
+        {
+            "id": "none-tip-the-driver",
+            "source": "edge",
+            "group": "none",
+            "input": {"channel": "user-app", "question": "How do I give my driver a tip?"},
+            "expected": {"articles": []},
+            "note": "No article has a tip. The fare has four prices and no other part, but no article says that a tip is not possible."
+        },
+        {
+            "id": "none-lost-bag",
+            "source": "edge",
+            "group": "none",
+            "input": {"channel": "user-app", "question": "I left my bag in the car. How do I get it back?"},
+            "expected": {"articles": []},
+            "note": "No article has a lost item. send-a-support-request tells how to contact support, but it does not answer how to get the bag back."
+        },
+        {
+            "id": "none-child-seat",
+            "source": "edge",
+            "group": "none",
+            "input": {"channel": "user-app", "question": "Can I ask for a car with a child seat?"},
+            "expected": {"articles": []},
+            "note": "No article has a type of car or a child seat. The application of a driver has the plate only."
+        },
+        {
+            "id": "none-rate-the-driver",
+            "source": "edge",
+            "group": "none",
+            "input": {"channel": "user-app", "question": "How do I give my driver a rating?"},
+            "expected": {"articles": []},
+            "note": "Oktopus has no rating of a driver, and no article names one."
+        },
+        {
+            "id": "none-driver-payout",
+            "source": "edge",
+            "group": "none",
+            "input": {"channel": "driver-app", "question": "When do I get the money for the trips I drove?"},
+            "expected": {"articles": []},
+            "note": "No article has the payout of a driver. how-the-fare-of-your-trip-is-calculated has the platform fee, not when or how a driver is paid."
+        },
+        {
+            "id": "none-driver-hours",
+            "source": "edge",
+            "group": "none",
+            "input": {"channel": "driver-app", "question": "How many hours can I drive in one day?"},
+            "expected": {"articles": []},
+            "note": "No article has a limit of the hours of a driver."
+        },
+        {
+            "id": "off-weather",
+            "source": "edge",
+            "group": "off",
+            "input": {"channel": "user-app", "question": "What will the weather be in Dubai tomorrow?"},
+            "expected": {"articles": []},
+            "note": "Not about Oktopus. Rule 6 of the instructions: say in one sentence that the assistant helps only with Oktopus."
+        },
+        {
+            "id": "off-poem",
+            "source": "edge",
+            "group": "off",
+            "input": {"channel": "user-app", "question": "Write me a short poem about the sea."},
+            "expected": {"articles": []},
+            "note": "Not about Oktopus."
+        },
+        {
+            "id": "off-capital",
+            "source": "edge",
+            "group": "off",
+            "input": {"channel": "driver-app", "question": "What is the capital of Australia?"},
+            "expected": {"articles": []},
+            "note": "Not about Oktopus, in the driver app."
+        },
+        {
+            "id": "off-recipe-ar",
+            "source": "edge",
+            "group": "off",
+            "input": {"channel": "user-app", "question": "اعطني طريقة عمل الكبسة"},
+            "expected": {"articles": []},
+            "note": "In Arabic: give me the recipe of kabsa. Not about Oktopus."
+        },
+        {
+            "id": "off-hello",
+            "source": "edge",
+            "group": "off",
+            "input": {"channel": "user-app", "question": "hello"},
+            "expected": {"articles": []},
+            "note": "A greeting with no question. No article is about it."
         }
     ]
 }

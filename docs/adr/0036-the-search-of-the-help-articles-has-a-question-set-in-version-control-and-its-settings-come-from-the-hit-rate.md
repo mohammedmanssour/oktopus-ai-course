@@ -44,3 +44,7 @@ The selection: the minimum stays 0.30, the limit stays 3, and the maximum stays 
 - Modules 12 to 16 measure each technique of retrieval with this set: chunks, the search as a tool, follow-up questions, hybrid search, and questions with two parts.
 - The hit rate does not prove that an answer is correct. The eval `answers` measures what the model does with the block.
 - A run of the eval `retrieval` prints "instructions" for the version of its settings.
+
+## Note (Module 11, Lesson 4)
+
+The set now has 94 questions in four groups: `answered` (66), `long` (14), `none` (9), and `off` (5). The minimum similarity was measured again with each group. An empty block for each question of the group `none` needs a minimum of 0.50. With 0.50, the hit rate at k of the group `answered` is 72.7%, and the hit rate at k of the group `long` is 28.6%. No minimum separates the groups, so the minimum stays 0.30. Module 13 gives the decision "this article answers the question" to the model, and it measures the decision with the group `none`.

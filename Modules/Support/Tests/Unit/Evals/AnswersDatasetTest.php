@@ -93,7 +93,8 @@ class AnswersDatasetTest extends TestCase
             $id = $case['input']['question_id'] ?? null;
 
             if ($id === null) {
-                $this->assertFalse($case['expected']['names_source'], "{$case['id']} has its own question: only a question that no article answers has one.");
+                $this->assertFalse($case['expected']['names_source'], "{$case['id']} has its own question: only a question about the trips of the user has one.");
+                $this->assertNotEmpty($case['group'] ?? null, "{$case['id']} has its own question and no group.");
 
                 continue;
             }
@@ -101,9 +102,17 @@ class AnswersDatasetTest extends TestCase
             $this->assertArrayHasKey($id, $questions, "{$case['id']} reads the question {$id}, which is not in the question set.");
             $this->assertSame([], array_values(array_intersect(['channel', 'question'], array_keys($case['input']))), "{$case['id']} has a copy of its question.");
             $this->assertArrayNotHasKey('source', $case['expected'], "{$case['id']} has a copy of the accepted articles.");
+            $this->assertArrayNotHasKey('group', $case, "{$case['id']} has a copy of the group of its question.");
             $this->assertSame($questions[$id]->input['question'], $joined[$case['id']]->input['question']);
             $this->assertSame($questions[$id]->input['channel'], $joined[$case['id']]->input['channel']);
-            $this->assertSame($questions[$id]->expected['articles'], $joined[$case['id']]->expected['source']);
+            $this->assertSame($questions[$id]->group, $joined[$case['id']]->group);
+
+            if ($questions[$id]->expected['articles'] === []) {
+                $this->assertFalse($case['expected']['names_source'], "{$case['id']} reads a question that accepts no article, and it expects a source.");
+                $this->assertArrayNotHasKey('source', $joined[$case['id']]->expected);
+            } else {
+                $this->assertSame($questions[$id]->expected['articles'], $joined[$case['id']]->expected['source']);
+            }
         }
     }
 
@@ -116,5 +125,9 @@ class AnswersDatasetTest extends TestCase
         $this->assertContains(Channel::DriverApp->value, array_map(fn ($case): string => $case->input['channel'], $cases), 'No case is from the driver app.');
         $this->assertNotEmpty(array_filter($cases, fn ($case): bool => preg_match('/\p{Arabic}/u', $case->input['question']) === 1), 'No case is in Arabic.');
         $this->assertNotEmpty(array_filter($cases, fn ($case): bool => isset($case->input['trip_requested_at'])), 'No case attaches a trip: no answer needs a tool and an article.');
+
+        foreach (RetrievalEval::Groups as $group) {
+            $this->assertNotEmpty(array_filter($cases, fn ($case): bool => $case->group === $group), "No case is in the group {$group} of the question set.");
+        }
     }
 }

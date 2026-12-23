@@ -17,9 +17,13 @@ use Modules\Support\Evals\RetrievalEval;
 /**
  * Measures the question set with each combination of three settings of the retrieval (ADR 0036): the minimum
  * similarity, the limit of the block, and its maximum tokens. For each combination, it runs each case of the eval
- * `retrieval` and prints one line: the hit rate at 1 and at k, the mean size of the block, and the articles that did
- * not fit. The table is where the settings come from: select the values, set them in the configuration, and run
- * ai:eval retrieval to store the score of the selection.
+ * `retrieval` and prints one line: the hit rate at 1 and at k, the share of the questions with no article that get an
+ * empty block, the mean size of the block, and the articles that did not fit. The table is where the settings come
+ * from: select the values, set them in the configuration, and run ai:eval retrieval to store the score of the
+ * selection.
+ *
+ * The columns hit_at_k and empty pull the minimum similarity in two directions. A low minimum puts the correct
+ * article in more blocks, and it also puts a near article in the block of a question that no article answers.
  *
  * The command stores nothing, and it changes the configuration only for its own process. Each question makes one
  * embedding request at most: the first combination embeds it, and each other combination reads its vector from the
@@ -33,7 +37,7 @@ use Modules\Support\Evals\RetrievalEval;
 #[Description('Measure the retrieval of the help articles on the question set, with each combination of the settings: the hit rate at 1 and at k, and the size of the block. A question that is not in the cache makes a paid request to the embedding provider.')]
 class MeasureRetrievalCommand extends Command
 {
-    private const string Row = '%-14s  %5s  %10s  %-15s  %-15s  %12s  %8s  %7s';
+    private const string Row = '%-14s  %5s  %10s  %-15s  %-15s  %-15s  %12s  %8s  %7s';
 
     public function handle(Pricing $pricing, EvalRunner $runner): int
     {
@@ -71,7 +75,7 @@ class MeasureRetrievalCommand extends Command
             $group === null ? '' : sprintf(' of the group %s', $group),
             EmbedTexts::model(),
         ));
-        $this->line(sprintf(self::Row, 'Min similarity', 'Limit', 'Max tokens', 'hit_at_1', 'hit_at_k', 'Block tokens', 'Articles', 'Not fit'));
+        $this->line(sprintf(self::Row, 'Min similarity', 'Limit', 'Max tokens', 'hit_at_1', 'hit_at_k', 'empty', 'Block tokens', 'Articles', 'Not fit'));
 
         try {
             foreach ($minimums as $minimum) {
@@ -114,7 +118,7 @@ class MeasureRetrievalCommand extends Command
     }
 
     /**
-     * One line of the table: the scores of the two fields, the mean estimated tokens and the mean count of the
+     * One line of the table: the scores of the three fields, the mean estimated tokens and the mean count of the
      * articles of the block, and the sum of the articles that did not fit.
      */
     private function row(float $minimum, int $limit, int $maximum, RunSummary $summary): string
@@ -130,6 +134,7 @@ class MeasureRetrievalCommand extends Command
             number_format($maximum),
             $this->score($scores['hit_at_1']),
             $this->score($scores['hit_at_k']),
+            $this->score($scores['empty']),
             number_format(array_sum(array_map(fn (array $block): int => (int) ($block['block_tokens'] ?? 0), $blocks)) / $count),
             number_format(array_sum(array_map(fn (array $block): int => count($block['block'] ?? []), $blocks)) / $count, 1),
             array_sum(array_map(fn (array $block): int => (int) ($block['not_fit'] ?? 0), $blocks)),
