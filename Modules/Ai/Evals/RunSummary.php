@@ -29,6 +29,16 @@ final class RunSummary
         $this->results = Collection::make($results)->values();
     }
 
+    /**
+     * The summary of some cases of the run only, such as the cases of one group, with the same scorers.
+     *
+     * @param  list<string>  $caseIds
+     */
+    public function only(array $caseIds): self
+    {
+        return new self($this->scorers, $this->results->filter(fn (CaseResult $result): bool => in_array($result->case->id, $caseIds, true)));
+    }
+
     public function cases(): int
     {
         return $this->results->count();

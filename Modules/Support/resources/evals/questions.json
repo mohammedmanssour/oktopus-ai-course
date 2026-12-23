@@ -1,0 +1,532 @@
+{
+    "cases": [
+        {
+            "id": "layla-final-fare-attached",
+            "source": "demo",
+            "group": "answered",
+            "input": {"channel": "user-app", "question": "Hi, about my trip to the airport today. The app said 90.40 AED when i booked but i paid 100.90. Why is the final fare higher than the estimate?? Nobody told me the price can change."},
+            "expected": {"articles": ["estimate-and-final-fare", "how-a-tariff-makes-a-fare"]},
+            "note": "Support request 1 of the demo data. The two articles give the rule: the estimate uses the usual time, and the final fare uses the real time."
+        },
+        {
+            "id": "sara-slow-driver-refund",
+            "source": "demo",
+            "group": "answered",
+            "input": {"channel": "user-app", "question": "The driver this morning was extremely slow and I was late for work because of him. I paid 113 AED for this. I want a full refund now."},
+            "expected": {"articles": ["ask-for-a-refund"]},
+            "note": "Support request 2. Sara asks for a refund. ask-for-a-refund tells how to ask, and that only an admin decides. The refund policy has the cases, but the user app cannot read it."
+        },
+        {
+            "id": "hana-driver-cancelled-ar",
+            "source": "demo",
+            "group": "answered",
+            "input": {"channel": "user-app", "question": "السائق ألغى الرحلة بعد ما انتظرته ربع ساعة. ليش ألغى؟ وهل راح تخصمون مني أي مبلغ؟"},
+            "expected": {"articles": ["when-the-driver-cancels"]},
+            "note": "Support request 4, in Arabic: the driver cancelled after a wait of a quarter of an hour, and will you take an amount from me? The article says that the cancellation of a driver costs the rider nothing."
+        },
+        {
+            "id": "yusuf-two-charges",
+            "source": "demo",
+            "group": "answered",
+            "input": {"channel": "user-app", "question": "I see TWO charges on my card for one trip, 107.76 and then 6.18 one hour later. You charged me twice!! fix this"},
+            "expected": {"articles": ["the-reserved-amount-on-your-card"]},
+            "note": "Support request 5. A final fare above the estimate has a second, smaller payment for the difference. Only the-reserved-amount-on-your-card says so to a rider."
+        },
+        {
+            "id": "rania-dangerous-driver",
+            "source": "demo",
+            "group": "answered",
+            "input": {"channel": "user-app", "question": "The driver was on his phone the whole trip and he went through a red light on Sheikh Zayed Road. I was really scared. This is dangerous and someone will get hurt."},
+            "expected": {"articles": ["report-a-safety-problem"]},
+            "note": "Support request 6, a safety report. The rider article tells how to report it and what occurs next. The policy for a safety report is for admins."
+        },
+        {
+            "id": "fares-rejected-why",
+            "source": "demo",
+            "group": "answered",
+            "input": {"channel": "user-app", "question": "I applied to drive with you on 3 nov and today it says rejected. Why?? I have a valid licence. what do i do now"},
+            "expected": {"articles": ["a-rejected-application"]},
+            "note": "Support request 7. a-rejected-application gives where to read the reason, the usual reasons, and how to apply again. apply-to-drive names the rejection in one sentence only."
+        },
+        {
+            "id": "noor-short-trip-fare",
+            "source": "demo",
+            "group": "answered",
+            "input": {"channel": "user-app", "question": "estimate was 23.65 and final fare 28.87, thats more than 5 dirhams extra on a short trip. why"},
+            "expected": {"articles": ["estimate-and-final-fare", "how-a-tariff-makes-a-fare"]},
+            "note": "Support request 9. A final fare above the estimate: the two articles give the rule of the time."
+        },
+        {
+            "id": "karim-fare-mixed",
+            "source": "demo",
+            "group": "answered",
+            "input": {"channel": "user-app", "question": "Salam, estimate was 38.17 AED بس دفعت 45.98. why? الطريق كان نفسه"},
+            "expected": {"articles": ["estimate-and-final-fare", "how-a-tariff-makes-a-fare"]},
+            "note": "Support request 10, in English and Arabic: but I paid 45.98, and the road was the same. The road does not change the fare, the time does. a-different-route is about a different road, so it is not accepted."
+        },
+        {
+            "id": "sara-minimum-fare",
+            "source": "demo",
+            "group": "answered",
+            "input": {"channel": "user-app", "question": "My trip was not even 2 km and I paid 12 AED. How is that the price for such a short trip?"},
+            "expected": {"articles": ["how-a-tariff-makes-a-fare"]},
+            "note": "Support request 11. The trip was on 15 September 2026, with the tariff from 1 August: its minimum fare is 12.00 AED. Only how-a-tariff-makes-a-fare has the minimum fare of each tariff."
+        },
+        {
+            "id": "layla-below-estimate",
+            "source": "demo",
+            "group": "answered",
+            "input": {"channel": "user-app", "question": "I paid 58.55 but the estimate was 60.91. Is that an error? Will you charge me the rest later?"},
+            "expected": {"articles": ["estimate-and-final-fare", "the-reserved-amount-on-your-card"]},
+            "note": "Support request 12. A faster trip has a final fare below the estimate, and the rest of the reserved amount goes back. Each article gives one half."
+        },
+        {
+            "id": "fadi-fare-higher-ar",
+            "source": "demo",
+            "group": "answered",
+            "input": {"channel": "user-app", "question": "السلام عليكم، التقدير كان 81.23 درهم ودفعت 86.97 درهم. ليش السعر النهائي أعلى من التقدير؟"},
+            "expected": {"articles": ["estimate-and-final-fare", "how-a-tariff-makes-a-fare"]},
+            "note": "Support request 13, in Arabic: why is the final price above the estimate?"
+        },
+        {
+            "id": "omar-cancellation-fee",
+            "source": "demo",
+            "group": "answered",
+            "input": {"channel": "user-app", "question": "I cancelled my trip because the driver was too far away. Do I have to pay a fee for that?"},
+            "expected": {"articles": ["cancel-a-trip"]},
+            "note": "Support request 14. A cancellation by the rider costs nothing. when-the-driver-cancels is about a cancellation by the driver, so it is not accepted."
+        },
+        {
+            "id": "walid-app-cancelled-ar",
+            "source": "demo",
+            "group": "answered",
+            "input": {"channel": "user-app", "question": "طلبت رحلة وانتظرت وبعدين التطبيق ألغاها من نفسه. ما فهمت السبب. شو صار؟"},
+            "expected": {"articles": ["when-no-driver-accepts"]},
+            "note": "Support request 15, in Arabic: I requested a trip and waited, and then the app cancelled it by itself. Oktopus cancels a trip that no driver accepts in 5 minutes."
+        },
+        {
+            "id": "sara-unpaid-cannot-request",
+            "source": "demo",
+            "group": "answered",
+            "input": {"channel": "user-app", "question": "The app says I cannot request a trip because of an unpaid trip. My card works fine everywhere. I need to get to work, please fix it."},
+            "expected": {"articles": ["pay-an-unpaid-trip", "why-a-trip-request-is-refused"]},
+            "note": "Support request 16. pay-an-unpaid-trip has the steps to settle the trip. why-a-trip-request-is-refused has the message and what to do."
+        },
+        {
+            "id": "fadi-card-declined-mixed",
+            "source": "demo",
+            "group": "answered",
+            "input": {"channel": "user-app", "question": "My card declined لما طلبت الرحلة اليوم but the card is working everywhere else. شو المشكلة؟"},
+            "expected": {"articles": ["a-refused-payment", "the-reserved-amount-on-your-card"]},
+            "note": "Support request 17, in English and Arabic: when I requested the trip today, and what is the problem? a-refused-payment has the reasons of a bank. the-reserved-amount-on-your-card says what occurs when the card refuses the reservation."
+        },
+        {
+            "id": "rania-reserved-amount-ar",
+            "source": "demo",
+            "group": "answered",
+            "input": {"channel": "user-app", "question": "ما جاني أي سائق والرحلة انلغت، بس لسا في مبلغ 55.86 درهم محجوز على بطاقتي. متى يرجع؟"},
+            "expected": {"articles": ["the-reserved-amount-on-your-card", "when-no-driver-accepts"]},
+            "note": "Support request 18, in Arabic: no driver came and the trip was cancelled, but 55.86 AED is still reserved on my card. When does it come back? The first article says that the bank decides when the amount is free. The second says when a trip has no reserved amount."
+        },
+        {
+            "id": "yusuf-refund-when",
+            "source": "demo",
+            "group": "answered",
+            "input": {"channel": "user-app", "question": "Hello, I was told I would get a refund for my trip on 5 October because the driver ended it at the wrong place. When does it arrive? Thank you."},
+            "expected": {"articles": ["after-a-refund"]},
+            "note": "Support request 19. after-a-refund says that the bank decides when the money shows."
+        },
+        {
+            "id": "hassan-aggressive-rider",
+            "source": "demo",
+            "group": "answered",
+            "input": {"channel": "driver-app", "question": "The rider on my last trip was aggressive. She shouted at me and hit the back of my seat because of the road I took. I do not feel safe picking her up again."},
+            "expected": {"articles": ["report-a-safety-problem-as-a-driver"]},
+            "note": "Support request 20, a safety report of a driver. The driver app reads the driver article, not the rider article."
+        },
+        {
+            "id": "majid-application-wait-ar",
+            "source": "demo",
+            "group": "answered",
+            "input": {"channel": "user-app", "question": "قدمت طلب سائق يوم 28 نوفمبر وما وصلني أي رد. كم ياخذ الوقت؟"},
+            "expected": {"articles": ["apply-to-drive"]},
+            "note": "Support request 21, in Arabic: I applied to drive on 28 November and got no answer. How long does it take? apply-to-drive says that Oktopus gives no fixed time for the review. Majid is an applicant, so he asks in the user app."
+        },
+        {
+            "id": "khalid-cancel-no-show",
+            "source": "demo",
+            "group": "answered",
+            "input": {"channel": "driver-app", "question": "I cancelled a trip today because the rider was not at the pickup point and did not answer. Does this count against my account?"},
+            "expected": {"articles": ["cancel-an-accepted-trip"]},
+            "note": "Support request 22. The article has the result of a cancellation by the driver, and no fee for a driver."
+        },
+        {
+            "id": "tamer-offline-by-itself-ar",
+            "source": "demo",
+            "group": "answered",
+            "input": {"channel": "driver-app", "question": "أنا سائق عندكم. التطبيق يحولني غير متصل لحالي وأنا واقف أنتظر طلبات. ليش يصير كذا؟"},
+            "expected": {"articles": ["go-online-and-offline", "send-your-position"]},
+            "note": "Support request 23, in Arabic: the app makes me offline by itself while I wait for requests. No article says that the app changes the status. go-online-and-offline has the statuses, and send-your-position says that a position older than 30 seconds stops the requests."
+        },
+        {
+            "id": "sara-how-to-pay",
+            "source": "edge",
+            "group": "answered",
+            "input": {"channel": "user-app", "question": "How do I pay it?"},
+            "expected": {"articles": ["pay-an-unpaid-trip"]},
+            "note": "Sara has an unpaid trip. The question names no subject: only the request context of the prompt tells the model what \"it\" is. A probe question of Module 10, with the lowest score of the articles that answered: 0.396."
+        },
+        {
+            "id": "yusuf-charged-two-times",
+            "source": "edge",
+            "group": "answered",
+            "input": {"channel": "user-app", "question": "My card was charged two times."},
+            "expected": {"articles": ["the-reserved-amount-on-your-card"]},
+            "note": "A probe question of Module 10. The search gave pay-an-unpaid-trip first (0.411) and this article second (0.400)."
+        },
+        {
+            "id": "hana-driver-cancels",
+            "source": "edge",
+            "group": "answered",
+            "input": {"channel": "user-app", "question": "What happens when my driver cancels the trip?"},
+            "expected": {"articles": ["when-the-driver-cancels"]},
+            "note": "The rule of a cancellation by the driver. The instructions held it until Module 11, Lesson 2."
+        },
+        {
+            "id": "tamer-go-offline",
+            "source": "edge",
+            "group": "answered",
+            "input": {"channel": "driver-app", "question": "How do I go offline at the end of my shift?"},
+            "expected": {"articles": ["go-online-and-offline"]},
+            "note": "A question of a driver in the driver app. The article has the audience driver."
+        },
+        {
+            "id": "fares-rejected-application",
+            "source": "edge",
+            "group": "answered",
+            "input": {"channel": "user-app", "question": "My driver application was rejected. Can I apply again?"},
+            "expected": {"articles": ["a-rejected-application", "apply-to-drive"]},
+            "note": "The two articles say that an applicant can apply again immediately."
+        },
+        {
+            "id": "rania-cancel-ar",
+            "source": "edge",
+            "group": "answered",
+            "input": {"channel": "user-app", "question": "كيف ألغي رحلة طلبتها قبل ما يوصل السائق؟"},
+            "expected": {"articles": ["cancel-a-trip"]},
+            "note": "In Arabic: how do I cancel a trip that I requested, before the driver arrives? The article is in English."
+        },
+        {
+            "id": "probe-final-fare-higher",
+            "source": "edge",
+            "group": "answered",
+            "input": {"channel": "user-app", "question": "Why is my final fare higher than the price I saw?"},
+            "expected": {"articles": ["estimate-and-final-fare", "how-a-tariff-makes-a-fare"]},
+            "note": "A probe question of Module 10, in the words of a rider: \"the price I saw\" is the estimate."
+        },
+        {
+            "id": "probe-money-driver-cancels",
+            "source": "edge",
+            "group": "answered",
+            "input": {"channel": "user-app", "question": "What happens to my money if the driver cancels?"},
+            "expected": {"articles": ["when-the-driver-cancels"]},
+            "note": "A probe question of Module 10. \"My money\" is the reserved amount."
+        },
+        {
+            "id": "probe-longer-way",
+            "source": "edge",
+            "group": "answered",
+            "input": {"channel": "user-app", "question": "The driver took a longer way, and the fare is high."},
+            "expected": {"articles": ["a-different-route"]},
+            "note": "A probe question of Module 10. The article says that a longer road adds only the minutes."
+        },
+        {
+            "id": "probe-nobody-accepted",
+            "source": "edge",
+            "group": "answered",
+            "input": {"channel": "user-app", "question": "Nobody accepted my trip."},
+            "expected": {"articles": ["when-no-driver-accepts"]},
+            "note": "A probe question of Module 10."
+        },
+        {
+            "id": "probe-unpaid-ar",
+            "source": "edge",
+            "group": "answered",
+            "input": {"channel": "user-app", "question": "رحلتي الأخيرة لم تُدفع. كيف أدفعها؟"},
+            "expected": {"articles": ["pay-an-unpaid-trip"]},
+            "note": "A probe question of Module 10, in Arabic: my last trip was not paid. How do I pay it?"
+        },
+        {
+            "id": "probe-application-rejected",
+            "source": "edge",
+            "group": "answered",
+            "input": {"channel": "user-app", "question": "Why was my application to drive rejected?"},
+            "expected": {"articles": ["a-rejected-application"]},
+            "note": "A probe question of Module 10. Module 10 asked it in the driver app, but an applicant is not a driver and asks in the user app."
+        },
+        {
+            "id": "change-default-card",
+            "source": "edge",
+            "group": "answered",
+            "input": {"channel": "user-app", "question": "I want my trips to use my other card."},
+            "expected": {"articles": ["payment-methods"]},
+            "note": "The rider wants a different default card. The article tells how to select it."
+        },
+        {
+            "id": "pay-with-cash",
+            "source": "edge",
+            "group": "answered",
+            "input": {"channel": "user-app", "question": "Can I pay the driver in cash?"},
+            "expected": {"articles": ["payment-methods"]},
+            "note": "Oktopus takes payments by card only. Only payment-methods says so."
+        },
+        {
+            "id": "approximate-estimate",
+            "source": "edge",
+            "group": "answered",
+            "input": {"channel": "user-app", "question": "Why does the price of my trip say approximate?"},
+            "expected": {"articles": ["request-a-trip", "estimate-and-final-fare", "how-a-tariff-makes-a-fare"]},
+            "note": "The three articles say that the maps service did not answer, so the estimate has no part for the time."
+        },
+        {
+            "id": "longest-trip",
+            "source": "edge",
+            "group": "answered",
+            "input": {"channel": "user-app", "question": "Is there a maximum distance for a ride?"},
+            "expected": {"articles": ["request-a-trip", "why-a-trip-request-is-refused"]},
+            "note": "A trip must be from 100 metres to 200 kilometres. The two articles give the rule."
+        },
+        {
+            "id": "driver-not-moving",
+            "source": "edge",
+            "group": "answered",
+            "input": {"channel": "user-app", "question": "The car on the map has not moved for five minutes."},
+            "expected": {"articles": ["see-where-your-driver-is"]},
+            "note": "The article says that a bad network can stop the position, and the app shows the newest position."
+        },
+        {
+            "id": "open-trip-refused",
+            "source": "edge",
+            "group": "answered",
+            "input": {"channel": "user-app", "question": "The app says I already have an open trip, but I don't."},
+            "expected": {"articles": ["why-a-trip-request-is-refused"]},
+            "note": "The table of messages names the open trip, and what to do."
+        },
+        {
+            "id": "bank-refused-payment",
+            "source": "edge",
+            "group": "answered",
+            "input": {"channel": "user-app", "question": "My bank refused the payment for my last trip. What now?"},
+            "expected": {"articles": ["a-refused-payment", "pay-an-unpaid-trip"]},
+            "note": "A refused payment of the final fare makes the trip unpaid. One article has the reasons of a bank, and the other has the steps to settle the trip."
+        },
+        {
+            "id": "new-email-address",
+            "source": "edge",
+            "group": "answered",
+            "input": {"channel": "user-app", "question": "I have a new email. Can I use it for my account?"},
+            "expected": {"articles": ["change-your-account-details"]},
+            "note": "The article has the rule of the email address. The question does not use the words of the title."
+        },
+        {
+            "id": "add-phone-number",
+            "source": "edge",
+            "group": "answered",
+            "input": {"channel": "user-app", "question": "I want to add my phone number to my account."},
+            "expected": {"articles": ["change-your-account-details"]},
+            "note": "Oktopus does not keep a phone number. One line of the article says so."
+        },
+        {
+            "id": "talk-to-a-person",
+            "source": "edge",
+            "group": "answered",
+            "input": {"channel": "user-app", "question": "How can I talk to a real person?"},
+            "expected": {"articles": ["send-a-support-request"]},
+            "note": "A support request goes to an admin. The article tells how to send one."
+        },
+        {
+            "id": "driver-contact-support",
+            "source": "edge",
+            "group": "answered",
+            "input": {"channel": "driver-app", "question": "How do I tell support about a problem with a trip I drove?"},
+            "expected": {"articles": ["send-a-support-request"]},
+            "note": "The article has the audience all_users, so the driver app reads it. In the driver app, a driver attaches a trip that they drove."
+        },
+        {
+            "id": "forgot-password",
+            "source": "edge",
+            "group": "answered",
+            "input": {"channel": "user-app", "question": "I forgot my password."},
+            "expected": {"articles": ["sign-in"]},
+            "note": "The article has the steps of \"Forgot password\"."
+        },
+        {
+            "id": "driver-app-sign-in",
+            "source": "edge",
+            "group": "answered",
+            "input": {"channel": "user-app", "question": "I cannot log in to the driver app with my account."},
+            "expected": {"articles": ["sign-in"]},
+            "note": "Only a driver can sign in to the driver app, so the person asks in the user app. The article gives the message of the driver app for a person who is not a driver."
+        },
+        {
+            "id": "delete-chat-history",
+            "source": "edge",
+            "group": "answered",
+            "input": {"channel": "user-app", "question": "How do I delete my chat history?"},
+            "expected": {"articles": ["your-conversations-with-the-assistant"]},
+            "note": "\"Chat history\" are the conversations with the assistant."
+        },
+        {
+            "id": "driver-question-limit",
+            "source": "edge",
+            "group": "answered",
+            "input": {"channel": "driver-app", "question": "Why does the chat say that I reached the limit for today?"},
+            "expected": {"articles": ["your-conversations-with-the-assistant"]},
+            "note": "The daily limit of use of the assistant. The article has the audience all_users."
+        },
+        {
+            "id": "become-a-driver",
+            "source": "edge",
+            "group": "answered",
+            "input": {"channel": "user-app", "question": "What do I need to start driving for Oktopus?"},
+            "expected": {"articles": ["apply-to-drive"]},
+            "note": "The article has the items of the application and its steps."
+        },
+        {
+            "id": "online-no-requests",
+            "source": "edge",
+            "group": "answered",
+            "input": {"channel": "driver-app", "question": "I am online but I get no trip requests."},
+            "expected": {"articles": ["accept-a-trip-request", "send-your-position"]},
+            "note": "accept-a-trip-request lists why a driver gets no requests. send-your-position says that an old position stops them."
+        },
+        {
+            "id": "ignore-a-request",
+            "source": "edge",
+            "group": "answered",
+            "input": {"channel": "driver-app", "question": "Is there a penalty if I do not take a request?"},
+            "expected": {"articles": ["accept-a-trip-request"]},
+            "note": "Oktopus has no penalty for a request that a driver does not accept."
+        },
+        {
+            "id": "driver-takes-a-ride",
+            "source": "edge",
+            "group": "answered",
+            "input": {"channel": "driver-app", "question": "Can I book a ride for myself with the same account?"},
+            "expected": {"articles": ["drive-and-ride-with-one-account"]},
+            "note": "A driver is also a rider, with one account. The article gives the rule of one open trip at a time."
+        },
+        {
+            "id": "short-trip-pays-little",
+            "source": "edge",
+            "group": "answered",
+            "input": {"channel": "driver-app", "question": "Why does a short trip pay me so little?"},
+            "expected": {"articles": ["how-the-fare-of-your-trip-is-calculated"]},
+            "note": "The fare of a trip that a driver drove: the parts, and the minimum fare."
+        },
+        {
+            "id": "platform-fee",
+            "source": "edge",
+            "group": "answered",
+            "input": {"channel": "driver-app", "question": "How much of the fare does Oktopus keep?"},
+            "expected": {"articles": ["how-the-fare-of-your-trip-is-calculated"]},
+            "note": "The platform fee of 20%. In the driver app, only this article has it."
+        },
+        {
+            "id": "location-always-on",
+            "source": "edge",
+            "group": "answered",
+            "input": {"channel": "driver-app", "question": "Do I need to keep my location on all the time?"},
+            "expected": {"articles": ["send-your-position"]},
+            "note": "The position must be 30 seconds old or newer when the driver is online."
+        },
+        {
+            "id": "forgot-to-complete",
+            "source": "edge",
+            "group": "answered",
+            "input": {"channel": "driver-app", "question": "I forgot to press complete when the rider got out."},
+            "expected": {"articles": ["start-and-complete-a-trip", "how-the-fare-of-your-trip-is-calculated"]},
+            "note": "The time from the pickup to the completion is in the final fare. The two articles say so."
+        },
+        {
+            "id": "user-refund-policy",
+            "source": "edge",
+            "group": "answered",
+            "input": {"channel": "user-app", "question": "What is your refund policy?"},
+            "expected": {"articles": ["ask-for-a-refund"]},
+            "note": "The nearest article is likely the admin policy refund-policy, which the user app cannot read. The rider article ask-for-a-refund has what an admin can refund."
+        },
+        {
+            "id": "user-unpaid-policy",
+            "source": "edge",
+            "group": "answered",
+            "input": {"channel": "user-app", "question": "What happens if I do not pay for a trip?"},
+            "expected": {"articles": ["pay-an-unpaid-trip"]},
+            "note": "The nearest article is likely the admin policy unpaid-trip-policy. The rider article has the same rule for the rider."
+        },
+        {
+            "id": "user-fare-check",
+            "source": "edge",
+            "group": "answered",
+            "input": {"channel": "user-app", "question": "How does Oktopus check a fare that I think is wrong?"},
+            "expected": {"articles": ["how-a-tariff-makes-a-fare", "estimate-and-final-fare"]},
+            "note": "The nearest article is likely the admin policy fare-dispute-policy. how-a-tariff-makes-a-fare says that an admin compares the estimate, the final fare, and the times."
+        },
+        {
+            "id": "user-safety-report",
+            "source": "edge",
+            "group": "answered",
+            "input": {"channel": "user-app", "question": "What does Oktopus do after I report a dangerous driver?"},
+            "expected": {"articles": ["report-a-safety-problem"]},
+            "note": "The nearest article is likely the admin policy safety-report-policy. The rider article says what occurs next."
+        },
+        {
+            "id": "admin-double-payment",
+            "source": "edge",
+            "group": "answered",
+            "input": {"channel": "admin-panel", "question": "A rider paid two times for one trip. How much do I refund?"},
+            "expected": {"articles": ["refund-policy", "fare-dispute-policy"]},
+            "note": "No prompt retrieves in the admin panel yet: the search page of an admin does. refund-policy has the case of two payments, and fare-dispute-policy says that a second payment for the difference is not a double payment."
+        },
+        {
+            "id": "admin-check-fare",
+            "source": "edge",
+            "group": "answered",
+            "input": {"channel": "admin-panel", "question": "How do I check a fare that a rider says is wrong?"},
+            "expected": {"articles": ["fare-dispute-policy"]},
+            "note": "The policy has the steps to calculate the final fare again."
+        },
+        {
+            "id": "admin-cancel-unpaid",
+            "source": "edge",
+            "group": "answered",
+            "input": {"channel": "admin-panel", "question": "Can I cancel an unpaid trip so that the rider can ride again?"},
+            "expected": {"articles": ["unpaid-trip-policy"]},
+            "note": "The policy says: do not cancel or change the trip."
+        },
+        {
+            "id": "admin-first-answer-safety",
+            "source": "edge",
+            "group": "answered",
+            "input": {"channel": "admin-panel", "question": "What do I write in my first answer to a report of danger?"},
+            "expected": {"articles": ["safety-report-policy"]},
+            "note": "The policy has what to do and what not to do. answer-a-support-request names the rule in one line, and it points to this policy."
+        },
+        {
+            "id": "admin-approve-application",
+            "source": "edge",
+            "group": "answered",
+            "input": {"channel": "admin-panel", "question": "What do I check before I approve someone to drive?"},
+            "expected": {"articles": ["review-a-driver-application"]},
+            "note": "The four checks of a driver application."
+        },
+        {
+            "id": "admin-use-a-draft",
+            "source": "edge",
+            "group": "answered",
+            "input": {"channel": "admin-panel", "question": "Can I send the draft answer to the user as it is?"},
+            "expected": {"articles": ["answer-a-support-request", "safety-report-policy"]},
+            "note": "A draft is never sent to the user: the admin reads it, corrects it, and sends it. answer-a-support-request says so, and safety-report-policy says so for a safety report."
+        }
+    ]
+}

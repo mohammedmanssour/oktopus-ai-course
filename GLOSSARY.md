@@ -316,6 +316,14 @@ _Avoid_: Lookup, fetch, grounding (for this step)
 The help article that an answer came from. The model names it with a marker on the last line of the answer, `[SOURCE: slug]`. Code removes the marker, and it shows the article only when the reader can open it in the app of the request. A source proves that the article exists. It does not prove that the answer agrees with the article.
 _Avoid_: Citation, reference, link (for this meaning)
 
+**Question set**:
+The eval dataset of the retrieval: questions in the words of a user, each in one app, with the help articles that answer it. A person writes the label of a question before the search runs, with a note that gives the reason. It is in version control and has a version, and the eval `retrieval` and the eval `answers` read it.
+_Avoid_: Golden set, test queries, benchmark
+
+**Hit rate**:
+The share of the questions of a question set whose block has an accepted article. The hit rate at 1 counts only the first article of the block. The hit rate at k counts each article of the block, where k is the most articles of the block. It is a score of the retrieval only, with no text model.
+_Avoid_: Accuracy, recall (for this meaning)
+
 **Token**:
 The unit in which a model reads and writes text, and in which the AI provider bills: a part of a word. The input tokens are what the model read; the output tokens are what it wrote.
 _Avoid_: Word, character (for the billed unit)
@@ -329,7 +337,7 @@ A test that gives the answer of the model with a fake, so it makes no request to
 _Avoid_: Unit test (for this meaning), offline test
 
 **Eval**:
-A repeatable run of an agent on a dataset, which gives a score to the answers of the model. It calls the AI provider and costs money. It measures the model; a fast test proves the code.
+A repeatable run of an agent, or of a step such as the retrieval, on a dataset, which gives a score to the results of the model. It calls the AI provider and costs money. It measures the model; a fast test proves the code.
 _Avoid_: Benchmark, evaluation, test (for this meaning)
 
 **Eval dataset**:
@@ -337,7 +345,7 @@ The cases of an eval, in a file in version control. Each case has the input of t
 _Avoid_: Test set, golden set, ground truth
 
 **Eval run**:
-One stored run of an eval: the version of the instructions, the version of the dataset, the model, the scores, the tokens, the duration, a note that says why, and one result for each case. Two runs compare only when the dataset version is the same.
+One stored run of an eval: the version of the instructions (for the retrieval, of its settings), the version of the dataset, the model, the scores, the tokens, the duration, a note that says why, and one result for each case. Two runs compare only when the dataset version is the same.
 _Avoid_: Experiment, trial, benchmark result
 
 **Price table**:

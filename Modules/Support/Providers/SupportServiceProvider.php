@@ -13,6 +13,7 @@ use Modules\Support\Console\DraftSetCommand;
 use Modules\Support\Console\EmbedHelpArticlesCommand;
 use Modules\Support\Console\HelpArticlesStatusCommand;
 use Modules\Support\Console\ImportHelpArticlesCommand;
+use Modules\Support\Console\MeasureRetrievalCommand;
 use Modules\Support\Console\PruneConversationsCommand;
 use Modules\Support\Console\SearchHelpArticlesCommand;
 use Modules\Support\Console\TriageCommand;
@@ -20,6 +21,7 @@ use Modules\Support\Conversations\SupportConversationStore;
 use Modules\Support\Evals\AnswersEval;
 use Modules\Support\Evals\AssistantEval;
 use Modules\Support\Evals\ConversationEval;
+use Modules\Support\Evals\RetrievalEval;
 use Modules\Support\Evals\TriageEval;
 
 /**
@@ -44,11 +46,12 @@ class SupportServiceProvider extends ServiceProvider
         $this->limitArticleSearches();
 
         if ($this->app->runningInConsole()) {
-            $this->commands([ConversationCommand::class, DraftSetCommand::class, EmbedHelpArticlesCommand::class, HelpArticlesStatusCommand::class, ImportHelpArticlesCommand::class, PruneConversationsCommand::class, SearchHelpArticlesCommand::class, TriageCommand::class]);
+            $this->commands([ConversationCommand::class, DraftSetCommand::class, EmbedHelpArticlesCommand::class, HelpArticlesStatusCommand::class, ImportHelpArticlesCommand::class, MeasureRetrievalCommand::class, PruneConversationsCommand::class, SearchHelpArticlesCommand::class, TriageCommand::class]);
             $this->app->make(EvalRegistry::class)->register(TriageEval::class);
             $this->app->make(EvalRegistry::class)->register(AssistantEval::class);
             $this->app->make(EvalRegistry::class)->register(ConversationEval::class);
             $this->app->make(EvalRegistry::class)->register(AnswersEval::class);
+            $this->app->make(EvalRegistry::class)->register(RetrievalEval::class);
         }
     }
 

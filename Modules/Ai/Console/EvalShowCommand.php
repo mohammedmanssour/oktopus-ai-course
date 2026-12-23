@@ -5,15 +5,17 @@ namespace Modules\Ai\Console;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
+use Illuminate\Support\Collection;
 use Modules\Ai\Console\Concerns\FormatsScores;
 use Modules\Ai\Enums\EvalCaseStatus;
 use Modules\Ai\Enums\EvalRunStatus;
+use Modules\Ai\Evals\FieldScore;
 use Modules\Ai\Models\EvalCaseResult;
 use Modules\Ai\Models\EvalRun;
 
 /**
- * Shows one stored run: what was measured, the scores, and each case that did not pass, with the expected
- * and the actual value of each wrong field. A failed case is the start of the next change of the
+ * Shows one stored run: what was measured, the scores, the score of each group of cases, and each case that did not
+ * pass, with the expected and the actual value of each wrong field. A failed case is the start of the next change of the
  * instructions, and this command is where the team reads it, also weeks after the run.
  */
 #[Signature('ai:eval:show
@@ -46,6 +48,7 @@ class EvalShowCommand extends Command
         $this->line(sprintf('Instructions: %s. Dataset: %s. Model: %s.', $run->instructions_version, $run->dataset_version, $run->model));
         $this->line($this->countsLine($run->cases, $run->answered, $run->passed, $run->not_valid, $run->errors));
         $this->line($this->fieldScoresLine($run->fieldScores()));
+        $this->groupScores($run);
         $this->line($this->tokensLine($run->input_tokens, $run->output_tokens, $run->duration_ms, $run->cost_usd, $run->cache_read_tokens, $run->cache_write_tokens));
 
         $cases = $run->caseResults()->orderBy('id')->get(['first_text_ms', 'duration_ms']);
@@ -67,6 +70,41 @@ class EvalShowCommand extends Command
         $this->turns($run);
 
         return self::SUCCESS;
+    }
+
+    /**
+     * One line for each group of the stored cases, when the cases have groups: the cases that passed among the cases
+     * with an answer, and the score of each field among the checks of the group.
+     */
+    private function groupScores(EvalRun $run): void
+    {
+        $cases = $run->caseResults()->whereNotNull('group')->orderBy('id')->get();
+
+        if ($cases->isEmpty()) {
+            return;
+        }
+
+        $this->line('Scores of each group:');
+
+        foreach ($cases->groupBy('group') as $group => $results) {
+            $scores = [];
+
+            foreach ($results as $result) {
+                foreach ($result->checks ?? [] as $check) {
+                    $scores[$check['field']] ??= ['correct' => 0, 'scored' => 0];
+                    $scores[$check['field']]['scored']++;
+                    $scores[$check['field']]['correct'] += $check['passed'] ? 1 : 0;
+                }
+            }
+
+            $this->line($this->groupLine(
+                (string) $group,
+                $results->count(),
+                $results->filter(fn (EvalCaseResult $result): bool => $result->status !== EvalCaseStatus::Error)->count(),
+                $results->filter(fn (EvalCaseResult $result): bool => $result->status === EvalCaseStatus::Passed)->count(),
+                Collection::make($scores)->map(fn (array $score, string $field): FieldScore => new FieldScore($field, $score['correct'], $score['scored'])),
+            ));
+        }
     }
 
     /**

@@ -2,8 +2,10 @@
 
 namespace Modules\Ai\Evals;
 
+use Illuminate\Support\Collection;
 use Modules\Ai\Console\Concerns\FormatsScores;
 use Modules\Ai\Enums\CaseStatus;
+use Modules\Ai\Enums\ModelKind;
 
 /**
  * The text of one run for the terminal: the lines that ai:eval writes. The report makes each line, and the
@@ -92,9 +94,40 @@ final class RunReport
         return $this->fieldScoresLine($summary->fieldScores());
     }
 
-    public function usage(RunSummary $summary, int $durationMs): string
+    /**
+     * One line for each group of the cases of the run, with a heading. A run whose cases have no group has no
+     * line.
+     *
+     * @param  Collection<int, EvalCase>  $cases  the cases of the run
+     * @return list<string>
+     */
+    public function groupScores(RunSummary $summary, Collection $cases): array
     {
-        return $this->tokensLine($summary->inputTokens(), $summary->outputTokens(), $durationMs, $summary->costUsd(), $summary->cacheReadTokens(), $summary->cacheWriteTokens());
+        $groups = $cases->filter(fn (EvalCase $case): bool => $case->group !== null)->groupBy('group');
+
+        if ($groups->isEmpty()) {
+            return [];
+        }
+
+        $lines = ['Scores of each group:'];
+
+        foreach ($groups as $group => $groupCases) {
+            $scores = $summary->only(array_values($groupCases->pluck('id')->all()));
+
+            $lines[] = $this->groupLine((string) $group, $scores->cases(), $scores->answered(), $scores->passed(), $scores->fieldScores());
+        }
+
+        return $lines;
+    }
+
+    /**
+     * An embedding model has no prompt cache, so its line has no cache counts.
+     */
+    public function usage(RunSummary $summary, int $durationMs, ModelKind $kind): string
+    {
+        return $kind === ModelKind::Embedding
+            ? $this->tokensLine($summary->inputTokens(), $summary->outputTokens(), $durationMs, $summary->costUsd())
+            : $this->tokensLine($summary->inputTokens(), $summary->outputTokens(), $durationMs, $summary->costUsd(), $summary->cacheReadTokens(), $summary->cacheWriteTokens());
     }
 
     /**

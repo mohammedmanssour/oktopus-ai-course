@@ -13,6 +13,7 @@ final class EvalCase
      * @param  array<string, mixed>  $input  what the eval gives the model. The eval knows its keys.
      * @param  array<string, mixed>  $expected  the correct value of each scored field. A field that is absent is not scored: two admins would disagree on it.
      * @param  ?string  $note  why the labels are what they are, for the person who reviews the dataset
+     * @param  ?string  $group  the kind of case, for a dataset with groups: `answered`. ai:eval runs one group with --group, and gives the score of each group
      */
     public function __construct(
         public readonly string $id,
@@ -20,6 +21,7 @@ final class EvalCase
         public readonly array $input,
         public readonly array $expected,
         public readonly ?string $note = null,
+        public readonly ?string $group = null,
     ) {}
 
     /**

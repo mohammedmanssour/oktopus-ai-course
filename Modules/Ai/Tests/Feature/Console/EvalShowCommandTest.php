@@ -5,6 +5,7 @@ namespace Modules\Ai\Tests\Feature\Console;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Testing\PendingCommand;
+use Modules\Ai\Enums\EvalCaseStatus;
 use Modules\Ai\Enums\EvalRunStatus;
 use Modules\Ai\Models\EvalCaseResult;
 use Modules\Ai\Models\EvalRun;
@@ -149,6 +150,36 @@ class EvalShowCommandTest extends TestCase
 
         $this->show($run)
             ->doesntExpectOutputToContain('Time to the first text')
+            ->assertSuccessful();
+    }
+
+    #[Test]
+    public function a_run_whose_cases_have_groups_shows_the_score_of_each_group(): void
+    {
+        $run = EvalRun::factory()->create(['eval' => 'retrieval', 'cases' => 3, 'answered' => 2, 'passed' => 1, 'errors' => 1, 'scores' => ['hit_at_1' => ['correct' => 1, 'scored' => 2], 'hit_at_k' => ['correct' => 2, 'scored' => 2]]]);
+        $checks = fn (bool $first): array => [
+            ['field' => 'hit_at_1', 'expected' => ['cancel-a-trip'], 'actual' => [$first ? 'cancel-a-trip' : 'when-the-driver-cancels'], 'passed' => $first],
+            ['field' => 'hit_at_k', 'expected' => ['cancel-a-trip'], 'actual' => ['when-the-driver-cancels', 'cancel-a-trip'], 'passed' => true],
+        ];
+        EvalCaseResult::factory()->for($run, 'run')->create(['case_id' => 'rania-cancel-ar', 'group' => 'answered', 'checks' => $checks(true)]);
+        EvalCaseResult::factory()->for($run, 'run')->create(['case_id' => 'omar-cancellation-fee', 'group' => 'answered', 'status' => EvalCaseStatus::Failed, 'checks' => $checks(false)]);
+        EvalCaseResult::factory()->for($run, 'run')->error()->create(['case_id' => 'promotion-code', 'group' => 'none']);
+
+        $this->show($run)
+            ->expectsOutputToContain('Scores of each group:')
+            ->expectsOutputToContain('  answered: 2 cases. Passed: 1/2 (50.0%). hit_at_1: 1/2 (50.0%). hit_at_k: 2/2 (100.0%).')
+            ->expectsOutputToContain('  none: 1 case. Passed: 0/0 (-).')
+            ->assertSuccessful();
+    }
+
+    #[Test]
+    public function a_run_whose_cases_have_no_group_has_no_line_of_the_groups(): void
+    {
+        $run = EvalRun::factory()->create();
+        EvalCaseResult::factory()->for($run, 'run')->create();
+
+        $this->show($run)
+            ->doesntExpectOutputToContain('Scores of each group:')
             ->assertSuccessful();
     }
 

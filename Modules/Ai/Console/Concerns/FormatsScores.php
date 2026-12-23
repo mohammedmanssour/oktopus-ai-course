@@ -2,6 +2,7 @@
 
 namespace Modules\Ai\Console\Concerns;
 
+use Illuminate\Support\Collection;
 use Modules\Ai\Evals\FieldScore;
 
 /**
@@ -41,6 +42,28 @@ trait FormatsScores
         }
 
         return implode('. ', $parts).'.';
+    }
+
+    /**
+     * "  answered: 66 cases. Passed: 60/66 (90.9%). hit_at_1: 60/66 (90.9%). hit_at_k: 65/66 (98.5%)." A field that no
+     * case of the group scores is not in the line.
+     *
+     * @param  iterable<FieldScore>  $scores
+     */
+    private function groupLine(string $group, int $cases, int $answered, int $passed, iterable $scores): string
+    {
+        $scores = Collection::make($scores)->filter(fn (FieldScore $score): bool => $score->scored > 0);
+
+        return sprintf(
+            '  %s: %d %s. Passed: %d/%d (%s).%s',
+            $group,
+            $cases,
+            $cases === 1 ? 'case' : 'cases',
+            $passed,
+            $answered,
+            $this->percent($passed, $answered),
+            $scores->isEmpty() ? '' : ' '.$this->fieldScoresLine($scores),
+        );
     }
 
     /**
@@ -104,11 +127,12 @@ trait FormatsScores
     }
 
     /**
-     * "$0.2272": four decimals, because one case costs a fraction of a cent.
+     * "$0.2272": four decimals, because one case costs a fraction of a cent. A cost above zero and below $0.00005, such as
+     * the cost of an embedding request, is "<$0.0001": four zeros would say that it is free.
      */
     private function usd(float $usd): string
     {
-        return '$'.number_format($usd, 4);
+        return $usd > 0 && $usd < 0.00005 ? '<$0.0001' : '$'.number_format($usd, 4);
     }
 
     private function percent(int $part, int $whole): string

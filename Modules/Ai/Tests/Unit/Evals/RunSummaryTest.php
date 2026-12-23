@@ -95,6 +95,24 @@ class RunSummaryTest extends TestCase
         $this->assertFalse((new CaseResult($this->evalCase(), Output::error('cURL error 28')))->passed());
     }
 
+    #[Test]
+    public function the_summary_of_some_cases_has_their_results_only_with_the_same_scorers(): void
+    {
+        $summary = new RunSummary($this->scorers(), [
+            $this->accepted(['category' => 'fare'], ['category' => 'fare'], 10, 0, 'a'),
+            $this->accepted(['category' => 'fare'], ['category' => 'other'], 20, 0, 'b'),
+            new CaseResult($this->evalCase([], 'c'), Output::error('The assistant is unavailable. Try again later.')),
+        ]);
+
+        $only = $summary->only(['b', 'c']);
+
+        $this->assertSame(2, $only->cases());
+        $this->assertSame(1, $only->answered());
+        $this->assertSame(0, $only->passed());
+        $this->assertSame(20, $only->inputTokens());
+        $this->assertEquals([new FieldScore('category', 0, 1), new FieldScore('priority', 0, 0)], $only->fieldScores()->all());
+    }
+
     /**
      * @return list<Scorer>
      */
@@ -109,10 +127,10 @@ class RunSummaryTest extends TestCase
      * @param  array<string, mixed>  $expected
      * @param  array<string, mixed>  $value
      */
-    private function accepted(array $expected, array $value, int $inputTokens = 0, int $outputTokens = 0): CaseResult
+    private function accepted(array $expected, array $value, int $inputTokens = 0, int $outputTokens = 0, string $id = 'a'): CaseResult
     {
         return new CaseResult(
-            $this->evalCase($expected),
+            $this->evalCase($expected, $id),
             Output::of($value, $inputTokens, $outputTokens),
             array_filter(array_map(fn (Scorer $scorer) => $scorer->score($value, $expected), $this->scorers())),
         );
@@ -121,8 +139,8 @@ class RunSummaryTest extends TestCase
     /**
      * @param  array<string, mixed>  $expected
      */
-    private function evalCase(array $expected = []): EvalCase
+    private function evalCase(array $expected = [], string $id = 'a'): EvalCase
     {
-        return new EvalCase('a', 'demo', [], $expected);
+        return new EvalCase($id, 'demo', [], $expected);
     }
 }

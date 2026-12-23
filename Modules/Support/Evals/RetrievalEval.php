@@ -1,0 +1,239 @@
+<?php
+
+namespace Modules\Support\Evals;
+
+use InvalidArgumentException;
+use Modules\Ai\Actions\EmbedTexts;
+use Modules\Ai\Enums\ModelKind;
+use Modules\Ai\Evals\AgentEval;
+use Modules\Ai\Evals\Dataset;
+use Modules\Ai\Evals\EvalCase;
+use Modules\Ai\Evals\Output;
+use Modules\Ai\Evals\Scorers\IncludesOneOf;
+use Modules\Ai\Exceptions\DatasetNotValidException;
+use Modules\Support\Actions\RetrieveHelpArticles;
+use Modules\Support\Actions\SearchHelpArticles;
+use Modules\Support\Data\FoundHelpArticleData;
+use Modules\Support\Data\HelpArticleSearchData;
+use Modules\Support\Enums\RetrievalStatus;
+use Modules\Support\Exceptions\HelpArticleSearchUnavailableException;
+use Modules\Support\Models\HelpArticle;
+use Modules\Users\Enums\Channel;
+
+/**
+ * Measures the retrieval of the help articles alone, with no text model (ADR 0036). A wrong answer from the articles
+ * has two possible causes: the search gave the wrong articles, or the model used the correct articles badly. This
+ * eval measures the first cause, so the eval `answers` can measure the second.
+ *
+ * The dataset is the question set: each case is a question in the words of a user, in one app, with the articles that
+ * answer it (`expected.articles`). A question that two articles answer accepts the two. The question set is also the
+ * source of the questions of the eval `answers` (AnswersEval reads them by their id).
+ *
+ * A case runs the retrieval of the prompt (RetrieveHelpArticles), with the channel of the case and the settings of the
+ * configuration: the minimum similarity, the limit, and the maximum tokens of the block. The fields:
+ *
+ * - `hit_at_1`: the first article of the block is an accepted article.
+ * - `hit_at_k`: the block has an accepted article. k is the limit of the block, `support.articles.context.limit`. The
+ *   maximum tokens can keep an article out of the block, so the hit at k is a hit of the prompt, not of the search.
+ *
+ * The run stores the articles of the block with their similarity, the estimated tokens of the block, and the articles
+ * that did not fit. It also stores a ranking: a search of the 10 best articles with no minimum, and the rank of the
+ * first accepted article in it. So a miss shows how far the article was. The two last keys of the stored answer are
+ * the slugs that the two scorers read.
+ *
+ * The version of a run (instructionsVersion) is the version of the settings: the embedding model, the dimensions, the
+ * three settings of the block, and the hash of each article that the search can find. A score compares only with a
+ * score of the same version.
+ *
+ * Each case makes one embedding request at most: the ranking embeds the question, and the retrieval reads the vector
+ * from the cache. A repeated run reads each question from the cache and costs nothing.
+ */
+final class RetrievalEval implements AgentEval
+{
+    public const string DatasetPath = 'resources/evals/questions.json';
+
+    /**
+     * The groups of the question set. `answered`: a question that a help article answers, in the words of a user.
+     *
+     * @var list<string>
+     */
+    public const array Groups = ['answered'];
+
+    public static function name(): string
+    {
+        return 'retrieval';
+    }
+
+    public function dataset(): Dataset
+    {
+        return Dataset::fromFile(module_path('Support', self::DatasetPath));
+    }
+
+    public function modelKind(): ModelKind
+    {
+        return ModelKind::Embedding;
+    }
+
+    /**
+     * The version of the settings that the retrieval uses now.
+     */
+    public function instructionsVersion(): string
+    {
+        $provider = (string) config('ai.default_for_embeddings');
+
+        return substr(hash('sha256', json_encode([
+            'model' => EmbedTexts::model(),
+            'dimensions' => (int) config("ai.providers.{$provider}.models.embeddings.dimensions"),
+            'min_similarity' => (float) config('support.articles.search.min_similarity'),
+            'limit' => RetrieveHelpArticles::limit(),
+            'max_tokens' => RetrieveHelpArticles::maxTokens(),
+            'articles' => HelpArticle::query()->searchable()->orderBy('slug')->pluck('content_hash', 'slug')->all(),
+        ], JSON_THROW_ON_ERROR)), 0, 8);
+    }
+
+    /**
+     * The embedding model of the configuration. The vectors of the articles come from it, so a question with a vector
+     * of a different model finds nothing that compares. A different model needs new vectors for each article first.
+     *
+     * @throws InvalidArgumentException when the option names a different model
+     */
+    public function model(?string $model): string
+    {
+        $configured = EmbedTexts::model();
+
+        if ($model !== null && $model !== $configured) {
+            throw new InvalidArgumentException(sprintf(
+                'The help articles have vectors of %s, so the retrieval eval measures %s only. To measure %s, set it in config/ai.php and run support:articles:embed first.',
+                $configured,
+                $configured,
+                $model,
+            ));
+        }
+
+        return $configured;
+    }
+
+    /**
+     * @throws DatasetNotValidException when the case has no known channel, no question, or no list of articles
+     */
+    public function task(EvalCase $case, ?string $model): Output
+    {
+        $channel = self::channel($case);
+        $question = self::question($case);
+        $accepted = self::accepted($case);
+
+        if (RetrieveHelpArticles::limit() === 0) {
+            return Output::error('The retrieval is off: support.articles.context.limit is 0.');
+        }
+
+        try {
+            $ranking = SearchHelpArticles::make()->handle($channel, HelpArticleSearchData::fromArray([
+                'question' => $question,
+                'limit' => (int) config('support.articles.search.max_limit'),
+                'min_similarity' => 0.0,
+            ]));
+        } catch (HelpArticleSearchUnavailableException $exception) {
+            return Output::error(sprintf('The search is unavailable (%s).', class_basename($exception->getPrevious() ?? $exception)));
+        }
+
+        $block = RetrieveHelpArticles::make()->handle($channel, $question);
+
+        if ($block->status !== RetrievalStatus::Completed) {
+            return Output::error(sprintf('The retrieval did not complete: %s.', $block->status->value));
+        }
+
+        $slugs = $block->slugs();
+        $ranked = array_map(fn (FoundHelpArticleData $found): string => $found->article->slug, $ranking->articles);
+        $rank = null;
+
+        foreach ($ranked as $index => $slug) {
+            if (in_array($slug, $accepted, true)) {
+                $rank = $index + 1;
+
+                break;
+            }
+        }
+
+        return Output::of(
+            [
+                'block' => self::articles($block->articles),
+                'block_tokens' => $block->estimated_tokens,
+                'not_fit' => $block->not_fit,
+                'rank' => $rank,
+                'ranking' => self::articles($ranking->articles),
+                ...($accepted === [] ? [] : ['hit_at_1' => array_slice($slugs, 0, 1), 'hit_at_k' => $slugs]),
+            ],
+            $ranking->tokens,
+            0,
+        );
+    }
+
+    /**
+     * The two scorers compare with one label of the case, its accepted articles: the first article of the block for
+     * the hit at 1, and each article of the block for the hit at k. The output has the two keys only for a case that
+     * accepts an article, so a case that accepts none scores no hit.
+     */
+    public function scorers(): array
+    {
+        return [
+            IncludesOneOf::field('hit_at_1')->expectedIn('articles'),
+            IncludesOneOf::field('hit_at_k')->expectedIn('articles'),
+        ];
+    }
+
+    /**
+     * The app of the case. Each app retrieves: the user app and the driver app for the assistant, and the admin panel
+     * for the search page of an admin.
+     *
+     * @throws DatasetNotValidException when the case has no known channel
+     */
+    public static function channel(EvalCase $case): Channel
+    {
+        return Channel::tryFrom((string) ($case->input['channel'] ?? ''))
+            ?? throw new DatasetNotValidException("The case {$case->id} has no channel of Oktopus: user-app, driver-app, or admin-panel.");
+    }
+
+    /**
+     * @throws DatasetNotValidException when the case has no question
+     */
+    public static function question(EvalCase $case): string
+    {
+        $question = trim((string) ($case->input['question'] ?? ''));
+
+        if ($question === '') {
+            throw new DatasetNotValidException("The case {$case->id} has no question.");
+        }
+
+        return $question;
+    }
+
+    /**
+     * The slugs of the articles that answer the question of the case.
+     *
+     * @return list<string>
+     *
+     * @throws DatasetNotValidException when the case has no list of articles
+     */
+    public static function accepted(EvalCase $case): array
+    {
+        $articles = $case->expected['articles'] ?? null;
+
+        if (! is_array($articles) || ! array_is_list($articles)) {
+            throw new DatasetNotValidException("The case {$case->id} has no list of accepted articles in expected.articles.");
+        }
+
+        return array_map(strval(...), $articles);
+    }
+
+    /**
+     * @param  list<FoundHelpArticleData>  $articles
+     * @return list<array{slug: string, similarity: float}>
+     */
+    private static function articles(array $articles): array
+    {
+        return array_map(fn (FoundHelpArticleData $found): array => [
+            'slug' => $found->article->slug,
+            'similarity' => round($found->similarity, 3),
+        ], $articles);
+    }
+}

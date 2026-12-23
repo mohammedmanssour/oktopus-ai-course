@@ -13,12 +13,16 @@ namespace Modules\Ai\Evals;
  * The name of a scorer is the name of its field, so it is also the name of a column of ai:eval.
  *
  * A scorer reads the key of the output that has the name of its field. in() names a different key: two scorers
- * can then read one key, such as the text of an answer.
+ * can then read one key, such as the text of an answer. It reads the expected value of the case in the same way,
+ * and expectedIn() names a different key: two scorers can then compare with one label of the dataset.
  */
 abstract class Scorer
 {
     /** The key of the output that the scorer reads. Null for the key with the name of the field. */
     private ?string $key = null;
+
+    /** The key of the expected values that the scorer reads. Null for the key with the name of the field. */
+    private ?string $expectedKey = null;
 
     final public function __construct(private readonly string $field) {}
 
@@ -40,14 +44,25 @@ abstract class Scorer
         return $this;
     }
 
+    /**
+     * Reads a different key of the expected values than the name of the field:
+     * `IncludesOneOf::field('hit_at_k')->expectedIn('articles')`.
+     */
+    public function expectedIn(string $key): static
+    {
+        $this->expectedKey = $key;
+
+        return $this;
+    }
+
     public function name(): string
     {
         return $this->field;
     }
 
     /**
-     * Scores the field of one case. Null when the case has no expected value for the field, or when the output
-     * does not have the key that the scorer reads: the case does not score it.
+     * Scores the field of one case. Null when the case does not have the expected value that the scorer reads, or
+     * when the output does not have the key that the scorer reads: the case does not score it.
      *
      * @param  array<string, mixed>  $output  the value of each field in the output of the model
      * @param  array<string, mixed>  $expected  the expected value of each scored field of the case
@@ -55,16 +70,17 @@ abstract class Scorer
     final public function score(array $output, array $expected): ?Score
     {
         $key = $this->key ?? $this->field;
+        $expectedKey = $this->expectedKey ?? $this->field;
 
-        if (! array_key_exists($this->field, $expected) || ! array_key_exists($key, $output)) {
+        if (! array_key_exists($expectedKey, $expected) || ! array_key_exists($key, $output)) {
             return null;
         }
 
         return new Score(
             $this->field,
-            $this->recordedExpected($expected[$this->field]),
-            $this->recorded($expected[$this->field], $output[$key]),
-            $this->compare($expected[$this->field], $output[$key]),
+            $this->recordedExpected($expected[$expectedKey]),
+            $this->recorded($expected[$expectedKey], $output[$key]),
+            $this->compare($expected[$expectedKey], $output[$key]),
         );
     }
 

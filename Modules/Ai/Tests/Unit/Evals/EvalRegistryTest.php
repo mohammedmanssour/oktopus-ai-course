@@ -3,6 +3,7 @@
 namespace Modules\Ai\Tests\Unit\Evals;
 
 use LogicException;
+use Modules\Ai\Enums\ModelKind;
 use Modules\Ai\Evals\AgentEval;
 use Modules\Ai\Evals\Dataset;
 use Modules\Ai\Evals\EvalCase;
@@ -53,6 +54,11 @@ class EvalRegistryTest extends TestCase
             public function instructionsVersion(): string
             {
                 return 'a1b2c3d4';
+            }
+
+            public function modelKind(): ModelKind
+            {
+                return ModelKind::Text;
             }
 
             public function model(?string $model): string

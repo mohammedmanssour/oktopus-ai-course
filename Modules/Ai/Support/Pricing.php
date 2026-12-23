@@ -3,6 +3,7 @@
 namespace Modules\Ai\Support;
 
 use Laravel\Ai\Responses\Data\TextUsage;
+use Modules\Ai\Enums\ModelKind;
 use Modules\Ai\Exceptions\ModelPriceUnknownException;
 
 /**
@@ -15,7 +16,8 @@ use Modules\Ai\Exceptions\ModelPriceUnknownException;
  * the rest. An AI provider that reports no cache counts gives null, and the cost is the cost with two prices.
  *
  * An embedding model has one price, for an input token (embeddingCost()). It has its own table, because a text
- * model needs its four prices and an embedding model has one (ADR 0031).
+ * model needs its four prices and an embedding model has one (ADR 0031). An eval names the kind of its model
+ * (ModelKind), and knowsModel() and costFor() select the table of that kind.
  *
  * The table is the one place in Oktopus that knows a price. The evals, the conversation command, the daily
  * budget (BudgetTokens), and the embeddings (EmbedTexts) use it; Module 28 reads the same table for the cost
@@ -102,16 +104,56 @@ final class Pricing
     }
 
     /**
+     * The price of an embedding model, in USD for one million input tokens, and the date the price was read.
+     *
+     * @return array{input: float, read_on: string}
+     *
+     * @throws ModelPriceUnknownException when the table has no price for the embedding model
+     */
+    public function embeddingPrice(string $model): array
+    {
+        if (! $this->knowsEmbeddingModel($model)) {
+            throw ModelPriceUnknownException::forModel($model);
+        }
+
+        return [
+            'input' => (float) $this->embeddingModels[$model]['input'],
+            'read_on' => $this->embeddingModels[$model]['read_on'],
+        ];
+    }
+
+    /**
      * The cost in USD of the input tokens of one embedding request.
      *
      * @throws ModelPriceUnknownException when the table has no price for the embedding model
      */
     public function embeddingCost(string $model, int $tokens): float
     {
-        if (! $this->knowsEmbeddingModel($model)) {
-            throw ModelPriceUnknownException::forModel($model);
-        }
+        return $tokens * $this->embeddingPrice($model)['input'] / 1_000_000;
+    }
 
-        return $tokens * (float) $this->embeddingModels[$model]['input'] / 1_000_000;
+    /**
+     * True when the table of the kind has the prices of the model.
+     */
+    public function knowsModel(ModelKind $kind, string $model): bool
+    {
+        return match ($kind) {
+            ModelKind::Text => $this->knows($model),
+            ModelKind::Embedding => $this->knowsEmbeddingModel($model),
+        };
+    }
+
+    /**
+     * The cost in USD of one usage of a model of the kind. An embedding model bills the input tokens only: it writes
+     * no output and has no prompt cache, so the other counts are not a part of its cost.
+     *
+     * @throws ModelPriceUnknownException when the table of the kind has no price for the model
+     */
+    public function costFor(ModelKind $kind, string $model, int $inputTokens, int $outputTokens = 0, ?int $cacheReadTokens = null, ?int $cacheWriteTokens = null): float
+    {
+        return match ($kind) {
+            ModelKind::Text => $this->cost($model, $inputTokens, $outputTokens, $cacheReadTokens, $cacheWriteTokens),
+            ModelKind::Embedding => $this->embeddingCost($model, $inputTokens),
+        };
     }
 }

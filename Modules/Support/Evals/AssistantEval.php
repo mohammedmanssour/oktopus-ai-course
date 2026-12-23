@@ -5,6 +5,7 @@ namespace Modules\Support\Evals;
 use Carbon\CarbonImmutable;
 use Carbon\Exceptions\InvalidFormatException;
 use Laravel\Ai\Ai;
+use Modules\Ai\Enums\ModelKind;
 use Modules\Ai\Evals\AgentEval;
 use Modules\Ai\Evals\Dataset;
 use Modules\Ai\Evals\EvalCase;
@@ -72,6 +73,11 @@ final class AssistantEval implements AgentEval
     public function dataset(): Dataset
     {
         return Dataset::fromFile(module_path('Support', self::DatasetPath));
+    }
+
+    public function modelKind(): ModelKind
+    {
+        return ModelKind::Text;
     }
 
     /**

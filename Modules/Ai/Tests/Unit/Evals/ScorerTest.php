@@ -251,6 +251,17 @@ class ScorerTest extends TestCase
         $this->assertSame([[], ['pay-with-cash']], [$failed->expected, $failed->output]);
     }
 
+    #[Test]
+    public function a_scorer_reads_a_different_key_of_the_expected_values_and_keeps_the_name_of_its_field(): void
+    {
+        $scorer = IncludesOneOf::field('hit_at_k')->expectedIn('articles');
+
+        $score = $scorer->score(['hit_at_k' => ['cancel-a-trip']], ['articles' => ['cancel-a-trip']]);
+
+        $this->assertSame(['hit_at_k', ['cancel-a-trip'], true], [$score?->name, $score?->expected, $score?->passed]);
+        $this->assertNull($scorer->score(['hit_at_k' => ['cancel-a-trip']], ['hit_at_k' => ['cancel-a-trip']]));
+    }
+
     /**
      * @param  list<string>  $accepted
      * @param  list<string>  $output

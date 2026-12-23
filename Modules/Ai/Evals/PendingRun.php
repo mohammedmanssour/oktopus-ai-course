@@ -13,6 +13,8 @@ final class PendingRun
 {
     private ?string $model = null;
 
+    private ?string $group = null;
+
     private ?int $limit = null;
 
     private ?float $maxCost = null;
@@ -39,7 +41,18 @@ final class PendingRun
     }
 
     /**
-     * The most cases of the run, from the start of the dataset. Without it, or with null, the run has each case.
+     * Only the cases of one group of the dataset. Without it, or with null, the run has each group.
+     */
+    public function group(?string $group): self
+    {
+        $this->group = $group;
+
+        return $this;
+    }
+
+    /**
+     * The most cases of the run, from the start of the dataset or of the group. Without it, or with null, the run
+     * has each case.
      */
     public function limit(?int $limit): self
     {
@@ -103,13 +116,14 @@ final class PendingRun
     }
 
     /**
-     * The cases of the run: the cases of the dataset, to the limit.
+     * The cases of the run: the cases of the dataset or of the group, to the limit.
      *
      * @return Collection<int, EvalCase>
      */
     public function cases(): Collection
     {
-        $cases = $this->eval->dataset()->cases;
+        $dataset = $this->eval->dataset();
+        $cases = $this->group === null ? $dataset->cases : $dataset->inGroup($this->group);
 
         return $this->limit === null ? $cases : $cases->take($this->limit)->values();
     }

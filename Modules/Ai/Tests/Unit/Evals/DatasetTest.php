@@ -3,6 +3,7 @@
 namespace Modules\Ai\Tests\Unit\Evals;
 
 use Modules\Ai\Evals\Dataset;
+use Modules\Ai\Evals\EvalCase;
 use Modules\Ai\Exceptions\DatasetNotValidException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
@@ -62,6 +63,43 @@ class DatasetTest extends TestCase
     }
 
     #[Test]
+    public function a_case_can_have_a_group_and_the_dataset_gives_its_groups_and_the_cases_of_one_group(): void
+    {
+        $dataset = Dataset::fromFile($this->file('{"cases": [
+            {"id": "a", "source": "edge", "group": "answered", "input": {}, "expected": {}},
+            {"id": "b", "source": "edge", "group": "none", "input": {}, "expected": {}},
+            {"id": "c", "source": "edge", "group": "answered", "input": {}, "expected": {}},
+            {"id": "d", "source": "edge", "input": {}, "expected": {}}
+        ]}'));
+
+        $this->assertSame('answered', $dataset->cases[0]->group);
+        $this->assertNull($dataset->cases[3]->group);
+        $this->assertSame(['answered', 'none'], $dataset->groups());
+        $this->assertSame(['a', 'c'], array_map(fn (EvalCase $case): string => $case->id, $dataset->inGroup('answered')->all()));
+        $this->assertSame([], $dataset->inGroup('off')->all());
+    }
+
+    #[Test]
+    public function a_joined_dataset_changes_each_case_and_its_version_changes_with_each_of_the_two_files(): void
+    {
+        $answers = Dataset::fromFile($this->file('{"cases": [{"id": "a", "source": "edge", "input": {"question_id": "q"}, "expected": {}}]}'));
+        $questions = Dataset::fromFile($this->file('{"cases": [{"id": "q", "source": "edge", "input": {"question": "How do I pay it?"}, "expected": {}}]}'));
+        $changed = Dataset::fromFile($this->file('{"cases": [{"id": "q", "source": "edge", "input": {"question": "How do I pay?"}, "expected": {}}]}'));
+
+        $join = fn (Dataset $questions): Dataset => $answers->joinedWith($questions, fn (EvalCase $case): EvalCase => new EvalCase(
+            $case->id,
+            $case->source,
+            [...$case->input, 'question' => $questions->cases[0]->input['question']],
+            $case->expected,
+        ));
+
+        $this->assertSame(['question_id' => 'q', 'question' => 'How do I pay it?'], $join($questions)->cases[0]->input);
+        $this->assertMatchesRegularExpression('/^[0-9a-f]{8}$/', $join($questions)->version);
+        $this->assertNotSame($answers->version, $join($questions)->version);
+        $this->assertNotSame($join($questions)->version, $join($changed)->version);
+    }
+
+    #[Test]
     public function a_file_that_does_not_exist_is_not_valid(): void
     {
         $this->expectException(DatasetNotValidException::class);
@@ -97,6 +135,8 @@ class DatasetTest extends TestCase
             'an id that is not a string' => ['{"cases": [{"id": 1, "source": "demo", "input": {}, "expected": {}}]}', 'The cases.0.id field must be a string.'],
             'an input that is not an object' => ['{"cases": [{"id": "a", "source": "demo", "input": "Hello", "expected": {}}]}', 'The cases.0.input field must be an array.'],
             'a note that is not a string' => ['{"cases": [{"id": "a", "source": "demo", "input": {}, "expected": {}, "note": 1}]}', 'The cases.0.note field must be a string.'],
+            'a group that is not a string' => ['{"cases": [{"id": "a", "source": "demo", "group": 1, "input": {}, "expected": {}}]}', 'The cases.0.group field must be a string.'],
+            'an empty group' => ['{"cases": [{"id": "a", "source": "demo", "group": "", "input": {}, "expected": {}}]}', 'The cases.0.group field must have a value.'],
             'one id two times' => ['{"cases": [{"id": "a", "source": "demo", "input": {}, "expected": {}}, {"id": "a", "source": "edge", "input": {}, "expected": {}}]}', 'The cases.1.id field has a duplicate value.'],
         ];
     }
