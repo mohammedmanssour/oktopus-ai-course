@@ -61,7 +61,7 @@ class SummarizeConversation
 
     /**
      * True when the next turn starts above the threshold of a summary, and a turn before the kept turns has no
-     * summary yet.
+     * summary yet. The estimate of the next turn reserves the block of help articles (ADR 0034).
      */
     public static function isDue(?User $user, Channel $channel, Conversation $conversation): bool
     {
@@ -69,7 +69,7 @@ class SummarizeConversation
             return false;
         }
 
-        return ContextLimit::estimate($user, $channel, '', $conversation) >= (float) config('support.conversations.summarize_at') * ContextLimit::tokens();
+        return ContextLimit::estimateBeforeQuestion($user, $channel, '', $conversation) >= (float) config('support.conversations.summarize_at') * ContextLimit::tokens();
     }
 
     /**

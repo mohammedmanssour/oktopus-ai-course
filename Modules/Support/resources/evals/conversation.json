@@ -18,7 +18,7 @@
             "id": "omar-long",
             "source": "demo",
             "input": {"script": "omar-long"},
-            "expected": {"reaches_turn": 25, "max_step_input_tokens": 12000, "turns": []},
+            "expected": {"reaches_turn": 25, "max_step_input_tokens": 14500, "turns": []},
             "note": "Omar asks 25 questions about his trips in one conversation in the user app. The conversation must reach its last turn, and no step may send more input tokens than the context limit. Turns 20 to 25 ask again for facts of turns 1 to 6, and each answer must have the exact value."
         },
         {
@@ -32,7 +32,7 @@
             "id": "omar-60",
             "source": "demo",
             "input": {"script": "omar-60"},
-            "expected": {"reaches_turn": 60, "max_step_input_tokens": 12000, "turns": []},
+            "expected": {"reaches_turn": 60, "max_step_input_tokens": 14500, "turns": []},
             "note": "Omar asks 60 questions in one conversation in the user app: the 25 turns of omar-long, then more questions about single trips and lists. The conversation must reach its last turn below the context limit, so the record of the earlier turns must not grow with each turn. Turns 55 to 60 ask again for facts of turns 1 to 6."
         }
     ]

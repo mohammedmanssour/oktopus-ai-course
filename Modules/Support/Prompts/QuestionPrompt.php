@@ -3,6 +3,7 @@
 namespace Modules\Support\Prompts;
 
 use Carbon\CarbonInterface;
+use Modules\Support\Data\RetrievedHelpArticlesData;
 use Modules\Support\Data\UserStateData;
 use Modules\Support\Http\Requests\StoreQuestionRequest;
 use Modules\Support\Tools\LookupDrivenTrip;
@@ -22,6 +23,11 @@ use Modules\Users\Enums\Channel;
  * the driver app, and the tool set of the run follows the same rule (ToolSet). The facts change with each request,
  * so they are here and not in the instructions.
  *
+ * The help articles that code retrieved for the question are the next block of data, `<help_articles>`
+ * (HelpArticlesBlock, ADR 0034). They change with each question, so they are here too. The block is before the text
+ * of the user: the question is the last thing that the model reads. Without retrieved articles (null, or the
+ * retrieval is off), the prompt has no block.
+ *
  * When the user attached a trip, the prompt names its id, so the model knows which trip to read, with LookupTrip
  * or with LookupDrivenTrip. The action read the trip from the trips of the user in that app first: the id in the
  * prompt is always a trip of the user.
@@ -37,14 +43,18 @@ class QuestionPrompt
      * @param  CarbonInterface  $askedAt  the moment of the question, in the time zone of the user
      * @param  UserStateData  $state  the state of the user before this turn, read in the app of the question
      * @param  Channel  $channel  the app of the question: the user app or the driver app
+     * @param  ?RetrievedHelpArticlesData  $articles  the help articles that RetrieveHelpArticles found for the question
      */
-    public static function for(string $question, CarbonInterface $askedAt, UserStateData $state, ?Trip $trip = null, Channel $channel = Channel::UserApp): string
+    public static function for(string $question, CarbonInterface $askedAt, UserStateData $state, ?Trip $trip = null, Channel $channel = Channel::UserApp, ?RetrievedHelpArticlesData $articles = null): string
     {
+        $helpArticles = $articles === null ? null : HelpArticlesBlock::for($articles);
+
         return implode("\n", [
             'Task: write a direct answer to the question below. The user reads your answer in the app. No admin reads it first.',
             '',
             RequestContext::question($askedAt, $channel, $state),
             '',
+            ...($helpArticles === null ? [] : [$helpArticles, '']),
             $trip === null
                 ? 'The user attached no trip.'
                 : sprintf('The user asks about trip %d. Read it with the %s tool before you answer.', $trip->id, self::tripTool($channel)),

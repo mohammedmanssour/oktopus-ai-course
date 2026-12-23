@@ -188,6 +188,53 @@ class CompactConversationTest extends TestCase
     /**
      * The step that the middleware gives to the next layer.
      */
+    #[Test]
+    public function the_prompt_of_each_earlier_turn_passes_through_the_function_and_the_prompt_of_the_current_turn_stays(): void
+    {
+        $messages = [
+            new UserMessage("<documents>\nA long text.\n</documents>\nQuestion 1"),
+            new AssistantMessage('Answer 1'),
+            new Message('user', "<documents>\nA second long text.\n</documents>\nQuestion 2"),
+            new AssistantMessage('Answer 2'),
+            new UserMessage("<documents>\nThe current text.\n</documents>\nQuestion 3"),
+        ];
+        $earlierPrompt = fn (string $prompt): string => (string) preg_replace('/<documents>.*<\/documents>/s', 'Documents: removed.', $prompt);
+
+        $compacted = (new CompactConversation(keepTurns: 3, earlierPrompt: $earlierPrompt))->compact($messages);
+
+        $this->assertSame(
+            ["Documents: removed.\nQuestion 1", 'Answer 1', "Documents: removed.\nQuestion 2", 'Answer 2', "<documents>\nThe current text.\n</documents>\nQuestion 3"],
+            array_map(fn (Message $message): string => (string) $message->content, $compacted),
+        );
+        $this->assertSame($messages[4], $compacted[4]);
+        // The SDK reads a stored prompt as a Message: the class of each message stays.
+        $this->assertSame([UserMessage::class, Message::class], [$compacted[0]::class, $compacted[2]::class]);
+        $this->assertSame($compacted, (new CompactConversation(keepTurns: 3, earlierPrompt: $earlierPrompt))->compact($compacted));
+    }
+
+    #[Test]
+    public function a_prompt_that_the_function_does_not_change_is_the_same_message_and_the_history_passes_unchanged(): void
+    {
+        $pending = $this->step($this->conversation(turns: 3));
+        $earlierPrompt = fn (string $prompt): string => (string) preg_replace('/<documents>.*<\/documents>/s', 'Documents: removed.', $prompt);
+
+        $this->assertSame($pending, $this->passedOn($pending, new CompactConversation(keepTurns: 3, earlierPrompt: $earlierPrompt)));
+        $this->assertSame(0, app(CompactedSteps::class)->removedCharacters(self::InvocationId, 1));
+    }
+
+    #[Test]
+    public function the_inspector_records_the_characters_that_the_function_removed_from_the_earlier_prompts(): void
+    {
+        $block = "<documents>\n".str_repeat('a', 500)."\n</documents>";
+        $pending = $this->step([new UserMessage("{$block}\nQuestion 1"), new AssistantMessage('Answer 1'), new UserMessage("{$block}\nQuestion 2")]);
+        $earlierPrompt = fn (string $prompt): string => (string) preg_replace('/<documents>.*<\/documents>/s', 'Documents: removed.', $prompt);
+
+        $passed = $this->passedOn($pending, new CompactConversation(keepTurns: 3, earlierPrompt: $earlierPrompt));
+
+        $this->assertSame("Documents: removed.\nQuestion 1", $passed->messages[0]->content);
+        $this->assertSame(mb_strlen($block) - mb_strlen('Documents: removed.'), app(CompactedSteps::class)->removedCharacters(self::InvocationId, 1));
+    }
+
     private function passedOn(PendingStep $pending, CompactConversation $middleware): PendingStep
     {
         $passed = null;

@@ -5,6 +5,7 @@ namespace Modules\Support\Tests\Unit\Prompts;
 use Illuminate\Support\Carbon;
 use Modules\Support\Models\SupportRequest;
 use Modules\Support\Prompts\SupportRequestPrompt;
+use Modules\Support\Tests\Support\MakesHelpArticles;
 use Modules\Users\Enums\Channel;
 use Modules\Users\Models\User;
 use PHPUnit\Framework\Attributes\Test;
@@ -12,6 +13,8 @@ use Tests\TestCase;
 
 class SupportRequestPromptTest extends TestCase
 {
+    use MakesHelpArticles;
+
     #[Test]
     public function it_gives_the_task_of_a_draft_answer_and_then_the_text_of_the_writer_as_a_block(): void
     {
@@ -96,6 +99,18 @@ class SupportRequestPromptTest extends TestCase
         $prompt = SupportRequestPrompt::for($this->supportRequest('My trip to the airport today was too expensive.'));
 
         $this->assertStringContainsString("\nSent on: Thursday, 12 November 2026, at 20:02, in the time zone of the writer: Asia/Dubai.\n", $prompt);
+    }
+
+    #[Test]
+    public function the_help_articles_are_a_block_after_the_facts_of_the_request_and_before_the_trip_and_the_text_of_the_writer(): void
+    {
+        $supportRequest = $this->supportRequest('How do I pay my trip?', tripId: 7);
+
+        $prompt = SupportRequestPrompt::for($supportRequest, $this->retrieved());
+
+        $this->assertStringContainsString("</request_context>\n\n<help_articles>\n<help_article slug=\"pay-an-unpaid-trip\" title=\"Settle an unpaid trip\">\nOpen the trip in the app, and tap Pay.\n</help_article>\n</help_articles>\n\nThe writer attached trip 7 to it.", $prompt);
+        $this->assertStringEndsWith("<support_request>\nHow do I pay my trip?\n</support_request>", $prompt);
+        $this->assertStringNotContainsString('help_articles', SupportRequestPrompt::for($supportRequest));
     }
 
     private function supportRequest(string $body, Channel $channel = Channel::UserApp, ?int $tripId = null): SupportRequest

@@ -19,6 +19,7 @@ use Modules\Ai\Exceptions\AiProviderUnavailableException;
 use Modules\Ai\Exceptions\DatasetNotValidException;
 use Modules\Support\Actions\AnswerQuestion;
 use Modules\Support\Actions\ReadUserState;
+use Modules\Support\Actions\RetrieveHelpArticles;
 use Modules\Support\Actions\StreamAnswer;
 use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Data\AnswerData;
@@ -44,7 +45,10 @@ use Throwable;
  * The eval reads the answer as a stream, through StreamAnswer, as the chat route does. It records the time to the
  * first text of each case, and the command records the time of the whole case. It does not call PrepareQuestion or
  * StreamQuestion: it records no token usage for the user, and the daily budget does not stop a run. It reads the
- * state of the user (ReadUserState) as PrepareQuestion does, so the prompt has the user data block of the chat.
+ * state of the user (ReadUserState) as PrepareQuestion does, so the prompt has the user data block of the chat. It
+ * retrieves the help articles of the question (RetrieveHelpArticles) as PrepareQuestion does, so the prompt has the
+ * articles of the chat: each case makes one request to the embedding provider, and a repeated run reads the cache.
+ * The cost of a run does not count these requests: one costs less than $0.000001.
  *
  * Each case has the moment of its question, `asked_at`, with its offset from UTC. The prompt gives the model that
  * moment in the time zone of the user, as PrepareQuestion gives the moment of a real question. Without a fixed
@@ -116,12 +120,14 @@ final class AssistantEval implements AgentEval
         $namedTrip = self::namedTrip($case);
         $askedAt = self::askedAt($case, $user);
         $state = ReadUserState::make()->handle($user, $channel);
+        $question = self::question($case, $namedTrip);
 
         $started = hrtime(true);
         $firstTextMs = null;
 
         try {
-            $stream = StreamAnswer::make()->handle(QuestionPrompt::for(self::question($case, $namedTrip), $askedAt, $state, $trip, $channel), $model, $user, channel: $channel);
+            $articles = RetrieveHelpArticles::make()->handle($channel, $question);
+            $stream = StreamAnswer::make()->handle(QuestionPrompt::for($question, $askedAt, $state, $trip, $channel, $articles), $model, $user, channel: $channel);
 
             foreach ($stream as $event) {
                 if ($firstTextMs === null && $event instanceof TextDelta) {

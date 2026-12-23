@@ -36,6 +36,10 @@ use Throwable;
  * the writer of the support request (ADR 0014), in the channel of the support request, with the task Draft (ADR
  * 0020). It names no user for a token budget. The job stores the agent, so the channel and the task are enums: they
  * serialize with the job.
+ *
+ * The prompt holds the help articles of the text of the writer (RetrieveHelpArticles, ADR 0034). The job stores the
+ * prompt, so the retrieval runs here, in the request of the admin: one request to the embedding provider, with a
+ * timeout of 5 seconds, and no request for a text that the cache has. A failed search does not fail the draft.
  */
 class QueueSupportRequestDraft
 {
@@ -74,7 +78,7 @@ class QueueSupportRequestDraft
 
         $run = $agent
             ->broadcastOnQueue(
-                SupportRequestPrompt::for($supportRequest),
+                SupportRequestPrompt::for($supportRequest, RetrieveHelpArticles::make()->handle($supportRequest->channel, $supportRequest->body)),
                 new PrivateChannel("admins.{$admin->id}"),
                 model: config('support.drafts.model'),
             )

@@ -15,6 +15,7 @@ use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Evals\AssistantEval;
 use Modules\Support\Models\QuestionTokenUsage;
 use Modules\Support\Tests\Support\MakesAnswers;
+use Modules\Support\Tests\Support\MakesHelpArticles;
 use Modules\Trips\Models\Trip;
 use Modules\Users\Models\User;
 use Money\Currency;
@@ -24,6 +25,7 @@ use Tests\TestCase;
 class AssistantEvalTest extends TestCase
 {
     use MakesAnswers,
+        MakesHelpArticles,
         RefreshDatabase;
 
     private const string QUESTION = 'Why did I pay more than the estimate for my trip to the airport today?';
@@ -183,6 +185,17 @@ class AssistantEvalTest extends TestCase
 
             return true;
         });
+    }
+
+    #[Test]
+    public function the_prompt_has_the_help_articles_of_the_question_as_the_chat_route_retrieves_them(): void
+    {
+        $this->withRetrievalFor(self::QUESTION);
+        SupportAgent::fake([$this->lookupTrip(), self::ANSWER]);
+
+        (new AssistantEval)->run($this->case(), null);
+
+        SupportAgent::assertPrompted(fn (AgentPrompt $prompt): bool => str_contains($prompt->prompt, "</request_context>\n\n<help_articles>\n<help_article slug=\"pay-an-unpaid-trip\" title=\"Settle an unpaid trip\">"));
     }
 
     #[Test]

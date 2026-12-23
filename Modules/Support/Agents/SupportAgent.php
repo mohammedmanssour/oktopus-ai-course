@@ -29,6 +29,7 @@ use Modules\Support\Conversations\ContextLimit;
 use Modules\Support\Conversations\Conversation;
 use Modules\Support\Enums\SupportTask;
 use Modules\Support\Models\ConversationSummary;
+use Modules\Support\Prompts\HelpArticlesBlock;
 use Modules\Support\Tools\ToolSet;
 use Modules\Users\Enums\Channel;
 use Modules\Users\Models\User;
@@ -64,6 +65,7 @@ use Modules\Users\Models\User;
  * has a context limit (ContextLimit, ADR 0022): the action refuses a turn that starts above it, and LimitContext
  * ends a run that grows above it with an answer. CompactConversation makes the history smaller in each step (ADR
  * 0023): the old tool results get one line, and the newest conversation summary replaces the turns that it covers.
+ * The help articles of each earlier turn get one line too (ADR 0034).
  *
  * MaxTokens is the most the model may write in one answer; without it the SDK lets Anthropic write 64,000 tokens.
  * Timeout is the seconds the app waits for the AI provider, for each step. It must stay below the time limit of a
@@ -217,7 +219,8 @@ class SupportAgent implements Agent, Conversational, HasMiddleware, HasProviderO
      * The compaction of the history of the conversation (ADR 0023, ADR 0024): the kept turns and the maximum of
      * their tool results from the configuration, and the newest stored summary of the conversation. The check of
      * the context limit before the stream measures the messages that it gives, so the check and the first step
-     * agree.
+     * agree. The help articles of each earlier turn become one line with their slugs (HelpArticlesBlock, ADR 0034):
+     * the stored prompt of a turn holds its articles, and the history must not send them again in each later turn.
      */
     public function compaction(): CompactConversation
     {
@@ -231,6 +234,7 @@ class SupportAgent implements Agent, Conversational, HasMiddleware, HasProviderO
             $this->summary === null ? 0 : $this->summary->through_turn,
             (int) config('support.conversations.max_kept_result_characters'),
             $this->conversation === null ? 1 : $this->conversation->firstTurn,
+            HelpArticlesBlock::asOneLine(...),
         );
     }
 

@@ -24,14 +24,19 @@ return [
          * whose first step is above it gets a 409 with the code `conversation_full`, and a run that grows above
          * it ends with an answer (LimitContext).
          *
-         * The limit comes from a cost, not from the context window of the model. A run has 5 steps at most
-         * (SupportAgent::MaxSteps), so one turn sends 5 times the limit at most: 60,000 input tokens. That is the
-         * daily token budget of a user, and $0.12 with claude-sonnet-5-5 at $2.00 for one million input tokens.
-         * Measured on the script omar-long without a limit: the context was 4,811 tokens in turn 1 and 20,194 in
-         * turn 25, and the conversation cost 533,430 input tokens. Calculate again when the step limit, the
-         * budget, or the model changes.
+         * The limit comes from a cost, not from the context window of the model. It has two parts (ADR 0034):
+         * 12,000 tokens for the conversation, and 2,500 for the help articles of the question
+         * (`articles.context.max_tokens`). A run has 5 steps at most (SupportAgent::MaxSteps), so one turn sends 5
+         * times the limit at most: 72,500 input tokens, $0.145 with claude-sonnet-5-5 at $2.00 for one million input
+         * tokens. Measured on the script omar-long without a limit: the context was 4,811 tokens in turn 1 and
+         * 20,194 in turn 25, and the conversation cost 533,430 input tokens.
+         *
+         * The first value was 12,000, from the time before the help articles. With the articles in each prompt and
+         * that value, omar-long was full at turn 7 of 25 (eval run 73): the first step of each turn was 1,100 to
+         * 2,300 tokens larger. Calculate again when the step limit, the budget, the model, or the maximum of the
+         * block changes.
          */
-        'context_limit' => (int) env('SUPPORT_CONTEXT_LIMIT', 12000),
+        'context_limit' => (int) env('SUPPORT_CONTEXT_LIMIT', 14500),
 
         /*
          * The soft threshold, as a share of the context limit. Above it, the `finish` part of the stream has
@@ -63,7 +68,8 @@ return [
         /*
          * The threshold of a conversation summary, as a share of the context limit. After a turn, when the
          * estimate of the next first step is at or above it, SummarizeConversation summarizes the old turns that
-         * have no summary yet. Measured on the script omar-long: with 0.75, a summary was requested after 18 of 25
+         * have no summary yet. The estimate reserves the maximum of the block of help articles: the next question
+         * is not known yet, and it can bring a full block (ContextLimit::estimateBeforeQuestion(), ADR 0034). Measured on the script omar-long: with 0.75, a summary was requested after 18 of 25
          * turns. The record of facts grows with each summary, so from turn 10 the context stayed above 0.75, and
          * a summary was due after most turns. A value near warn_at leaves no room before the warning.
          */
@@ -160,7 +166,7 @@ return [
 
             /*
              * The articles of one search when the client gives no limit, and the most that it can ask for. A
-             * page for a person shows a few results. Module 13 selects the number for the model.
+             * page for a person shows a few results. The number for the model is `context.limit` below.
              */
             'default_limit' => 5,
             'max_limit' => 10,
@@ -178,6 +184,33 @@ return [
              * is three times the limit of the questions to the assistant, and it has no daily token budget.
              */
             'rate_limit_per_hour' => (int) env('SUPPORT_ARTICLE_SEARCHES_PER_HOUR', 60),
+        ],
+
+        /*
+         * The help articles in the prompt of a question and of a draft answer (RetrieveHelpArticles, ADR 0034).
+         */
+        'context' => [
+            /*
+             * The most articles of one prompt. A search page shows 5 to a person. Each article in a prompt costs
+             * tokens in each step of the turn, so the assistant starts with 3. 0 turns the retrieval off: no
+             * request to the embedding provider, and no block in the prompt.
+             *
+             * The value is a first selection, not a measurement. Module 11, Lesson 3 measures it with the question
+             * set.
+             */
+            'limit' => (int) env('SUPPORT_ARTICLE_CONTEXT_LIMIT', 3),
+
+            /*
+             * The most estimated tokens of the articles of one prompt (ContextEstimate). An article that does not
+             * fit is left out whole. By the estimate, the median article that a rider or a driver can read has
+             * approximately 430 tokens in the block, and the longest has 1,565. So 2,500 holds three median articles,
+             * or the longest article and two median ones. The context limit of a conversation holds this maximum:
+             * change the two values together (`conversations.context_limit`).
+             *
+             * The value is a first selection, not a measurement. Module 11, Lesson 3 measures it with the question
+             * set.
+             */
+            'max_tokens' => (int) env('SUPPORT_ARTICLE_CONTEXT_MAX_TOKENS', 2500),
         ],
     ],
 

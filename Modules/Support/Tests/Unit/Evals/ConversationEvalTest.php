@@ -60,7 +60,7 @@ class ConversationEvalTest extends TestCase
         $this->assertSame(['conversation_id', 'script', 'script_version', 'last_turn', 'stop', 'summaries', 'turns'], array_keys((array) $result->answer));
         $this->assertSame(['omar-long', 25, null], [$result->answer['script'], $result->answer['last_turn'], $result->answer['stop']]);
         $this->assertSame(
-            ['turn' => 25, 'steps' => 1, 'first_step_input_tokens' => 5400, 'input_tokens' => 5400, 'output_tokens' => 180, 'cache_read_tokens' => null, 'cache_write_tokens' => null, 'context_share' => 0.47, 'is_complete' => true],
+            ['turn' => 25, 'steps' => 1, 'first_step_input_tokens' => 5400, 'input_tokens' => 5400, 'output_tokens' => 180, 'cache_read_tokens' => null, 'cache_write_tokens' => null, 'context_share' => 0.38, 'is_complete' => true],
             array_diff_key($result->answer['turns'][24], ['removed_characters' => true]),
         );
         // The answers have no tool result, and the stored history starts after the newest summary: nothing to remove.
@@ -74,7 +74,7 @@ class ConversationEvalTest extends TestCase
     public function a_conversation_that_is_full_before_its_last_turn_fails_and_names_the_turn_that_it_reached(): void
     {
         // No summary: the history grows until the conversation is full.
-        config(['support.conversations.context_limit' => 6200, 'support.conversations.summarize_at' => 2.0]);
+        config(['support.conversations.context_limit' => 6500, 'support.conversations.summarize_at' => 2.0]);
         SupportAgent::fake(fn (): object => $this->textResponse(str_repeat('a', 300), 5600, 180));
 
         $result = $this->eval()->run($this->case(['reaches_turn' => 25, 'max_step_input_tokens' => 5500]), null);

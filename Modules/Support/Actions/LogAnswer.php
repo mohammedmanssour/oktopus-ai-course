@@ -6,6 +6,7 @@ use Illuminate\Support\Facades\Log;
 use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
 use Modules\Support\Data\AnswerData;
+use Modules\Support\Data\RetrievedHelpArticlesData;
 use Modules\Users\Models\User;
 
 /**
@@ -16,15 +17,29 @@ use Modules\Users\Models\User;
  * The question and the text of the answer are not in the log: the log names the user, and the text of a rider
  * stays out. An answer at the step limit is a warning: a feature where many answers reach the limit needs a
  * better tool result, not a higher limit.
+ *
+ * With the help articles of the question (ADR 0034), the line of the answer names what the model read: the slugs of
+ * the articles in the prompt, the similarity of the first one, the articles that did not fit the maximum of the
+ * block, and how the retrieval ended. So one line answers the question "which articles did this answer come from?",
+ * and a count of `unavailable` shows a search that fails. A slug is the name of a file, not text of a user.
  */
 class LogAnswer
 {
     use AsFake,
         AsObject;
 
-    public function handle(User $user, AnswerData $answer): void
+    public function handle(User $user, AnswerData $answer, ?RetrievedHelpArticlesData $articles = null): void
     {
-        Log::info('The model answered a question.', ['user_id' => $user->id, ...$answer->meta->toArray()]);
+        Log::info('The model answered a question.', [
+            'user_id' => $user->id,
+            ...$answer->meta->toArray(),
+            ...($articles === null ? [] : [
+                'help_articles' => $articles->slugs(),
+                'help_articles_first_similarity' => $articles->firstSimilarity(),
+                'help_articles_not_fit' => $articles->not_fit,
+                'help_articles_retrieval' => $articles->status->value,
+            ]),
+        ]);
 
         if ($answer->meta->reached_step_limit) {
             Log::warning('An answer reached the step limit of the agent.', [

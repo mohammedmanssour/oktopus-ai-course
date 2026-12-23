@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use Laravel\Ai\Agents\ConversationTitleAgent;
 use Laravel\Ai\Exceptions\ProviderConnectionException;
+use Laravel\Ai\Messages\UserMessage;
 use Laravel\Ai\Prompts\AgentPrompt;
 use Laravel\Ai\Responses\Data\ToolCall;
 use Laravel\Ai\Streaming\Events\StreamStart;
@@ -18,7 +19,9 @@ use Laravel\Ai\Streaming\Protocols\StreamProtocol;
 use Mockery;
 use Modules\Ai\Models\ContextStep;
 use Modules\Ai\Support\AiQueue;
+use Modules\Support\Actions\LoadConversation;
 use Modules\Support\Actions\LogAnswer;
+use Modules\Support\Actions\PrepareQuestion;
 use Modules\Support\Actions\RecordTokenUsage;
 use Modules\Support\Actions\StreamQuestion;
 use Modules\Support\Agents\SupportAgent;
@@ -32,6 +35,7 @@ use Modules\Support\Models\QuestionTokenUsage;
 use Modules\Support\Models\StoredConversation;
 use Modules\Support\Streaming\SupportChatProtocol;
 use Modules\Support\Tests\Support\MakesAnswers;
+use Modules\Support\Tests\Support\MakesHelpArticles;
 use Modules\Support\Tests\Support\StoresTurns;
 use Modules\Trips\Models\Trip;
 use Modules\Users\Enums\Channel;
@@ -42,6 +46,7 @@ use Tests\TestCase;
 class StreamQuestionTest extends TestCase
 {
     use MakesAnswers,
+        MakesHelpArticles,
         RefreshDatabase,
         StoresTurns;
 
@@ -102,6 +107,39 @@ class StreamQuestionTest extends TestCase
         Log::shouldReceive('info')->once()->with('The model called a tool.', ['user_id' => $user->id, 'name' => 'LookupTrip', 'arguments' => ['trip_id' => $trip->id]]);
 
         iterator_to_array(StreamQuestion::make()->handle($user, $this->question($trip->id)), false);
+    }
+
+    #[Test]
+    public function the_model_gets_the_help_articles_of_the_question_the_sdk_stores_them_and_the_log_names_them(): void
+    {
+        $user = User::factory()->create();
+        $this->withRetrievalFor(self::QUESTION);
+        SupportAgent::fake([$this->textResponse(self::AnswerText, 5400, 180)]);
+        Log::shouldReceive('info')->once()->with('An embedding request ended.', Mockery::type('array'));
+        Log::shouldReceive('info')->once()->with('The model answered a question.', Mockery::on(
+            fn (array $context): bool => $context['help_articles'] === ['pay-an-unpaid-trip'] && $context['help_articles_first_similarity'] === 0.981 && $context['help_articles_retrieval'] === 'completed',
+        ));
+
+        iterator_to_array(StreamQuestion::make()->handle($user, $this->question()), false);
+
+        SupportAgent::assertPrompted(fn (AgentPrompt $prompt): bool => str_contains($prompt->prompt, "<help_article slug=\"pay-an-unpaid-trip\" title=\"Settle an unpaid trip\">\nOpen the trip in the app, and tap Pay.\n</help_article>"));
+        $this->assertStringContainsString('<help_article slug="pay-an-unpaid-trip"', (string) StoredConversation::query()->sole()->messages()->where('role', 'user')->sole()->content);
+    }
+
+    #[Test]
+    public function the_next_turn_sends_the_help_articles_of_the_earlier_turn_as_one_line_and_its_own_articles_whole(): void
+    {
+        $user = User::factory()->create();
+        $this->withRetrievalFor(self::QUESTION);
+        SupportAgent::fake([$this->textResponse(self::AnswerText, 5400, 180), $this->textResponse(self::AnswerText, 5600, 180)]);
+        iterator_to_array(StreamQuestion::make()->handle($user, $this->question()), false);
+        $agent = (new SupportAgent($user))->continues(LoadConversation::make()->handle(StoredConversation::query()->sole()));
+
+        $sent = $agent->compaction()->compact([...$agent->messages(), new UserMessage(PrepareQuestion::make()->handle($user, $this->question())->prompt)]);
+
+        $this->assertStringContainsString('Help articles of that turn: pay-an-unpaid-trip.', (string) $sent[0]->content);
+        $this->assertStringNotContainsString('tap Pay', (string) $sent[0]->content);
+        $this->assertStringContainsString('Open the trip in the app, and tap Pay.', (string) $sent[2]->content);
     }
 
     #[Test]

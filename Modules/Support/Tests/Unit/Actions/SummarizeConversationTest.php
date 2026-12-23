@@ -16,6 +16,7 @@ use Modules\Ai\Exceptions\AiProviderUnavailableException;
 use Modules\Support\Actions\CheckConversationNotes;
 use Modules\Support\Actions\SummarizeConversation;
 use Modules\Support\Agents\ConversationSummaryAgent;
+use Modules\Support\Conversations\ContextLimit;
 use Modules\Support\Conversations\Conversation;
 use Modules\Support\Conversations\SummaryAttempt;
 use Modules\Support\Models\ConversationSummary;
@@ -183,6 +184,20 @@ class SummarizeConversationTest extends TestCase
         ConversationSummary::factory()->create(['conversation_id' => $conversation->id, 'through_turn' => 3]);
 
         $this->assertFalse(SummarizeConversation::isDue(null, Channel::UserApp, $conversation));
+    }
+
+    #[Test]
+    public function the_threshold_reserves_the_block_of_help_articles_of_the_next_question(): void
+    {
+        $conversation = $this->conversation(turns: 5);
+        $estimate = ContextLimit::estimate(null, Channel::UserApp, '', $conversation);
+        config(['support.conversations.context_limit' => $estimate * 2 + 1000, 'support.conversations.summarize_at' => 0.5]);
+
+        $this->assertFalse(SummarizeConversation::isDue(null, Channel::UserApp, $conversation), 'The retrieval is off in a test: the estimate is below the threshold.');
+
+        config(['support.articles.context.limit' => 3, 'support.articles.context.max_tokens' => 2500]);
+
+        $this->assertTrue(SummarizeConversation::isDue(null, Channel::UserApp, $conversation), 'With the reserve of 2,500 tokens, the next turn starts above the threshold.');
     }
 
     /**

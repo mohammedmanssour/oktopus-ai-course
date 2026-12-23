@@ -1,0 +1,208 @@
+<?php
+
+namespace Modules\Support\Tests\Unit\Actions;
+
+use Exception;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Log;
+use Laravel\Ai\Embeddings;
+use Modules\Ai\Actions\EmbedTexts;
+use Modules\Ai\Exceptions\AiProviderTimeoutException;
+use Modules\Ai\Exceptions\AiProviderUnavailableException;
+use Modules\Ai\Tests\Support\FakeVectors;
+use Modules\Support\Actions\RetrieveHelpArticles;
+use Modules\Support\Enums\HelpArticleAudience;
+use Modules\Support\Enums\RetrievalStatus;
+use Modules\Support\Models\HelpArticle;
+use Modules\Users\Enums\Channel;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Test;
+use Tests\TestCase;
+use Throwable;
+
+/**
+ * The vectors are fixed directions (FakeVectors), as in SearchHelpArticlesTest. The question has the direction
+ * [1, 0], so an article with [1, 0.1] is nearer than an article with [1, 0.5]. The tests prove the retrieval step:
+ * the limit, the maximum of the block, the channel, and the states with no article. SearchHelpArticlesTest proves
+ * the query.
+ */
+class RetrieveHelpArticlesTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private const string QUESTION = 'How do I pay it?';
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        config([
+            'support.articles.context.limit' => 3,
+            'support.articles.context.max_tokens' => 2500,
+            'support.articles.search.min_similarity' => 0.5,
+        ]);
+        FakeVectors::fake(['how do i pay it?' => [1, 0]]);
+    }
+
+    #[Test]
+    public function it_returns_the_nearest_articles_of_the_channel_up_to_the_limit_of_the_context(): void
+    {
+        $this->article('payment-methods', [1, 0.3]);
+        $this->article('pay-an-unpaid-trip', [1, 0.1]);
+        $this->article('a-refused-payment', [1, 0.2]);
+        $this->article('estimate-and-final-fare', [1, 0.4]);
+
+        $retrieved = RetrieveHelpArticles::make()->handle(Channel::UserApp, self::QUESTION);
+
+        $this->assertSame(RetrievalStatus::Completed, $retrieved->status);
+        $this->assertSame(['pay-an-unpaid-trip', 'a-refused-payment', 'payment-methods'], $retrieved->slugs());
+        $this->assertSame(0.995, $retrieved->firstSimilarity());
+        $this->assertSame(0, $retrieved->not_fit);
+    }
+
+    #[Test]
+    public function the_limit_of_the_context_is_not_the_limit_of_a_search_page(): void
+    {
+        config(['support.articles.context.limit' => 1, 'support.articles.search.default_limit' => 5]);
+        $this->article('pay-an-unpaid-trip', [1, 0.1]);
+        $this->article('a-refused-payment', [1, 0.2]);
+
+        $this->assertSame(['pay-an-unpaid-trip'], RetrieveHelpArticles::make()->handle(Channel::UserApp, self::QUESTION)->slugs());
+    }
+
+    #[Test]
+    public function an_article_that_does_not_fit_the_maximum_is_left_out_whole_and_counted(): void
+    {
+        $first = $this->article('pay-an-unpaid-trip', [1, 0.1], ['body' => str_repeat('Pay the trip. ', 20)]);
+        $long = $this->article('refund-policy-for-riders', [1, 0.2], ['body' => str_repeat('A long rule. ', 400)]);
+        $third = $this->article('payment-methods', [1, 0.3], ['body' => str_repeat('Add a card. ', 20)]);
+        config(['support.articles.context.max_tokens' => RetrieveHelpArticles::estimatedTokens($first) + RetrieveHelpArticles::estimatedTokens($third)]);
+
+        $retrieved = RetrieveHelpArticles::make()->handle(Channel::UserApp, self::QUESTION);
+
+        $this->assertSame(['pay-an-unpaid-trip', 'payment-methods'], $retrieved->slugs());
+        $this->assertSame(1, $retrieved->not_fit);
+        $this->assertSame(RetrieveHelpArticles::estimatedTokens($first) + RetrieveHelpArticles::estimatedTokens($third), $retrieved->estimated_tokens);
+        $this->assertGreaterThan(RetrieveHelpArticles::maxTokens(), RetrieveHelpArticles::estimatedTokens($long));
+    }
+
+    #[Test]
+    public function when_the_nearest_article_is_above_the_maximum_the_block_has_the_next_articles(): void
+    {
+        $this->article('refund-policy-for-riders', [1, 0.1], ['body' => str_repeat('A long rule. ', 400)]);
+        $this->article('pay-an-unpaid-trip', [1, 0.2]);
+        config(['support.articles.context.max_tokens' => 500]);
+
+        $retrieved = RetrieveHelpArticles::make()->handle(Channel::UserApp, self::QUESTION);
+
+        $this->assertSame(['pay-an-unpaid-trip'], $retrieved->slugs());
+        $this->assertSame(1, $retrieved->not_fit);
+    }
+
+    #[Test]
+    public function an_admin_policy_is_never_retrieved_for_a_rider_also_when_it_is_the_nearest_article(): void
+    {
+        $this->article('unpaid-trip-policy', [1, 0], audience: HelpArticleAudience::Admin);
+        $this->article('pay-an-unpaid-trip', [1, 0.2]);
+        $this->article('go-online-and-offline', [1, 0.3], audience: HelpArticleAudience::Driver);
+
+        $this->assertSame(['pay-an-unpaid-trip'], RetrieveHelpArticles::make()->handle(Channel::UserApp, self::QUESTION)->slugs());
+        $this->assertSame(['go-online-and-offline'], RetrieveHelpArticles::make()->handle(Channel::DriverApp, self::QUESTION)->slugs());
+        $this->assertSame('unpaid-trip-policy', RetrieveHelpArticles::make()->handle(Channel::AdminPanel, self::QUESTION)->slugs()[0]);
+    }
+
+    #[Test]
+    public function no_article_near_enough_is_a_completed_retrieval_with_no_article(): void
+    {
+        $this->article('request-a-trip', [0, 1]);
+
+        $retrieved = RetrieveHelpArticles::make()->handle(Channel::UserApp, self::QUESTION);
+
+        $this->assertSame(RetrievalStatus::Completed, $retrieved->status);
+        $this->assertSame([], $retrieved->articles);
+        $this->assertNull($retrieved->firstSimilarity());
+    }
+
+    #[Test]
+    #[DataProvider('providerErrors')]
+    public function a_failed_search_returns_no_article_and_writes_a_warning(Throwable $error): void
+    {
+        $this->article('pay-an-unpaid-trip', [1, 0.1]);
+        EmbedTexts::mock()->shouldReceive('handle')->andThrow($error);
+        Log::shouldReceive('warning')->once()->with('The retrieval of help articles failed. The question continues with no articles.', [
+            'channel' => 'user-app',
+            'exception' => $error::class,
+        ]);
+
+        $retrieved = RetrieveHelpArticles::make()->handle(Channel::UserApp, self::QUESTION);
+
+        $this->assertSame(RetrievalStatus::Unavailable, $retrieved->status);
+        $this->assertSame([], $retrieved->articles);
+    }
+
+    /**
+     * @return array<string, array{Throwable}>
+     */
+    public static function providerErrors(): array
+    {
+        return [
+            'a provider that fails' => [new AiProviderUnavailableException(new Exception('Rate limit exceeded.'))],
+            'a provider that is too slow' => [new AiProviderTimeoutException(new Exception('cURL error 28'))],
+        ];
+    }
+
+    #[Test]
+    #[DataProvider('shortTexts')]
+    public function a_text_below_the_minimum_length_of_a_search_makes_no_request(string $text): void
+    {
+        Embeddings::fake()->preventStrayEmbeddings();
+        $this->article('pay-an-unpaid-trip', [1, 0.1]);
+
+        $retrieved = RetrieveHelpArticles::make()->handle(Channel::UserApp, $text);
+
+        $this->assertSame(RetrievalStatus::Completed, $retrieved->status);
+        $this->assertSame([], $retrieved->articles);
+        Embeddings::assertNothingGenerated();
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function shortTexts(): array
+    {
+        return ['two letters' => ['ok'], 'spaces' => ["  \n "], 'an empty text' => [''], 'spaces that cannot be seen' => ["\u{200B}\u{200B}\u{200B}"]];
+    }
+
+    #[Test]
+    public function with_a_limit_of_zero_the_retrieval_is_off_and_makes_no_request(): void
+    {
+        config(['support.articles.context.limit' => 0]);
+        Embeddings::fake()->preventStrayEmbeddings();
+        $this->article('pay-an-unpaid-trip', [1, 0.1]);
+
+        $retrieved = RetrieveHelpArticles::make()->handle(Channel::UserApp, self::QUESTION);
+
+        $this->assertSame(RetrievalStatus::Off, $retrieved->status);
+        $this->assertSame([], $retrieved->articles);
+        Embeddings::assertNothingGenerated();
+    }
+
+    #[Test]
+    public function the_reserved_tokens_are_the_maximum_of_the_block_and_zero_with_the_retrieval_off(): void
+    {
+        $this->assertSame(2500, RetrieveHelpArticles::reservedTokens());
+
+        config(['support.articles.context.limit' => 0]);
+
+        $this->assertSame(0, RetrieveHelpArticles::reservedTokens());
+    }
+
+    /**
+     * @param  list<float|int>  $direction
+     * @param  array<string, mixed>  $attributes
+     */
+    private function article(string $slug, array $direction, array $attributes = [], HelpArticleAudience $audience = HelpArticleAudience::Rider): HelpArticle
+    {
+        return HelpArticle::factory()->forAudience($audience)->withEmbedding(FakeVectors::vector($direction))->create(['slug' => $slug, ...$attributes]);
+    }
+}

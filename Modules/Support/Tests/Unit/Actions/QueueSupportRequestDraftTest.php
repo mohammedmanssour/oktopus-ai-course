@@ -23,6 +23,7 @@ use Modules\Support\Models\SupportRequest;
 use Modules\Support\Models\SupportRequestDraft;
 use Modules\Support\Prompts\SupportRequestPrompt;
 use Modules\Support\Tests\Support\MakesAnswers;
+use Modules\Support\Tests\Support\MakesHelpArticles;
 use Modules\Trips\Models\Trip;
 use Modules\Users\Enums\Channel;
 use Modules\Users\Models\User;
@@ -33,6 +34,7 @@ use Tests\TestCase;
 class QueueSupportRequestDraftTest extends TestCase
 {
     use MakesAnswers,
+        MakesHelpArticles,
         RefreshDatabase;
 
     #[Test]
@@ -61,6 +63,19 @@ class QueueSupportRequestDraftTest extends TestCase
             'support_request_id', 'admin_id', 'status', 'failure_reason', 'text', 'is_complete', 'model', 'input_tokens', 'output_tokens', 'instructions_version',
         ]));
         Queue::assertPushed(BroadcastAgent::class, fn (BroadcastAgent $job): bool => $job->invocationId === $draft->refresh()->invocation_id);
+    }
+
+    #[Test]
+    public function the_queued_prompt_has_the_help_articles_of_the_channel_of_the_writer(): void
+    {
+        Queue::fake();
+        SupportAgent::fake();
+        $supportRequest = SupportRequest::factory()->create(['body' => 'How do I pay my last trip?']);
+        $this->withRetrievalFor($supportRequest->body);
+
+        QueueSupportRequestDraft::make()->handle(User::factory()->create(), $supportRequest);
+
+        SupportAgent::assertQueued(fn (QueuedAgentPrompt $prompt): bool => str_contains($prompt->prompt, '<help_article slug="pay-an-unpaid-trip" title="Settle an unpaid trip">'));
     }
 
     #[Test]
