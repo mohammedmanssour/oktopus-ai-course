@@ -1,0 +1,120 @@
+<?php
+
+namespace Modules\Support\Tests\Unit\Evals;
+
+use Database\Seeders\Demo\SupportRequests;
+use Illuminate\Support\Facades\File;
+use Modules\Ai\Evals\EvalCase;
+use Modules\Support\Enums\HelpArticleAudience;
+use Modules\Support\Evals\RetrievalEval;
+use Modules\Support\HelpArticles\HelpArticleFile;
+use Modules\Users\Enums\Channel;
+use PHPUnit\Framework\Attributes\Test;
+use Tests\TestCase;
+
+/**
+ * The question set is a dataset that a person writes, and a wrong label gives a wrong score with no error. So the
+ * rules of the set are tests: each accepted article exists and the app of its case can read it, each article has a
+ * question, and a question of the source `demo` is a real support request of the demo data.
+ */
+class QuestionSetTest extends TestCase
+{
+    #[Test]
+    public function each_case_has_a_known_source_group_and_app_a_question_a_note_and_only_the_list_of_its_articles(): void
+    {
+        foreach ($this->cases() as $case) {
+            $this->assertContains($case->source, ['demo', 'edge'], $case->id);
+            $this->assertContains($case->group, RetrievalEval::Groups, "{$case->id} has a group that the eval does not know.");
+            $this->assertNotNull(Channel::tryFrom((string) ($case->input['channel'] ?? '')), "{$case->id} has no app of Oktopus.");
+            $this->assertSame(['channel', 'question'], array_keys($case->input), $case->id);
+            $this->assertNotSame('', RetrievalEval::question($case), $case->id);
+            $this->assertSame(['articles'], array_keys($case->expected), $case->id);
+            $this->assertNotEmpty($case->note, "{$case->id} has no note: write the reason of the label.");
+        }
+    }
+
+    #[Test]
+    public function each_accepted_article_is_a_file_that_the_app_of_its_case_can_read(): void
+    {
+        $audiences = $this->audiences();
+
+        foreach ($this->cases() as $case) {
+            $accepted = RetrievalEval::accepted($case);
+            $readable = HelpArticleAudience::readableIn(RetrievalEval::channel($case));
+
+            $this->assertNotEmpty($accepted, "{$case->id} is in the group answered and accepts no article.");
+            $this->assertSame(array_values(array_unique($accepted)), $accepted, "{$case->id} accepts one article two times.");
+
+            foreach ($accepted as $slug) {
+                $this->assertArrayHasKey($slug, $audiences, "{$case->id} accepts {$slug}, which is not a help article.");
+                $this->assertContains($audiences[$slug], $readable, "{$case->id} accepts {$slug}, which the app {$case->input['channel']} cannot read.");
+            }
+        }
+    }
+
+    #[Test]
+    public function each_help_article_is_the_accepted_article_of_a_question_in_an_app_that_can_read_it(): void
+    {
+        $accepted = [];
+
+        foreach ($this->cases() as $case) {
+            foreach (RetrievalEval::accepted($case) as $slug) {
+                $accepted[$slug] = true;
+            }
+        }
+
+        $this->assertSame([], array_values(array_diff(array_keys($this->audiences()), array_keys($accepted))), 'An article with no question has no score: write a question that a user would ask.');
+    }
+
+    #[Test]
+    public function a_question_of_the_demo_data_is_the_text_of_a_demo_support_request_in_its_app(): void
+    {
+        $requests = array_map(fn (array $request): string => $request[1]->value.' '.$request[4], SupportRequests::all());
+
+        foreach ($this->cases() as $case) {
+            if ($case->source === 'demo') {
+                $this->assertContains($case->input['channel'].' '.$case->input['question'], $requests, "{$case->id} has the source demo, and no demo support request has its text in its app.");
+            }
+        }
+    }
+
+    #[Test]
+    public function the_set_has_questions_of_each_app_in_arabic_and_questions_whose_nearest_article_is_an_admin_policy(): void
+    {
+        $cases = $this->cases();
+        $channels = array_map(fn (EvalCase $case): string => $case->input['channel'], $cases);
+
+        foreach (Channel::cases() as $channel) {
+            $this->assertContains($channel->value, $channels, "No question is from the app {$channel->value}.");
+        }
+
+        $this->assertGreaterThanOrEqual(3, count(array_filter($cases, fn (EvalCase $case): bool => preg_match('/\p{Arabic}/u', $case->input['question']) === 1)), 'The set has fewer than three questions in Arabic.');
+        $this->assertGreaterThanOrEqual(3, count(array_filter($cases, fn (EvalCase $case): bool => str_starts_with($case->id, 'user-'))), 'The set has fewer than three questions of the user app whose nearest article is an admin policy.');
+        $this->assertGreaterThanOrEqual(10, count(array_filter($cases, fn (EvalCase $case): bool => $case->source === 'demo')), 'The set has fewer than ten questions of the demo data.');
+    }
+
+    /**
+     * @return list<EvalCase>
+     */
+    private function cases(): array
+    {
+        return (new RetrievalEval)->dataset()->cases;
+    }
+
+    /**
+     * The audience of each help article file, by slug.
+     *
+     * @return array<string, HelpArticleAudience>
+     */
+    private function audiences(): array
+    {
+        $audiences = [];
+
+        foreach (File::glob(module_path('Support', HelpArticleFile::Directory.'/*.md')) as $path) {
+            $file = HelpArticleFile::fromPath($path);
+            $audiences[$file->slug] = $file->audience;
+        }
+
+        return $audiences;
+    }
+}

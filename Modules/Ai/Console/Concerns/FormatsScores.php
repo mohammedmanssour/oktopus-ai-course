@@ -41,6 +41,28 @@ trait FormatsScores
     }
 
     /**
+     * "  answered: 66 cases. Passed: 60/66 (90.9%). hit_at_1: 60/66 (90.9%). hit_at_k: 65/66 (98.5%)." A field that no
+     * case of the group scores is not in the line.
+     *
+     * @param  array<string, array{correct: int, scored: int}>  $scores
+     */
+    private function groupLine(string $group, int $cases, int $scored, int $passed, array $scores): string
+    {
+        $scores = array_filter($scores, fn (array $score): bool => $score['scored'] > 0);
+
+        return sprintf(
+            '  %s: %d %s. Passed: %d/%d (%s).%s',
+            $group,
+            $cases,
+            $cases === 1 ? 'case' : 'cases',
+            $passed,
+            $scored,
+            $this->percent($passed, $scored),
+            $scores === [] ? '' : ' '.$this->fieldScoresLine($scores),
+        );
+    }
+
+    /**
      * "Input tokens: 87,998 (cache rate 81.2%: 71,456 read, 9,120 written). Output tokens: 5,121. Duration: 61.9 s.
      * Cost: $0.2272." A run stored before the price table existed has no cost, and a run stored before the cache
      * columns existed has no cache counts: the line says so, or leaves the part out.
@@ -101,11 +123,12 @@ trait FormatsScores
     }
 
     /**
-     * "$0.2272": four decimals, because one case costs a fraction of a cent.
+     * "$0.2272": four decimals, because one case costs a fraction of a cent. A cost above zero and below $0.00005, such as
+     * the cost of an embedding request, is "<$0.0001": four zeros would say that it is free.
      */
     private function usd(float $usd): string
     {
-        return '$'.number_format($usd, 4);
+        return $usd > 0 && $usd < 0.00005 ? '<$0.0001' : '$'.number_format($usd, 4);
     }
 
     private function percent(int $part, int $whole): string

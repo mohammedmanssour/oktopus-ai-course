@@ -161,6 +161,12 @@ return [
              * between the two groups. The questions about Oktopus that no article answers: 0.186 to 0.458, so 4 of 5
              * still get a near article that does not answer them. No minimum separates them. Measure again when the
              * model, the dimensions, or the articles change.
+             *
+             * Measured again on 2026-12-23 with the question set, version 1 (66 questions, support:articles:measure,
+             * limit 3): hit at 1 / hit at k 83.3% / 97.0% at 0.20, 81.8% / 95.5% at 0.30, 77.3% / 89.4% at 0.40. 0.40
+             * loses 4 questions, so it is too high. 0.20 gains 1 question ("How can I talk to a real person?", 0.259),
+             * and the questions that are not about Oktopus reach 0.213. The value stays 0.30 until the set has these
+             * questions (Module 11, Lesson 4).
              */
             'min_similarity' => (float) env('SUPPORT_ARTICLE_SEARCH_MIN_SIMILARITY', 0.30),
 
@@ -195,8 +201,10 @@ return [
              * tokens in each step of the turn, so the assistant starts with 3. 0 turns the retrieval off: no
              * request to the embedding provider, and no block in the prompt.
              *
-             * The value is a first selection, not a measurement. Module 11, Lesson 3 measures it with the question
-             * set.
+             * Measured on 2026-12-23 with the question set, version 1 (66 questions, support:articles:measure, minimum
+             * 0.30, maximum 2,500): hit at k 81.8% with 1, 95.5% with 3, 97.0% with 4 and with 5. One question is 1.5
+             * points, so 3, 4, and 5 do not differ by more than one question, and 4 makes the block 18% larger (1,509
+             * to 1,783 estimated tokens in the mean). 1 loses 9 questions. So the value is 3.
              */
             'limit' => (int) env('SUPPORT_ARTICLE_CONTEXT_LIMIT', 3),
 
@@ -207,8 +215,10 @@ return [
              * or the longest article and two median ones. The context limit of a conversation holds this maximum:
              * change the two values together (`conversations.context_limit`).
              *
-             * The value is a first selection, not a measurement. Module 11, Lesson 3 measures it with the question
-             * set.
+             * Measured on 2026-12-23 with the question set, version 1 (minimum 0.30, limit 3): 3 of 66 blocks left an
+             * article out, and 3,500 gave the same hit rate (95.5%). With the limit 4, 3,500 gained one question: the
+             * long article apply-to-drive. A larger block for each question to fit one long article is the problem of
+             * Module 12 (chunks), so the value stays 2,500.
              */
             'max_tokens' => (int) env('SUPPORT_ARTICLE_CONTEXT_MAX_TOKENS', 2500),
         ],

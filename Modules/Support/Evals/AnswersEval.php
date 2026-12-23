@@ -3,6 +3,7 @@
 namespace Modules\Support\Evals;
 
 use Laravel\Ai\Ai;
+use Modules\Ai\Enums\ModelKind;
 use Modules\Ai\Evals\AgentEval;
 use Modules\Ai\Evals\CaseResult;
 use Modules\Ai\Evals\Check;
@@ -29,6 +30,11 @@ use Modules\Support\Data\ToolCallData;
  *   articles answer accepts the two.
  * - `answer_has`, `plain_text`, `max_words`, and `steps` are the checks of the eval `assistant`.
  *
+ * A case with a `question_id` reads its question from the question set of the eval `retrieval`: the text, the app, and
+ * the accepted articles, which become the field `source`. So one question has one text and one label, in one file, and
+ * the two evals measure the same question. A case whose question no article answers, such as a question about trips
+ * only, has its own `channel` and `question`.
+ *
  * The run stores the slugs of the block of each case next to the sources, so a failure shows its cause: the search did
  * not find the article, or the model got it and did not name it.
  *
@@ -46,14 +52,49 @@ final class AnswersEval implements AgentEval
         return 'answers';
     }
 
+    /**
+     * The cases of answers.json, each with its question from the question set. The version covers the two files.
+     *
+     * @throws DatasetNotValidException when a case reads a question that is not in the question set
+     */
     public function dataset(): Dataset
     {
-        return Dataset::fromFile(module_path('Support', self::DatasetPath));
+        $questions = (new RetrievalEval)->dataset();
+        $byId = [];
+
+        foreach ($questions->cases as $question) {
+            $byId[$question->id] = $question;
+        }
+
+        return Dataset::fromFile(module_path('Support', self::DatasetPath))->joinedWith($questions, function (EvalCase $case) use ($byId): EvalCase {
+            $id = $case->input['question_id'] ?? null;
+
+            if ($id === null) {
+                return $case;
+            }
+
+            $question = $byId[$id] ?? throw new DatasetNotValidException("The case {$case->id} reads the question {$id}, which is not in the question set.");
+            $accepted = RetrievalEval::accepted($question);
+
+            return new EvalCase(
+                $case->id,
+                $case->source,
+                [...$case->input, 'channel' => $question->input['channel'], 'question' => RetrievalEval::question($question)],
+                $accepted === [] ? $case->expected : [...$case->expected, 'source' => $accepted],
+                $case->note,
+                $case->group,
+            );
+        });
     }
 
     public function fields(): array
     {
         return self::Fields;
+    }
+
+    public function modelKind(): ModelKind
+    {
+        return ModelKind::Text;
     }
 
     /**

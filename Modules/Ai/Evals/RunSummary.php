@@ -21,6 +21,16 @@ final class RunSummary
         public readonly array $results,
     ) {}
 
+    /**
+     * The summary of some cases of the run only, such as the cases of one group, with the same fields.
+     *
+     * @param  list<string>  $caseIds
+     */
+    public function only(array $caseIds): self
+    {
+        return new self($this->fields, array_values(array_filter($this->results, fn (CaseResult $result): bool => in_array($result->caseId, $caseIds, true))));
+    }
+
     public function cases(): int
     {
         return count($this->results);

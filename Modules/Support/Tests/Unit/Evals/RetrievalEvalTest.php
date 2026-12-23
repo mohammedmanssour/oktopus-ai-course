@@ -1,0 +1,260 @@
+<?php
+
+namespace Modules\Support\Tests\Unit\Evals;
+
+use Exception;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use InvalidArgumentException;
+use Modules\Ai\Actions\EmbedTexts;
+use Modules\Ai\Data\EmbeddedTextsData;
+use Modules\Ai\Enums\ModelKind;
+use Modules\Ai\Evals\EvalCase;
+use Modules\Ai\Exceptions\AiProviderTimeoutException;
+use Modules\Ai\Exceptions\DatasetNotValidException;
+use Modules\Ai\Tests\Support\FakeVectors;
+use Modules\Support\Actions\RetrieveHelpArticles;
+use Modules\Support\Enums\HelpArticleAudience;
+use Modules\Support\Evals\RetrievalEval;
+use Modules\Support\Models\HelpArticle;
+use PHPUnit\Framework\Attributes\Test;
+use Tests\TestCase;
+
+/**
+ * The retrieval eval with fake vectors: the question "How do I pay it?" points to [1, 0], so an article with [1, 0.1]
+ * is nearer than an article with [1, 0.5]. Each test decides the sequence of the articles, and the case decides which
+ * articles it accepts.
+ */
+class RetrievalEvalTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private const string QUESTION = 'How do I pay it?';
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        config([
+            'support.articles.context.limit' => 3,
+            'support.articles.context.max_tokens' => 2500,
+            'support.articles.search.min_similarity' => 0.5,
+        ]);
+        FakeVectors::fake(['how do i pay it?' => [1, 0]]);
+    }
+
+    #[Test]
+    public function an_accepted_article_first_in_the_block_is_a_hit_at_1_and_at_k(): void
+    {
+        $this->article('pay-an-unpaid-trip', [1, 0.1]);
+        $this->article('a-refused-payment', [1, 0.3]);
+
+        $result = (new RetrievalEval)->run($this->case(['pay-an-unpaid-trip']), null);
+
+        $this->assertTrue($result->passed());
+        $this->assertSame(['hit_at_1', 'hit_at_k'], array_map(fn ($check): string => $check->field, $result->checks));
+        $this->assertSame(['pay-an-unpaid-trip'], $result->check('hit_at_1')?->actual);
+    }
+
+    #[Test]
+    public function an_accepted_article_in_the_block_that_is_not_first_is_a_hit_at_k_only(): void
+    {
+        $this->article('a-refused-payment', [1, 0.1]);
+        $this->article('pay-an-unpaid-trip', [1, 0.3]);
+
+        $result = (new RetrievalEval)->run($this->case(['pay-an-unpaid-trip']), null);
+
+        $this->assertFalse($result->check('hit_at_1')?->passed);
+        $this->assertSame(['a-refused-payment'], $result->check('hit_at_1')->actual);
+        $this->assertTrue($result->check('hit_at_k')?->passed);
+        $this->assertSame(['a-refused-payment', 'pay-an-unpaid-trip'], $result->check('hit_at_k')->actual);
+    }
+
+    #[Test]
+    public function an_accepted_article_below_the_limit_is_a_miss_and_the_result_has_its_rank(): void
+    {
+        config(['support.articles.context.limit' => 1]);
+        $this->article('a-refused-payment', [1, 0.1]);
+        $this->article('pay-an-unpaid-trip', [1, 0.3]);
+
+        $result = (new RetrievalEval)->run($this->case(['pay-an-unpaid-trip']), null);
+
+        $this->assertFalse($result->check('hit_at_k')?->passed);
+        $this->assertSame(['a-refused-payment'], $result->check('hit_at_k')->actual);
+        $this->assertSame(2, $result->answer['rank'] ?? null);
+    }
+
+    #[Test]
+    public function a_question_that_two_articles_answer_is_a_hit_with_each_of_them(): void
+    {
+        $this->article('how-a-tariff-makes-a-fare', [1, 0.1]);
+        $this->article('estimate-and-final-fare', [1, 0.2]);
+
+        $result = (new RetrievalEval)->run($this->case(['estimate-and-final-fare', 'how-a-tariff-makes-a-fare']), null);
+
+        $this->assertTrue($result->passed());
+        $this->assertSame(1, $result->answer['rank'] ?? null);
+    }
+
+    #[Test]
+    public function the_nearest_article_of_an_audience_that_the_app_cannot_read_is_never_in_the_block(): void
+    {
+        $this->article('unpaid-trip-policy', [1, 0.05], HelpArticleAudience::Admin);
+        $this->article('pay-an-unpaid-trip', [1, 0.2]);
+
+        $user = (new RetrievalEval)->run($this->case(['pay-an-unpaid-trip']), null);
+        $admin = (new RetrievalEval)->run($this->case(['unpaid-trip-policy'], 'admin-panel'), null);
+
+        $this->assertTrue($user->passed());
+        $this->assertSame(['pay-an-unpaid-trip'], array_column($user->answer['ranking'] ?? [], 'slug'));
+        $this->assertTrue($admin->passed());
+        $this->assertSame(['unpaid-trip-policy', 'pay-an-unpaid-trip'], array_column($admin->answer['block'] ?? [], 'slug'));
+    }
+
+    #[Test]
+    public function an_accepted_article_that_does_not_fit_the_maximum_of_the_block_is_a_miss(): void
+    {
+        $first = $this->article('a-refused-payment', [1, 0.1]);
+        $this->article('pay-an-unpaid-trip', [1, 0.2], attributes: ['body' => str_repeat('Open the trip, and pay. ', 100)]);
+        config(['support.articles.context.max_tokens' => RetrieveHelpArticles::estimatedTokens($first)]);
+
+        $result = (new RetrievalEval)->run($this->case(['pay-an-unpaid-trip']), null);
+
+        $this->assertFalse($result->check('hit_at_k')?->passed);
+        $this->assertSame(1, $result->answer['not_fit'] ?? null);
+        $this->assertSame(2, $result->answer['rank'] ?? null);
+    }
+
+    #[Test]
+    public function the_result_keeps_the_block_with_its_similarities_its_tokens_and_the_ranking_with_no_minimum(): void
+    {
+        $first = $this->article('pay-an-unpaid-trip', [1, 0.1]);
+        $second = $this->article('a-refused-payment', [1, 0.3]);
+        $this->article('send-a-support-request', [0.2, 1]);
+
+        $result = (new RetrievalEval)->run($this->case(['pay-an-unpaid-trip']), null);
+
+        $this->assertSame([
+            'block' => [
+                ['slug' => 'pay-an-unpaid-trip', 'similarity' => 0.995],
+                ['slug' => 'a-refused-payment', 'similarity' => 0.958],
+            ],
+            'block_tokens' => RetrieveHelpArticles::estimatedTokens($first) + RetrieveHelpArticles::estimatedTokens($second),
+            'not_fit' => 0,
+            'rank' => 1,
+            'ranking' => [
+                ['slug' => 'pay-an-unpaid-trip', 'similarity' => 0.995],
+                ['slug' => 'a-refused-payment', 'similarity' => 0.958],
+                ['slug' => 'send-a-support-request', 'similarity' => 0.196],
+            ],
+        ], $result->answer);
+    }
+
+    #[Test]
+    public function the_input_tokens_are_the_tokens_of_one_embedding_of_the_question(): void
+    {
+        $this->article('pay-an-unpaid-trip', [1, 0.1]);
+        EmbedTexts::mock()->shouldReceive('handle')->twice()->andReturn(EmbeddedTextsData::fromArray([
+            'vectors' => [FakeVectors::vector([1, 0])],
+            'model' => 'voyage-4',
+            'dimensions' => 1024,
+            'tokens' => 7,
+            'cost_usd' => 0.00000042,
+        ]));
+
+        $result = (new RetrievalEval)->run($this->case(['pay-an-unpaid-trip']), null);
+
+        $this->assertSame([7, 0], [$result->inputTokens, $result->outputTokens]);
+    }
+
+    #[Test]
+    public function a_failed_search_is_an_error_of_the_provider_and_not_a_miss(): void
+    {
+        $this->article('pay-an-unpaid-trip', [1, 0.1]);
+        EmbedTexts::mock()->shouldReceive('handle')->andThrow(new AiProviderTimeoutException(new Exception('cURL error 28')));
+
+        $result = (new RetrievalEval)->run($this->case(['pay-an-unpaid-trip']), null);
+
+        $this->assertFalse($result->isScored());
+        $this->assertSame('The search is unavailable (AiProviderTimeoutException).', $result->error);
+    }
+
+    #[Test]
+    public function with_the_retrieval_off_a_case_is_an_error_and_makes_no_request(): void
+    {
+        config(['support.articles.context.limit' => 0]);
+        EmbedTexts::mock()->shouldNotReceive('handle');
+
+        $result = (new RetrievalEval)->run($this->case(['pay-an-unpaid-trip']), null);
+
+        $this->assertSame('The retrieval is off: support.articles.context.limit is 0.', $result->error);
+    }
+
+    #[Test]
+    public function the_version_changes_with_each_setting_and_with_the_text_of_a_searchable_article(): void
+    {
+        $article = $this->article('pay-an-unpaid-trip', [1, 0.1]);
+        $eval = new RetrievalEval;
+        $versions = [$eval->instructionsVersion()];
+
+        config(['support.articles.search.min_similarity' => 0.4]);
+        $versions[] = $eval->instructionsVersion();
+        config(['support.articles.context.limit' => 5]);
+        $versions[] = $eval->instructionsVersion();
+        config(['support.articles.context.max_tokens' => 3000]);
+        $versions[] = $eval->instructionsVersion();
+        $article->forceFill(['content_hash' => hash('sha256', 'changed'), 'embedded_hash' => hash('sha256', 'changed')])->save();
+        $versions[] = $eval->instructionsVersion();
+
+        $this->assertCount(5, array_unique($versions));
+        $this->assertSame($versions[4], $eval->instructionsVersion(), 'The same settings give the same version.');
+        $this->assertMatchesRegularExpression('/^[0-9a-f]{8}$/', $versions[0]);
+    }
+
+    #[Test]
+    public function the_eval_measures_the_embedding_model_of_the_configuration_only(): void
+    {
+        $eval = new RetrievalEval;
+
+        $this->assertSame(ModelKind::Embedding, $eval->modelKind());
+        $this->assertSame(EmbedTexts::model(), $eval->model(null));
+        $this->assertSame(EmbedTexts::model(), $eval->model(EmbedTexts::model()));
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('The help articles have vectors of voyage-4, so the retrieval eval measures voyage-4 only.');
+
+        $eval->model('voyage-4-lite');
+    }
+
+    #[Test]
+    public function a_case_without_a_channel_of_oktopus_or_without_a_list_of_articles_is_not_valid(): void
+    {
+        $this->expectException(DatasetNotValidException::class);
+        $this->expectExceptionMessage('The case sara-how-to-pay has no list of accepted articles in expected.articles.');
+
+        try {
+            (new RetrievalEval)->run($this->case([], 'web'), null);
+            $this->fail('A case with an unknown channel ran.');
+        } catch (DatasetNotValidException $exception) {
+            $this->assertSame('The case sara-how-to-pay has no channel of Oktopus: user-app, driver-app, or admin-panel.', $exception->getMessage());
+        }
+
+        (new RetrievalEval)->run(new EvalCase('sara-how-to-pay', 'edge', ['channel' => 'user-app', 'question' => self::QUESTION], ['articles' => 'pay-an-unpaid-trip']), null);
+    }
+
+    /**
+     * @param  list<string>  $accepted
+     */
+    private function case(array $accepted, string $channel = 'user-app'): EvalCase
+    {
+        return new EvalCase('sara-how-to-pay', 'edge', ['channel' => $channel, 'question' => self::QUESTION], ['articles' => $accepted], 'A note.', 'answered');
+    }
+
+    /**
+     * @param  list<float|int>  $direction
+     * @param  array<string, mixed>  $attributes
+     */
+    private function article(string $slug, array $direction, HelpArticleAudience $audience = HelpArticleAudience::Rider, array $attributes = []): HelpArticle
+    {
+        return HelpArticle::factory()->forAudience($audience)->withEmbedding(FakeVectors::vector($direction))->create(['slug' => $slug, ...$attributes]);
+    }
+}

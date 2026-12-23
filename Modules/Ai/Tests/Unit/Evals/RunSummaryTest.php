@@ -99,6 +99,24 @@ class RunSummaryTest extends TestCase
     }
 
     #[Test]
+    public function the_summary_of_some_cases_has_their_results_only_with_the_same_fields(): void
+    {
+        $summary = new RunSummary(['category', 'priority'], [
+            CaseResult::scored('a', [], [Check::equal('category', 'fare', 'fare')], 10, 0),
+            CaseResult::scored('b', [], [Check::equal('category', 'fare', 'other')], 20, 0),
+            CaseResult::error('c', 'The assistant is unavailable. Try again later.'),
+        ]);
+
+        $only = $summary->only(['b', 'c']);
+
+        $this->assertSame(2, $only->cases());
+        $this->assertSame(1, $only->scored());
+        $this->assertSame(0, $only->passed());
+        $this->assertSame(20, $only->inputTokens());
+        $this->assertSame(['category' => ['correct' => 0, 'scored' => 1], 'priority' => ['correct' => 0, 'scored' => 0]], $only->fieldScores());
+    }
+
+    #[Test]
     public function two_values_are_equal_only_with_the_same_type(): void
     {
         $this->assertTrue(Check::equal('is_safety_report', false, false)->passed);

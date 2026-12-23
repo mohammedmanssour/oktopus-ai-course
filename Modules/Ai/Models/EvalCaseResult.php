@@ -17,6 +17,7 @@ use Modules\Ai\Enums\EvalCaseStatus;
  * @property int $id
  * @property int $eval_run_id
  * @property string $case_id the id of the case in the dataset: `demo-18`
+ * @property ?string $group the group of the case in its dataset: `answered`; null for a dataset with no groups
  * @property EvalCaseStatus $status
  * @property ?list<array{field: string, expected: mixed, actual: mixed, passed: bool}> $checks one for each scored field; null when there was no answer to score
  * @property ?array<string, mixed> $answer what the model wrote, as the eval reads it; null when the app refused the answer or the AI provider did not answer
@@ -46,6 +47,7 @@ class EvalCaseResult extends Model
     protected $fillable = [
         'eval_run_id',
         'case_id',
+        'group',
         'status',
         'checks',
         'answer',

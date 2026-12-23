@@ -6,6 +6,7 @@ use Database\Seeders\DemoSeeder;
 use Illuminate\Support\Facades\File;
 use Modules\Support\Enums\HelpArticleAudience;
 use Modules\Support\Evals\AnswersEval;
+use Modules\Support\Evals\RetrievalEval;
 use Modules\Support\HelpArticles\HelpArticleFile;
 use Modules\Users\Enums\Channel;
 use PHPUnit\Framework\Attributes\Test;
@@ -63,6 +64,40 @@ class AnswersDatasetTest extends TestCase
             } else {
                 $this->assertArrayNotHasKey('source', $case->expected, "{$case->id} expects no source and accepts one.");
             }
+        }
+    }
+
+    #[Test]
+    public function a_case_reads_its_question_from_the_question_set_and_has_no_copy_of_it(): void
+    {
+        $questions = [];
+
+        foreach ((new RetrievalEval)->dataset()->cases as $question) {
+            $questions[$question->id] = $question;
+        }
+
+        $file = json_decode((string) file_get_contents(module_path('Support', AnswersEval::DatasetPath)), true, flags: JSON_THROW_ON_ERROR);
+        $joined = [];
+
+        foreach ((new AnswersEval)->dataset()->cases as $case) {
+            $joined[$case->id] = $case;
+        }
+
+        foreach ($file['cases'] as $case) {
+            $id = $case['input']['question_id'] ?? null;
+
+            if ($id === null) {
+                $this->assertFalse($case['expected']['names_source'], "{$case['id']} has its own question: only a question that no article answers has one.");
+
+                continue;
+            }
+
+            $this->assertArrayHasKey($id, $questions, "{$case['id']} reads the question {$id}, which is not in the question set.");
+            $this->assertSame([], array_values(array_intersect(['channel', 'question'], array_keys($case['input']))), "{$case['id']} has a copy of its question.");
+            $this->assertArrayNotHasKey('source', $case['expected'], "{$case['id']} has a copy of the accepted articles.");
+            $this->assertSame($questions[$id]->input['question'], $joined[$case['id']]->input['question']);
+            $this->assertSame($questions[$id]->input['channel'], $joined[$case['id']]->input['channel']);
+            $this->assertSame($questions[$id]->expected['articles'], $joined[$case['id']]->expected['source']);
         }
     }
 

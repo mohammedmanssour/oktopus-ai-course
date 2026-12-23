@@ -3,6 +3,7 @@
 namespace Modules\Support\Evals;
 
 use Laravel\Ai\Ai;
+use Modules\Ai\Enums\ModelKind;
 use Modules\Ai\Evals\AgentEval;
 use Modules\Ai\Evals\CaseResult;
 use Modules\Ai\Evals\Check;
@@ -64,6 +65,11 @@ final class ConversationEval implements AgentEval
     public function fields(): array
     {
         return self::Fields;
+    }
+
+    public function modelKind(): ModelKind
+    {
+        return ModelKind::Text;
     }
 
     /**

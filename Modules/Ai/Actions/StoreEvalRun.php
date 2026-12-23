@@ -7,6 +7,7 @@ use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
 use Modules\Ai\Enums\EvalCaseStatus;
 use Modules\Ai\Enums\EvalRunStatus;
+use Modules\Ai\Enums\ModelKind;
 use Modules\Ai\Evals\AgentEval;
 use Modules\Ai\Evals\CaseResult;
 use Modules\Ai\Evals\Check;
@@ -18,7 +19,9 @@ use Modules\Ai\Models\EvalRun;
  * is a score without its reasons. The run keeps what was measured (the versions and the model), and each case
  * keeps the expected and the actual value of each scored field, the answer of the model, and the id of the run
  * of the agent, whose steps the context inspector recorded. The cost of the run and of each case is in USD, from
- * the prices of the day of the run, and the two counts of the prompt cache (ADR 0025).
+ * the prices of the day of the run, and the two counts of the prompt cache (ADR 0025). An embedding model has no prompt
+ * cache, so a run of it has no cache counts. Each case keeps its group in the dataset, so ai:eval:show gives the score
+ * of each group, also after the dataset changes.
  */
 class StoreEvalRun
 {
@@ -43,13 +46,19 @@ class StoreEvalRun
                 'scores' => $summary->fieldScores(),
                 'input_tokens' => $summary->inputTokens(),
                 'output_tokens' => $summary->outputTokens(),
-                'cache_read_tokens' => $summary->cacheReadTokens(),
-                'cache_write_tokens' => $summary->cacheWriteTokens(),
+                'cache_read_tokens' => $eval->modelKind() === ModelKind::Embedding ? null : $summary->cacheReadTokens(),
+                'cache_write_tokens' => $eval->modelKind() === ModelKind::Embedding ? null : $summary->cacheWriteTokens(),
                 'cost_usd' => round($summary->costUsd(), 6),
                 'duration_ms' => $durationMs,
             ]);
 
-            $run->caseResults()->createMany(array_map($this->row(...), $summary->results));
+            $groups = [];
+
+            foreach ($eval->dataset()->cases as $case) {
+                $groups[$case->id] = $case->group;
+            }
+
+            $run->caseResults()->createMany(array_map(fn (CaseResult $result): array => $this->row($result, $groups[$result->caseId] ?? null), $summary->results));
 
             return $run;
         });
@@ -58,10 +67,11 @@ class StoreEvalRun
     /**
      * @return array<string, mixed>
      */
-    private function row(CaseResult $result): array
+    private function row(CaseResult $result, ?string $group): array
     {
         return [
             'case_id' => $result->caseId,
+            'group' => $group,
             'status' => EvalCaseStatus::of($result),
             'checks' => $result->isScored() && $result->failureReason === null ? array_map(fn (Check $check): array => [
                 'field' => $check->field,

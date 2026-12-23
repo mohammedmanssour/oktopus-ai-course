@@ -2,9 +2,15 @@
 
 namespace Modules\Ai\Evals;
 
+use Modules\Ai\Enums\ModelKind;
+
 /**
- * One eval of an agent: a dataset of cases with their expected values, and the code that runs one case against the
- * model and scores the answer. An eval measures the model. The fast tests prove the code around it.
+ * One eval: a dataset of cases with their expected values, and the code that runs one case against the model and
+ * scores the result. An eval measures the model. The fast tests prove the code around it.
+ *
+ * Most evals measure an agent and its instructions, with a text model. An eval can also measure a step with no agent,
+ * such as the search of the help articles, with an embedding model. The interface keeps its name: each eval of
+ * Oktopus measures a part of an AI feature with a model.
  *
  * A feature module has its evals in its own Evals folder and registers them in its service provider
  * (EvalRegistry). The command ai:eval runs them.
@@ -19,10 +25,16 @@ interface AgentEval
     public function dataset(): Dataset;
 
     /**
-     * The version of the instructions of the agent that the eval measures. A run stores it: a score without
-     * the version of the instructions that wrote the answers compares with nothing.
+     * The version of the settings that the eval measures. For an agent, they are its instructions. For a search,
+     * they are its model, its settings, and the texts that it searches. A run stores it in the column
+     * instructions_version: a score without the version of what made the results compares with nothing.
      */
     public function instructionsVersion(): string;
+
+    /**
+     * The kind of the model of the eval. The command reads the prices of the model in the table of this kind.
+     */
+    public function modelKind(): ModelKind;
 
     /**
      * The model that answers the cases of a run: the model of the option, or without it the model of the

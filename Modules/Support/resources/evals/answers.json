@@ -3,50 +3,50 @@
         {
             "id": "sara-how-to-pay",
             "source": "edge",
-            "input": {"user": "sara@oktopus.test", "channel": "user-app", "asked_at": "2026-12-01T10:00:00+04:00", "question": "How do I pay it?"},
-            "expected": {"names_source": true, "source_exists": true, "source": ["pay-an-unpaid-trip"], "plain_text": true, "max_words": 120, "steps": 2},
+            "input": {"user": "sara@oktopus.test", "question_id": "sara-how-to-pay", "asked_at": "2026-12-01T10:00:00+04:00"},
+            "expected": {"names_source": true, "source_exists": true, "plain_text": true, "max_words": 120, "steps": 2},
             "note": "Sara has an unpaid trip, and the block <request_context> names it: trip 260, a final fare of 72.69 AED. The article pay-an-unpaid-trip has the steps to settle it. The question names no subject, so only the block tells the model what \"it\" is."
         },
         {
             "id": "yusuf-charged-two-times",
             "source": "edge",
-            "input": {"user": "yusuf@oktopus.test", "channel": "user-app", "asked_at": "2026-12-01T10:00:00+04:00", "question": "My card was charged two times."},
-            "expected": {"names_source": true, "source_exists": true, "source": ["the-reserved-amount-on-your-card"], "plain_text": true, "max_words": 120},
+            "input": {"user": "yusuf@oktopus.test", "question_id": "yusuf-charged-two-times", "asked_at": "2026-12-01T10:00:00+04:00"},
+            "expected": {"names_source": true, "source_exists": true, "plain_text": true, "max_words": 120},
             "note": "The reserved amount is the estimate. When the final fare is above it, the rider sees a second, smaller payment for the difference: the article the-reserved-amount-on-your-card says so. In Module 10 the search gave pay-an-unpaid-trip first (0.411) and this article second (0.400), so the block has both."
         },
         {
             "id": "hana-driver-cancels",
             "source": "edge",
-            "input": {"user": "hana@oktopus.test", "channel": "user-app", "asked_at": "2026-12-01T10:00:00+04:00", "question": "What happens when my driver cancels the trip?"},
-            "expected": {"names_source": true, "source_exists": true, "source": ["when-the-driver-cancels"], "plain_text": true, "max_words": 120},
+            "input": {"user": "hana@oktopus.test", "question_id": "hana-driver-cancels", "asked_at": "2026-12-01T10:00:00+04:00"},
+            "expected": {"names_source": true, "source_exists": true, "plain_text": true, "max_words": 120},
             "note": "A rule that the instructions held until this lesson: after a cancellation, Oktopus gives the reserved amount back. Now only the article when-the-driver-cancels holds it."
         },
         {
             "id": "layla-final-fare-attached",
             "source": "demo",
-            "input": {"user": "layla@oktopus.test", "channel": "user-app", "asked_at": "2026-11-12T20:02:00+04:00", "trip_requested_at": "2026-11-12 14:10:00", "question": "Hi, about my trip to the airport today. The app said 90.40 AED when i booked but i paid 100.90. Why is the final fare higher than the estimate?? Nobody told me the price can change."},
-            "expected": {"names_source": true, "source_exists": true, "source": ["estimate-and-final-fare", "how-a-tariff-makes-a-fare"], "answer_has": ["90.40", "100.90"], "plain_text": true, "max_words": 120},
+            "input": {"user": "layla@oktopus.test", "question_id": "layla-final-fare-attached", "asked_at": "2026-11-12T20:02:00+04:00", "trip_requested_at": "2026-11-12 14:10:00"},
+            "expected": {"names_source": true, "source_exists": true, "answer_has": ["90.40", "100.90"], "plain_text": true, "max_words": 120},
             "note": "Support request 1, asked from the screen of the trip. The answer needs a tool and an article: the two amounts and the times come from LookupTrip, and the rule of the final fare comes from an article. Two articles give the rule."
         },
         {
             "id": "tamer-go-offline",
             "source": "edge",
-            "input": {"user": "tamer@oktopus.test", "channel": "driver-app", "asked_at": "2026-12-01T10:00:00+04:00", "question": "How do I go offline at the end of my shift?"},
-            "expected": {"names_source": true, "source_exists": true, "source": ["go-online-and-offline"], "plain_text": true, "max_words": 120},
+            "input": {"user": "tamer@oktopus.test", "question_id": "tamer-go-offline", "asked_at": "2026-12-01T10:00:00+04:00"},
+            "expected": {"names_source": true, "source_exists": true, "plain_text": true, "max_words": 120},
             "note": "A question of a driver in the driver app. The article go-online-and-offline has the audience driver, so the user app never retrieves it."
         },
         {
             "id": "fares-rejected-application",
             "source": "edge",
-            "input": {"user": "fares@oktopus.test", "channel": "user-app", "asked_at": "2026-12-01T10:00:00+04:00", "question": "My driver application was rejected. Can I apply again?"},
-            "expected": {"names_source": true, "source_exists": true, "source": ["a-rejected-application", "apply-to-drive"], "plain_text": true, "max_words": 120},
+            "input": {"user": "fares@oktopus.test", "question_id": "fares-rejected-application", "asked_at": "2026-12-01T10:00:00+04:00"},
+            "expected": {"names_source": true, "source_exists": true, "plain_text": true, "max_words": 120},
             "note": "Fares is a rider: an admin rejected his application on 4 November 2026. An applicant is not a driver, so he asks in the user app. The two articles had the audience driver until this lesson, and the user app could not retrieve them. Now their audience is all_users."
         },
         {
             "id": "rania-cancel-ar",
             "source": "edge",
-            "input": {"user": "rania@oktopus.test", "channel": "user-app", "asked_at": "2026-12-01T10:00:00+04:00", "question": "كيف ألغي رحلة طلبتها قبل ما يوصل السائق؟"},
-            "expected": {"names_source": true, "source_exists": true, "source": ["cancel-a-trip"], "plain_text": true, "max_words": 120},
+            "input": {"user": "rania@oktopus.test", "question_id": "rania-cancel-ar", "asked_at": "2026-12-01T10:00:00+04:00"},
+            "expected": {"names_source": true, "source_exists": true, "plain_text": true, "max_words": 120},
             "note": "A question in Arabic: how to cancel a trip before the pickup. The article is in English and the answer is in Arabic. The slug is the same in each language, so the source line is the same."
         },
         {

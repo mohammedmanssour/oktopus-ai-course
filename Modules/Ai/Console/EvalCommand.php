@@ -9,6 +9,7 @@ use Illuminate\Console\ConfirmableTrait;
 use Modules\Ai\Actions\StoreEvalRun;
 use Modules\Ai\Console\Concerns\FormatsScores;
 use Modules\Ai\Enums\EvalRunStatus;
+use Modules\Ai\Enums\ModelKind;
 use Modules\Ai\Evals\AgentEval;
 use Modules\Ai\Evals\CaseResult;
 use Modules\Ai\Evals\CostEstimate;
@@ -33,11 +34,18 @@ use Modules\Ai\Support\Pricing;
  *
  * Each run is stored with its cases (StoreEvalRun), so the team reads the history with ai:eval:runs and one
  * run with ai:eval:show. The note says why the run was made.
+ *
+ * A dataset can have groups of cases. The option --group runs the cases of one group, and the run ends with the score
+ * of each group. The paid-run rule of the course: run only the cases that a claim is about.
+ *
+ * The prices come from the table of the kind of the model of the eval (ModelKind): four prices for a text model,
+ * one for an embedding model.
  */
 #[Signature('ai:eval
     {eval : The name of the eval, such as triage}
     {--model= : The model that answers. Without it: the model of the feature in its configuration}
-    {--limit= : The most cases of this run, from the start of the dataset. Without it: each case}
+    {--group= : Only the cases of this group of the dataset, such as answered. Without it: each group}
+    {--limit= : The most cases of this run, from the start of the dataset or of the group. Without it: each case}
     {--max-cost= : The most this run may cost, in USD. Without it: evals.max_cost_per_run_usd}
     {--note= : Why this run is made, for the history of runs: "without the examples of high"}
     {--force : Run without a question}')]
@@ -88,27 +96,33 @@ class EvalCommand extends Command
         $maxCost = (float) $maxCost;
         config(['evals.max_cost_per_run_usd' => $maxCost]);
         $model = $eval->model($this->option('model'));
+        $kind = $eval->modelKind();
 
-        if (! $pricing->knows($model)) {
+        if (! $pricing->knowsModel($kind, $model)) {
             $this->error(sprintf('No price is known for the model %s. Add it to Modules/Ai/config/prices.php before you run an eval with it.', $model));
 
             return self::FAILURE;
         }
 
-        $cases = $eval->dataset()->cases;
+        $dataset = $eval->dataset();
+        $group = $this->option('group');
+
+        if ($group !== null && ! in_array($group, $dataset->groups(), true)) {
+            $this->error(sprintf(
+                'The dataset of %s has no group %s. %s',
+                $name,
+                $group,
+                $dataset->groups() === [] ? 'Its cases have no group.' : 'The groups: '.implode(', ', $dataset->groups()).'.',
+            ));
+
+            return self::FAILURE;
+        }
+
+        $cases = $group === null ? $dataset->cases : $dataset->inGroup((string) $group);
         $cases = $limit === null ? $cases : array_slice($cases, 0, (int) $limit);
-        $price = $pricing->price($model);
         $estimate = CostEstimate::for($eval, $model, count($cases), $pricing);
 
-        $this->line(sprintf(
-            'Model: %s. For one million tokens: input %s, output %s, read from the cache %s, written to the cache %s (prices read on %s).',
-            $model,
-            '$'.number_format($price['input'], 2),
-            '$'.number_format($price['output'], 2),
-            '$'.number_format($price['cache_read'], 2),
-            '$'.number_format($price['cache_write'], 2),
-            $price['read_on'],
-        ));
+        $this->line($this->priceLine($pricing, $kind, $model));
         $this->line(sprintf(
             'Estimated cost: %s for %d cases, from %s (%s input and %s output tokens for each case).',
             $this->usd($estimate->usd),
@@ -119,7 +133,11 @@ class EvalCommand extends Command
         ));
         $this->line(sprintf('Cost limit of this run: %s.', $this->usd($maxCost)));
 
-        if (! $this->confirmToProceed(sprintf('This makes %d requests to the AI provider.', count($cases)), fn (): bool => true)) {
+        $requests = $kind === ModelKind::Embedding
+            ? sprintf('This makes %d requests to the AI provider at most.', count($cases))
+            : sprintf('This makes %d requests to the AI provider.', count($cases));
+
+        if (! $this->confirmToProceed($requests, fn (): bool => true)) {
             return self::FAILURE;
         }
 
@@ -150,7 +168,7 @@ class EvalCommand extends Command
             $result = $eval->run($case, $model);
             $result = $result
                 ->withDuration($this->millisecondsSince($caseStarted))
-                ->withCost($pricing->cost($model, $result->inputTokens, $result->outputTokens, $result->cacheReadTokens, $result->cacheWriteTokens));
+                ->withCost($pricing->costFor($kind, $model, $result->inputTokens, $result->outputTokens, $result->cacheReadTokens, $result->cacheWriteTokens));
             $results[] = $result;
             $costUsd += $result->costUsd;
 
@@ -165,7 +183,10 @@ class EvalCommand extends Command
         $this->failures($summary);
         $this->line($this->countsLine($summary->cases(), $summary->scored(), $summary->passed(), $summary->notValid(), $summary->errors()));
         $this->line($this->fieldScoresLine($summary->fieldScores()));
-        $this->line($this->tokensLine($summary->inputTokens(), $summary->outputTokens(), $durationMs, $summary->costUsd(), $summary->cacheReadTokens(), $summary->cacheWriteTokens()));
+        $this->groupScores($summary, $cases);
+        $this->line($kind === ModelKind::Embedding
+            ? $this->tokensLine($summary->inputTokens(), $summary->outputTokens(), $durationMs, $summary->costUsd())
+            : $this->tokensLine($summary->inputTokens(), $summary->outputTokens(), $durationMs, $summary->costUsd(), $summary->cacheReadTokens(), $summary->cacheWriteTokens()));
 
         $times = $this->timesLine(
             array_map(fn (CaseResult $result): ?int => $result->firstTextMs, $summary->results),
@@ -188,6 +209,63 @@ class EvalCommand extends Command
         ));
 
         return $summary->errors() === 0 && $status === EvalRunStatus::Completed ? self::SUCCESS : self::FAILURE;
+    }
+
+    /**
+     * The prices of the model, from the table of its kind.
+     */
+    private function priceLine(Pricing $pricing, ModelKind $kind, string $model): string
+    {
+        if ($kind === ModelKind::Embedding) {
+            $price = $pricing->embeddingPrice($model);
+
+            return sprintf(
+                'Model: %s, an embedding model. For one million input tokens: %s (price read on %s). It has no output tokens and no prompt cache.',
+                $model,
+                '$'.number_format($price['input'], 2),
+                $price['read_on'],
+            );
+        }
+
+        $price = $pricing->price($model);
+
+        return sprintf(
+            'Model: %s. For one million tokens: input %s, output %s, read from the cache %s, written to the cache %s (prices read on %s).',
+            $model,
+            '$'.number_format($price['input'], 2),
+            '$'.number_format($price['output'], 2),
+            '$'.number_format($price['cache_read'], 2),
+            '$'.number_format($price['cache_write'], 2),
+            $price['read_on'],
+        );
+    }
+
+    /**
+     * One line for each group of the cases of the run, when the cases have groups.
+     *
+     * @param  list<EvalCase>  $cases
+     */
+    private function groupScores(RunSummary $summary, array $cases): void
+    {
+        $groups = [];
+
+        foreach ($cases as $case) {
+            if ($case->group !== null) {
+                $groups[$case->group][] = $case->id;
+            }
+        }
+
+        if ($groups === []) {
+            return;
+        }
+
+        $this->line('Scores of each group:');
+
+        foreach ($groups as $group => $ids) {
+            $scores = $summary->only($ids);
+
+            $this->line($this->groupLine($group, $scores->cases(), $scores->scored(), $scores->passed(), $scores->fieldScores()));
+        }
     }
 
     private function header(AgentEval $eval): string

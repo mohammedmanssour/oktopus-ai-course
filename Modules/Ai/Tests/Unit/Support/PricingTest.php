@@ -3,6 +3,7 @@
 namespace Modules\Ai\Tests\Unit\Support;
 
 use Laravel\Ai\Responses\Data\TextUsage;
+use Modules\Ai\Enums\ModelKind;
 use Modules\Ai\Exceptions\ModelPriceUnknownException;
 use Modules\Ai\Support\Pricing;
 use PHPUnit\Framework\Attributes\Test;
@@ -94,6 +95,21 @@ class PricingTest extends TestCase
         // 16,450 tokens at $0.06 for one million.
         $this->assertEqualsWithDelta(0.000987, $pricing->embeddingCost('voyage-4', 16_450), 1e-12);
         $this->assertSame(0.0, $pricing->embeddingCost('voyage-4', 0));
+    }
+
+    #[Test]
+    public function the_kind_of_a_model_selects_its_table_and_an_embedding_model_bills_only_its_input_tokens(): void
+    {
+        $pricing = new Pricing(['claude-sonnet-5-5' => self::Sonnet], ['voyage-4' => ['input' => 0.06, 'read_on' => '2026-12-22']]);
+
+        $this->assertTrue($pricing->knowsModel(ModelKind::Text, 'claude-sonnet-5-5'));
+        $this->assertFalse($pricing->knowsModel(ModelKind::Text, 'voyage-4'));
+        $this->assertTrue($pricing->knowsModel(ModelKind::Embedding, 'voyage-4'));
+        $this->assertFalse($pricing->knowsModel(ModelKind::Embedding, 'claude-sonnet-5-5'));
+
+        $this->assertSame(['input' => 0.06, 'read_on' => '2026-12-22'], $pricing->embeddingPrice('voyage-4'));
+        $this->assertSame($pricing->cost('claude-sonnet-5-5', 2335, 146, 1000, 200), $pricing->costFor(ModelKind::Text, 'claude-sonnet-5-5', 2335, 146, 1000, 200));
+        $this->assertEqualsWithDelta(0.000987, $pricing->costFor(ModelKind::Embedding, 'voyage-4', 16_450, 99, 1000, 200), 1e-12);
     }
 
     #[Test]
