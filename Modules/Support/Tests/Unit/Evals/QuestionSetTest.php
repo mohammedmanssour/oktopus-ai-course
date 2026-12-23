@@ -15,10 +15,17 @@ use Tests\TestCase;
 /**
  * The question set is a dataset that a person writes, and a wrong label gives a wrong score with no error. So the
  * rules of the set are tests: each accepted article exists and the app of its case can read it, each article has a
- * question, and a question of the source `demo` is a real support request of the demo data.
+ * question, a question of the source `demo` is a real support request of the demo data, a question of the group
+ * `long` is about a long article, and a question of the groups `none` and `off` accepts no article.
  */
 class QuestionSetTest extends TestCase
 {
+    /**
+     * An article with more words than this is a long article. The four long articles have 519 to 821 words in their
+     * body, and each other article has 300 or fewer.
+     */
+    private const int LongArticleWords = 500;
+
     #[Test]
     public function each_case_has_a_known_source_group_and_app_a_question_a_note_and_only_the_list_of_its_articles(): void
     {
@@ -42,7 +49,13 @@ class QuestionSetTest extends TestCase
             $accepted = RetrievalEval::accepted($case);
             $readable = HelpArticleAudience::readableIn(RetrievalEval::channel($case));
 
-            $this->assertNotEmpty($accepted, "{$case->id} is in the group answered and accepts no article.");
+            if (in_array($case->group, RetrievalEval::GroupsWithNoArticle, true)) {
+                $this->assertSame([], $accepted, "{$case->id} is in the group {$case->group}, and a question of that group accepts no article.");
+
+                continue;
+            }
+
+            $this->assertNotEmpty($accepted, "{$case->id} is in the group {$case->group} and accepts no article.");
             $this->assertSame(array_values(array_unique($accepted)), $accepted, "{$case->id} accepts one article two times.");
 
             foreach ($accepted as $slug) {
@@ -64,6 +77,47 @@ class QuestionSetTest extends TestCase
         }
 
         $this->assertSame([], array_values(array_diff(array_keys($this->audiences()), array_keys($accepted))), 'An article with no question has no score: write a question that a user would ask.');
+    }
+
+    #[Test]
+    public function a_question_of_the_group_long_accepts_only_long_articles(): void
+    {
+        $words = [];
+
+        foreach (File::glob(module_path('Support', HelpArticleFile::Directory.'/*.md')) as $path) {
+            $file = HelpArticleFile::fromPath($path);
+            $words[$file->slug] = str_word_count($file->body);
+        }
+
+        $long = (new RetrievalEval)->dataset()->inGroup('long');
+        $this->assertGreaterThanOrEqual(10, count($long), 'The group long has fewer than ten questions.');
+
+        foreach ($long as $case) {
+            foreach (RetrievalEval::accepted($case) as $slug) {
+                $this->assertGreaterThan(self::LongArticleWords, $words[$slug], "{$case->id} is in the group long and accepts {$slug}, which is not a long article.");
+            }
+        }
+
+        $this->assertSame(4, count(array_filter($words, fn (int $count): bool => $count > self::LongArticleWords)), 'The count of long articles changed: check the group long.');
+    }
+
+    #[Test]
+    public function the_groups_none_and_off_have_questions_of_each_app_with_a_chat_and_in_arabic(): void
+    {
+        $dataset = (new RetrievalEval)->dataset();
+        $none = $dataset->inGroup('none');
+        $off = $dataset->inGroup('off');
+
+        $this->assertGreaterThanOrEqual(8, count($none), 'The group none has fewer than eight questions.');
+        $this->assertGreaterThanOrEqual(4, count($off), 'The group off has fewer than four questions.');
+
+        foreach ([$none, $off] as $cases) {
+            $channels = array_map(fn (EvalCase $case): string => $case->input['channel'], $cases);
+
+            $this->assertContains(Channel::UserApp->value, $channels);
+            $this->assertContains(Channel::DriverApp->value, $channels);
+            $this->assertNotEmpty(array_filter($cases, fn (EvalCase $case): bool => preg_match('/\p{Arabic}/u', $case->input['question']) === 1));
+        }
     }
 
     #[Test]

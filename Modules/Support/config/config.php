@@ -167,6 +167,13 @@ return [
              * loses 4 questions, so it is too high. 0.20 gains 1 question ("How can I talk to a real person?", 0.259),
              * and the questions that are not about Oktopus reach 0.213. The value stays 0.30 until the set has these
              * questions (Module 11, Lesson 4).
+             *
+             * Measured again on 2026-12-23 with the groups long, none, and off of the question set (94 questions,
+             * support:articles:measure --group, limit 3). A question that is not about Oktopus reaches 0.327, and a
+             * question about Oktopus that no article answers reaches 0.499. An empty block for each question of the
+             * group none needs 0.50. Then the hit at k of the group answered falls from 95.5% to 72.7%, and the hit at
+             * k of the group long from 100.0% to 28.6%. No minimum separates the groups, so the value stays 0.30
+             * (ADR 0036). Module 13 gives the decision "this article answers the question" to the model.
              */
             'min_similarity' => (float) env('SUPPORT_ARTICLE_SEARCH_MIN_SIMILARITY', 0.30),
 

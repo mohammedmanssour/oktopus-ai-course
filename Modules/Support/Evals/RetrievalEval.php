@@ -35,6 +35,10 @@ use Modules\Users\Enums\Channel;
  * - `hit_at_1`: the first article of the block is an accepted article.
  * - `hit_at_k`: the block has an accepted article. k is the limit of the block, `support.articles.context.limit`. The
  *   maximum tokens can keep an article out of the block, so the hit at k is a hit of the prompt, not of the search.
+ * - `empty`: for a case that accepts no article, the block is empty. No article answers the question, so each
+ *   article in the block is text that the model can use for a wrong answer, and tokens that the user pays for.
+ *
+ * A case scores `hit_at_1` and `hit_at_k` when it accepts an article, and `empty` when it accepts none.
  *
  * The run stores the articles of the block with their similarity, the estimated tokens of the block, and the articles
  * that did not fit. It also stores a ranking: a search of the 10 best articles with no minimum, and the rank of the
@@ -52,14 +56,27 @@ final class RetrievalEval implements AgentEval
     public const string DatasetPath = 'resources/evals/questions.json';
 
     /** @var list<string> */
-    public const array Fields = ['hit_at_1', 'hit_at_k'];
+    public const array Fields = ['hit_at_1', 'hit_at_k', 'empty'];
 
     /**
-     * The groups of the question set. `answered`: a question that a help article answers, in the words of a user.
+     * The groups of the question set. Read the score of each group alone: a score of the whole set hides the group
+     * that fails.
+     *
+     * - `answered`: a question that a help article answers, in the words of a user.
+     * - `long`: a question about one part of a long article, such as one row of a table.
+     * - `none`: a question about Oktopus that no article answers. It accepts no article.
+     * - `off`: a question that is not about Oktopus. It accepts no article.
      *
      * @var list<string>
      */
-    public const array Groups = ['answered'];
+    public const array Groups = ['answered', 'long', 'none', 'off'];
+
+    /**
+     * The groups whose cases accept no article.
+     *
+     * @var list<string>
+     */
+    public const array GroupsWithNoArticle = ['none', 'off'];
 
     public function name(): string
     {
@@ -161,7 +178,7 @@ final class RetrievalEval implements AgentEval
             }
         }
 
-        $checks = $accepted === [] ? [] : [
+        $checks = $accepted === [] ? [Check::equal('empty', [], $slugs)] : [
             Check::includesOneOf('hit_at_1', $accepted, array_slice($slugs, 0, 1)),
             Check::includesOneOf('hit_at_k', $accepted, $slugs),
         ];
