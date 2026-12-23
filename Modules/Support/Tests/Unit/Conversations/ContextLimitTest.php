@@ -13,6 +13,7 @@ use Laravel\Ai\Responses\Data\Step;
 use Laravel\Ai\Responses\Data\TextUsage;
 use Modules\Ai\Context\ContextEstimate;
 use Modules\Ai\Context\ContextSizes;
+use Modules\Support\Actions\RetrieveHelpArticles;
 use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Conversations\ContextLimit;
 use Modules\Support\Conversations\Conversation;
@@ -33,9 +34,41 @@ class ContextLimitTest extends TestCase
     #[Test]
     public function the_limit_and_the_soft_threshold_are_configuration_values_with_their_calculation(): void
     {
-        $this->assertSame(12000, ContextLimit::tokens());
+        $this->assertSame(14500, ContextLimit::tokens());
         $this->assertSame(0.8, config('support.conversations.warn_at'));
-        $this->assertSame((int) config('support.questions.daily_token_budget'), ContextLimit::tokens() * SupportAgent::MaxSteps, 'One turn at the limit sends the daily token budget at most.');
+        $this->assertSame(
+            (int) config('support.questions.daily_token_budget'),
+            (ContextLimit::tokens() - RetrieveHelpArticles::maxTokens()) * SupportAgent::MaxSteps,
+            'The limit is the part of the conversation plus the maximum of the block of help articles. One turn at the part of the conversation sends the daily token budget at most.',
+        );
+    }
+
+    #[Test]
+    public function before_the_question_is_known_the_estimate_reserves_the_maximum_of_the_block_of_help_articles(): void
+    {
+        $user = User::factory()->make();
+        $estimate = ContextLimit::estimate($user, Channel::UserApp, self::Prompt);
+
+        $this->assertSame($estimate, ContextLimit::estimateBeforeQuestion($user, Channel::UserApp, self::Prompt), 'TestCase turns the retrieval off: nothing to reserve.');
+
+        config(['support.articles.context.limit' => 3, 'support.articles.context.max_tokens' => 2500]);
+
+        $this->assertSame($estimate + 2500, ContextLimit::estimateBeforeQuestion($user, Channel::UserApp, self::Prompt));
+        $this->assertSame($estimate, ContextLimit::estimate($user, Channel::UserApp, self::Prompt), 'The estimate of a prompt counts the articles that the prompt holds, and reserves nothing.');
+    }
+
+    #[Test]
+    public function the_state_before_the_next_turn_reserves_the_block_so_a_conversation_that_is_not_full_can_take_a_question_with_articles(): void
+    {
+        $user = User::factory()->create();
+        $conversation = new Conversation(StoredConversation::factory()->ownedBy($user)->create()->id, [new UserMessage('How much did I pay?'), new AssistantMessage('You paid 720.26 AED.')], 2);
+        $without = ContextLimit::stateBefore($user, Channel::UserApp, $conversation);
+        config(['support.articles.context.limit' => 3, 'support.articles.context.max_tokens' => 2500, 'support.conversations.context_limit' => (int) round($without['contextShare'] * ContextLimit::tokens()) + 2000]);
+
+        $state = ContextLimit::stateBefore($user, Channel::UserApp, $conversation);
+
+        $this->assertTrue($state['isFull']);
+        $this->assertGreaterThan(1.0, $state['contextShare']);
     }
 
     #[Test]
@@ -87,8 +120,8 @@ class ContextLimitTest extends TestCase
     #[Test]
     public function the_share_after_a_run_is_the_real_input_of_its_last_step_plus_its_answer(): void
     {
-        $this->assertSame(0.88, ContextLimit::shareAfter($this->response([[4811, 96], [10482, 137]])));
-        $this->assertSame(1.05, ContextLimit::shareAfter($this->response([[11897, 700]])));
+        $this->assertSame(0.73, ContextLimit::shareAfter($this->response([[4811, 96], [10482, 137]])));
+        $this->assertSame(1.04, ContextLimit::shareAfter($this->response([[14397, 700]])));
         $this->assertSame(0.0, ContextLimit::shareAfter($this->response([])));
     }
 

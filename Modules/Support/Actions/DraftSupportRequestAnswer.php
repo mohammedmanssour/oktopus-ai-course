@@ -24,6 +24,9 @@ use Modules\Users\Models\User;
  * request and the task Draft select the tool set (ADR 0020): the tools of the writer in that app, and the tools that
  * an admin reads for a draft, such as the refunds and the earlier support requests of the writer.
  *
+ * The prompt has the help articles that code retrieved for the text of the writer, with the channel of the support
+ * request (RetrieveHelpArticles, ADR 0034): the articles that the writer can read, and no admin policy.
+ *
  * The model is the model of the draft answers in the configuration (`support.drafts.model`), which can be
  * different from the model of the direct answers. A caller that compares models names one for its call.
  *
@@ -44,7 +47,7 @@ class DraftSupportRequestAnswer
             ->actingFor($supportRequest->user)
             ->onChannel($supportRequest->channel)
             ->forTask(SupportTask::Draft)
-            ->handle(SupportRequestPrompt::for($supportRequest));
+            ->handle(SupportRequestPrompt::for($supportRequest, RetrieveHelpArticles::make()->handle($supportRequest->channel, $supportRequest->body)));
 
         $draft = SupportRequestDraft::query()->create([
             'support_request_id' => $supportRequest->id,

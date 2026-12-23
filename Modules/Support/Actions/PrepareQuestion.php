@@ -9,6 +9,7 @@ use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
 use Modules\Support\Conversations\ContextLimit;
 use Modules\Support\Conversations\Conversation;
+use Modules\Support\Data\PreparedQuestionData;
 use Modules\Support\Data\QuestionData;
 use Modules\Support\Exceptions\ConversationFullException;
 use Modules\Support\Exceptions\TokenBudgetExceededException;
@@ -42,6 +43,13 @@ use Modules\Users\Models\User;
  * ADR 0029). The action reads it again for each turn of a stored conversation, after the checks of the trip and
  * before the prompt, so the context limit measures the prompt that the model gets.
  *
+ * The prompt also has the help articles of the question (RetrieveHelpArticles, ADR 0034). The retrieval runs after
+ * the trip check: a question that the trip check refuses makes no request to the embedding provider. It runs before
+ * the check of the context limit, so the limit counts the block. A user at the budget still makes one embedding
+ * request for each refused question: it costs approximately 10 tokens, a repeated question reads the cache, and the
+ * rate limit of the route bounds it. A failed search does not refuse the question: the prompt then says that no
+ * article is available.
+ *
  * A conversation script (RunConversationScript) asks its questions through the same checks, with two changes: the
  * moment of a turn comes from the script, and a run that uses no daily token budget skips the budget check.
  */
@@ -65,7 +73,7 @@ class PrepareQuestion
         ?Conversation $conversation = null,
         ?CarbonImmutable $askedAt = null,
         bool $checkBudget = true,
-    ): string {
+    ): PreparedQuestionData {
         $trips = match ($channel) {
             Channel::UserApp => $user->trips(),
             Channel::DriverApp => $user->drivenTrips(),
@@ -76,7 +84,9 @@ class PrepareQuestion
 
         $state = ReadUserState::make()->handle($user, $channel);
 
-        $prompt = QuestionPrompt::for($question->question, $askedAt ?? $user->now(), $state, $trip, $channel);
+        $articles = RetrieveHelpArticles::make()->handle($channel, $question->question);
+
+        $prompt = QuestionPrompt::for($question->question, $askedAt ?? $user->now(), $state, $trip, $channel, $articles);
 
         ContextLimit::check($user, $channel, $prompt, $conversation);
 
@@ -84,7 +94,7 @@ class PrepareQuestion
             self::checkBudget($user);
         }
 
-        return $prompt;
+        return PreparedQuestionData::fromArray(['prompt' => $prompt, 'articles' => $articles]);
     }
 
     /**

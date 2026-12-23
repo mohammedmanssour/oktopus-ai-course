@@ -15,10 +15,13 @@ use Modules\Support\Actions\ReadUserState;
 use Modules\Support\Actions\RecordTokenUsage;
 use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Data\QuestionData;
+use Modules\Support\Data\RetrievedHelpArticlesData;
+use Modules\Support\Enums\RetrievalStatus;
 use Modules\Support\Exceptions\TokenBudgetExceededException;
 use Modules\Support\Models\QuestionTokenUsage;
 use Modules\Support\Prompts\QuestionPrompt;
 use Modules\Support\Tests\Support\MakesAnswers;
+use Modules\Support\Tests\Support\MakesHelpArticles;
 use Modules\Trips\Models\Trip;
 use Modules\Users\Enums\Channel;
 use Modules\Users\Models\User;
@@ -28,6 +31,7 @@ use Tests\TestCase;
 class AskQuestionTest extends TestCase
 {
     use MakesAnswers,
+        MakesHelpArticles,
         RefreshDatabase;
 
     private const string QUESTION = 'Why is my final fare higher than the estimate?';
@@ -108,7 +112,29 @@ class AskQuestionTest extends TestCase
         $user = User::factory()->create();
         $answer = $this->answer(65, 596);
         AnswerQuestion::partialMock()->shouldReceive('handle')->andReturn($answer);
-        LogAnswer::mock()->shouldReceive('handle')->once()->with(Mockery::on(fn (User $asker): bool => $asker->is($user)), $answer);
+        LogAnswer::mock()->shouldReceive('handle')->once()->with(
+            Mockery::on(fn (User $asker): bool => $asker->is($user)),
+            $answer,
+            Mockery::on(fn (RetrievedHelpArticlesData $articles): bool => $articles->status === RetrievalStatus::Off),
+        );
+
+        AskQuestion::make()->handle($user, $this->question());
+    }
+
+    #[Test]
+    public function the_model_gets_the_help_articles_of_the_question_and_the_log_names_them(): void
+    {
+        $user = User::factory()->create();
+        $this->withRetrievalFor(self::QUESTION);
+        $answer = $this->answer(65, 596);
+        AnswerQuestion::partialMock()->shouldReceive('handle')->once()
+            ->withArgs(fn (string $prompt): bool => str_contains($prompt, "<help_article slug=\"pay-an-unpaid-trip\" title=\"Settle an unpaid trip\">\nOpen the trip in the app, and tap Pay.\n</help_article>"))
+            ->andReturn($answer);
+        LogAnswer::mock()->shouldReceive('handle')->once()->with(
+            Mockery::any(),
+            $answer,
+            Mockery::on(fn (RetrievedHelpArticlesData $articles): bool => $articles->slugs() === ['pay-an-unpaid-trip']),
+        );
 
         AskQuestion::make()->handle($user, $this->question());
     }

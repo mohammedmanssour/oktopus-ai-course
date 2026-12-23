@@ -38,6 +38,8 @@ class UserText
         'triage_summary',
         'conversation_summary',
         'conversation',
+        'help_articles',
+        'help_article',
     ];
 
     public static function block(string $text, int $maxLength): string
@@ -69,14 +71,24 @@ class UserText
     }
 
     /**
-     * The text without an opening or a closing tag of one of the names, in each case of the letters and with spaces
-     * in the tag. The removal repeats until no tag is left: `<exa<example>mple>` must not become `<example>`.
+     * The text without the tags of each delimiter. It is the rule for a text that is data and that has its own
+     * block, such as the body of a help article (HelpArticlesBlock).
+     */
+    public static function withoutDelimiters(string $text): string
+    {
+        return self::withoutTags($text, self::Delimiters);
+    }
+
+    /**
+     * The text without an opening or a closing tag of one of the names, in each case of the letters, with spaces
+     * in the tag, and with attributes: `<help_article slug="x">` is a tag of `help_article`. The removal repeats
+     * until no tag is left: `<exa<example>mple>` must not become `<example>`.
      *
      * @param  list<string>  $names
      */
     private static function withoutTags(string $text, array $names): string
     {
-        $pattern = '/<\s*\/?\s*('.implode('|', array_map(fn (string $name): string => preg_quote($name, '/'), $names)).')\s*>/i';
+        $pattern = '/<\s*\/?\s*('.implode('|', array_map(fn (string $name): string => preg_quote($name, '/'), $names)).')(\s[^<>]*)?>/i';
 
         do {
             $text = (string) preg_replace($pattern, '', $text, -1, $removed);

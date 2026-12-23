@@ -6,8 +6,11 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Log;
 use Mockery;
 use Modules\Support\Actions\LogAnswer;
+use Modules\Support\Data\RetrievedHelpArticlesData;
 use Modules\Support\Data\ToolCallData;
+use Modules\Support\Enums\RetrievalStatus;
 use Modules\Support\Tests\Support\MakesAnswers;
+use Modules\Support\Tests\Support\MakesHelpArticles;
 use Modules\Users\Models\User;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
@@ -15,6 +18,7 @@ use Tests\TestCase;
 class LogAnswerTest extends TestCase
 {
     use MakesAnswers,
+        MakesHelpArticles,
         RefreshDatabase;
 
     #[Test]
@@ -40,6 +44,38 @@ class LogAnswerTest extends TestCase
         Log::shouldReceive('warning')->never();
 
         LogAnswer::make()->handle($user, $answer);
+    }
+
+    #[Test]
+    public function with_the_help_articles_of_the_question_the_line_names_the_slugs_the_first_similarity_and_the_state_of_the_retrieval(): void
+    {
+        $user = User::factory()->create();
+        Log::shouldReceive('info')->once()->with('The model answered a question.', Mockery::on(function (array $context): bool {
+            $this->assertSame(['pay-an-unpaid-trip', 'payment-methods'], $context['help_articles']);
+            $this->assertSame(0.396, $context['help_articles_first_similarity']);
+            $this->assertSame(1, $context['help_articles_not_fit']);
+            $this->assertSame('completed', $context['help_articles_retrieval']);
+            $this->assertStringNotContainsString('tap Pay', (string) json_encode($context));
+
+            return true;
+        }));
+
+        LogAnswer::make()->handle($user, $this->answer(65, 596), $this->retrieved(['pay-an-unpaid-trip' => 'Open the trip, and tap Pay.', 'payment-methods' => 'Oktopus accepts cards.'], notFit: 1));
+    }
+
+    #[Test]
+    public function a_failed_search_and_a_retrieval_that_is_off_are_in_the_line(): void
+    {
+        $user = User::factory()->create();
+        Log::shouldReceive('info')->once()->with('The model answered a question.', Mockery::on(
+            fn (array $context): bool => $context['help_articles'] === [] && $context['help_articles_first_similarity'] === null && $context['help_articles_retrieval'] === 'unavailable',
+        ));
+        Log::shouldReceive('info')->once()->with('The model answered a question.', Mockery::on(
+            fn (array $context): bool => $context['help_articles'] === [] && $context['help_articles_retrieval'] === 'off',
+        ));
+
+        LogAnswer::make()->handle($user, $this->answer(65, 596), RetrievedHelpArticlesData::without(RetrievalStatus::Unavailable));
+        LogAnswer::make()->handle($user, $this->answer(65, 596), RetrievedHelpArticlesData::without(RetrievalStatus::Off));
     }
 
     #[Test]

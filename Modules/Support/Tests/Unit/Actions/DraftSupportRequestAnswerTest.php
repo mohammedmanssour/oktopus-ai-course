@@ -9,17 +9,22 @@ use Laravel\Ai\Contracts\HasTools;
 use Laravel\Ai\Prompts\AgentPrompt;
 use Laravel\Ai\Responses\Data\ToolCall;
 use Laravel\Ai\Tools\Request;
+use Modules\Ai\Actions\EmbedTexts;
 use Modules\Ai\Exceptions\AiProviderUnavailableException;
+use Modules\Ai\Tests\Support\FakeVectors;
 use Modules\Support\Actions\AnswerQuestion;
 use Modules\Support\Actions\DraftSupportRequestAnswer;
 use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Agents\SupportInstructions;
+use Modules\Support\Enums\HelpArticleAudience;
 use Modules\Support\Enums\SupportTask;
+use Modules\Support\Models\HelpArticle;
 use Modules\Support\Models\QuestionTokenUsage;
 use Modules\Support\Models\SupportRequest;
 use Modules\Support\Models\SupportRequestDraft;
 use Modules\Support\Prompts\SupportRequestPrompt;
 use Modules\Support\Tests\Support\MakesAnswers;
+use Modules\Support\Tests\Support\MakesHelpArticles;
 use Modules\Support\Tools\LookupDrivenTrip;
 use Modules\Support\Tools\LookupTrip;
 use Modules\Trips\Models\Trip;
@@ -31,6 +36,7 @@ use Tests\TestCase;
 class DraftSupportRequestAnswerTest extends TestCase
 {
     use MakesAnswers,
+        MakesHelpArticles,
         RefreshDatabase;
 
     #[Test]
@@ -81,6 +87,34 @@ class DraftSupportRequestAnswerTest extends TestCase
             'input_tokens' => 2664,
             'output_tokens' => 590,
         ], $draft?->only(['text', 'is_complete', 'model', 'input_tokens', 'output_tokens']));
+    }
+
+    #[Test]
+    public function the_prompt_has_the_help_articles_of_the_channel_of_the_writer_and_no_admin_policy(): void
+    {
+        $supportRequest = SupportRequest::factory()->create(['channel' => Channel::UserApp, 'body' => 'How do I pay my last trip?']);
+        $this->withRetrievalFor($supportRequest->body);
+        HelpArticle::factory()->forAudience(HelpArticleAudience::Admin)->withEmbedding(FakeVectors::vector([1, 0]))->create(['slug' => 'unpaid-trip-policy']);
+        SupportAgent::fake([$this->textResponse('Open the trip in the app.', 5400, 180)]);
+
+        DraftSupportRequestAnswer::make()->handle(User::factory()->create(), $supportRequest);
+
+        SupportAgent::assertPrompted(fn (AgentPrompt $prompt): bool => str_contains($prompt->prompt, '<help_article slug="pay-an-unpaid-trip" title="Settle an unpaid trip">')
+            && ! str_contains($prompt->prompt, 'unpaid-trip-policy'));
+    }
+
+    #[Test]
+    public function a_failed_search_does_not_fail_the_draft(): void
+    {
+        $supportRequest = SupportRequest::factory()->create(['body' => 'How do I pay my last trip?']);
+        $this->withRetrievalFor($supportRequest->body);
+        EmbedTexts::mock()->shouldReceive('handle')->andThrow(new AiProviderUnavailableException(new Exception('Rate limit exceeded.')));
+        SupportAgent::fake([$this->textResponse('Open the trip in the app.', 5400, 180)]);
+
+        $draft = DraftSupportRequestAnswer::make()->handle(User::factory()->create(), $supportRequest);
+
+        $this->assertSame('Open the trip in the app.', $draft->text);
+        SupportAgent::assertPrompted(fn (AgentPrompt $prompt): bool => str_contains($prompt->prompt, 'The search of the help articles failed for this question.'));
     }
 
     #[Test]

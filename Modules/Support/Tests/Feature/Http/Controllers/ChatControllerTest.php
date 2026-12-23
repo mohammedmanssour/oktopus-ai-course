@@ -66,14 +66,14 @@ class ChatControllerTest extends TestCase
         $this->assertSame(['inputTokens' => 5400, 'outputTokens' => 180], array_intersect_key($finish['messageMetadata']['usage'], ['inputTokens' => 0, 'outputTokens' => 0]));
         $this->assertTrue($finish['messageMetadata']['isComplete']);
         $this->assertSame(10000 - 5580, $finish['messageMetadata']['tokensLeftToday']);
-        $this->assertSame(['contextShare' => 0.47, 'isAlmostFull' => false], $finish['messageMetadata']['conversation']);
+        $this->assertSame(['contextShare' => 0.38, 'isAlmostFull' => false], $finish['messageMetadata']['conversation']);
         $this->assertSame('[DONE]', $done);
     }
 
     #[Test]
     public function above_the_soft_threshold_of_the_context_limit_the_finish_part_says_that_the_conversation_is_almost_full(): void
     {
-        SupportAgent::fake([$this->textResponse(self::AnswerText, 9700, 180)]);
+        SupportAgent::fake([$this->textResponse(self::AnswerText, 11700, 180)]);
 
         $finish = array_slice($this->parts($this->chat(User::factory()->create())->assertOk()), -2)[0];
 

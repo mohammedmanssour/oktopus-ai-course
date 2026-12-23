@@ -6,6 +6,7 @@ use Closure;
 use Laravel\Ai\Gateway\StepResult;
 use Laravel\Ai\Messages\Message;
 use Laravel\Ai\Messages\ToolResultMessage;
+use Laravel\Ai\Messages\UserMessage;
 use Laravel\Ai\PendingStep;
 use Laravel\Ai\Responses\Data\ToolResult;
 use Modules\Ai\Context\CompactedSteps;
@@ -39,6 +40,13 @@ use Modules\Ai\Context\Turns;
  * that the first step sends. The SDK gives the middleware the whole history in each step: withMessages() changes the
  * messages of this step only.
  *
+ * A prompt can hold a block of documents that code retrieved for its question, such as the help articles of a
+ * question (ADR 0034). The SDK stores the prompt with the block, so each later turn would send the documents of each
+ * earlier turn again. With $earlierPrompt, the prompt of each turn before the current turn passes through that
+ * function, which makes the block one line. This applies to the kept turns too: the answer of a kept turn stays, and
+ * a new question gets its own documents. The prompt of the current turn never changes. The function must give the
+ * same text for the same prompt, so compact() stays a function of its input.
+ *
  * A history that compaction does not change passes unchanged. The middleware records the characters of the history
  * that it removed (CompactedSteps), so the context inspector shows them. The summary that it adds has its own column
  * in the inspector, and it is not subtracted. The turns that a stored conversation did not read are not counted:
@@ -54,6 +62,7 @@ final class CompactConversation
      * @param  int  $summaryThroughTurn  the last turn that the summary covers, from 1
      * @param  ?int  $maxKeptResultCharacters  the most characters of the tool results of the kept turns; null for no maximum
      * @param  int  $firstTurn  the number of the first turn of the messages, from 1
+     * @param  ?Closure(string): string  $earlierPrompt  makes the prompt of an earlier turn smaller; null for no change
      */
     public function __construct(
         private readonly int $keepTurns,
@@ -61,6 +70,7 @@ final class CompactConversation
         private readonly int $summaryThroughTurn = 0,
         private readonly ?int $maxKeptResultCharacters = null,
         private readonly int $firstTurn = 1,
+        private readonly ?Closure $earlierPrompt = null,
     ) {}
 
     public function handle(PendingStep $step, Closure $next): StepResult
@@ -83,7 +93,8 @@ final class CompactConversation
 
     /**
      * The messages that a step sends: the summary, the old turns without their tool results, the kept turns with their
-     * tool results up to the maximum, and the current turn.
+     * tool results up to the maximum, and the current turn. The prompt of each turn before the current turn is the
+     * text that $earlierPrompt gives.
      *
      * @param  array<int, Message>  $messages  the history, the prompt of the current turn, and the messages of its run
      * @return list<Message>
@@ -101,9 +112,14 @@ final class CompactConversation
 
         foreach (array_slice($turns, $summarized) as $index => $turn) {
             $isOld = $summarized + $index < $oldTurns || isset($withoutResults[$summarized + $index]);
+            $isEarlier = $summarized + $index < count($turns) - 1;
 
             foreach ($turn as $message) {
-                $compacted[] = $isOld && $message instanceof ToolResultMessage ? self::withoutResults($message) : $message;
+                $compacted[] = match (true) {
+                    $isOld && $message instanceof ToolResultMessage => self::withoutResults($message),
+                    $isEarlier && Turns::starts($message) => $this->earlierPrompt($message),
+                    default => $message,
+                };
             }
         }
 
@@ -186,6 +202,26 @@ final class CompactConversation
     private function summarizedTurns(array $messages): int
     {
         return ($messages[0] ?? null) instanceof SummaryMessage ? $this->summaryThroughTurn : 0;
+    }
+
+    /**
+     * The prompt of an earlier turn, as $earlierPrompt makes it. A prompt that the function does not change is the
+     * same object, so a history with no block passes unchanged. The SDK reads a stored prompt as a Message, and as
+     * a UserMessage only when it has attachments: the attachments stay.
+     */
+    private function earlierPrompt(Message $message): Message
+    {
+        if ($this->earlierPrompt === null) {
+            return $message;
+        }
+
+        $content = ($this->earlierPrompt)((string) $message->content);
+
+        return match (true) {
+            $content === $message->content => $message,
+            $message instanceof UserMessage => new UserMessage($content, $message->attachments),
+            default => new Message($message->role, $content),
+        };
     }
 
     /**

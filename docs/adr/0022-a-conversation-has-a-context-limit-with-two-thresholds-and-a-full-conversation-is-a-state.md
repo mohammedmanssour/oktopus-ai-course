@@ -44,3 +44,7 @@ Three things changed at the end of Module 8, after a conversation of 60 turns (`
 Eval run 56 has the three changes: each case of the eval `conversation` passed each check. In `omar-60`, the estimate was 2.6% to 16.1% above the real count in each of 122 steps, and the largest step sent 11,521 tokens. In the limited step of turn 36, each of the 15 results got the line: 15 tool calls with their lines used approximately 1,800 real tokens, and the step had no room for a result.
 
 The estimate is a guard with a price. It is approximately 10% above the real count, so a conversation is full before its real context reaches the limit. A team that needs that room counts the tokens of a step with the count endpoint of the AI provider, and pays one more request for each turn.
+
+## Note (ADR 0034)
+
+The limit is 14,500 since Module 11: 12,000 for the conversation, as this record calculates it, and 2,500 for the help articles of a question. With the articles in each prompt and a limit of 12,000, `omar-long` was full at turn 7 of 25. The conversation summary kept the history near the limit, and the articles of the next question went above it. An estimate that is made before the question is known now reserves the maximum of the block (`ContextLimit::estimateBeforeQuestion()`). One turn sends 72,500 input tokens at most.

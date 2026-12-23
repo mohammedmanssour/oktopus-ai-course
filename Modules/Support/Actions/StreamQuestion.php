@@ -39,7 +39,8 @@ use Throwable;
  * 2. A conversation with a run in progress throws ConversationBusyException: 409 `conversation_busy`. The lock comes
  *    before the read of the history, so the history has each turn of the run that held it.
  * 3. PrepareQuestion: a trip of another user (404), a full conversation (409 `conversation_full`), and a user at the
- *    budget (429).
+ *    budget (429). Between the trip check and the other two, it retrieves the help articles of the question (ADR
+ *    0034): the prompt holds them, and the log line of the answer names them.
  * A new conversation gets its row and its lock after the checks, so a refused question writes no row. After that,
  * the route sends the status 200 and the stream starts. An error of the AI provider after the start cannot change
  * the status: it becomes a part of the stream.
@@ -90,7 +91,7 @@ class StreamQuestion
 
         try {
             $conversation = $stored === null ? null : LoadConversation::make()->handle($stored);
-            $prompt = PrepareQuestion::make()->handle($user, $question, $channel, $conversation, $askedAt, $countBudget);
+            $prepared = PrepareQuestion::make()->handle($user, $question, $channel, $conversation, $askedAt, $countBudget);
 
             if ($conversation === null) {
                 $conversation = StartConversation::make()->handle($user, $channel, $question->question);
@@ -107,14 +108,14 @@ class StreamQuestion
                 ->countingTokensFor($countBudget ? $user : null)
                 ->onChannel($channel)
                 ->continuing($conversation)
-                ->handle($prompt)
+                ->handle($prepared->prompt)
                 ->usingProtocol($protocol)
-                ->then(function (StreamedAgentResponse $response) use ($user, $protocol, $conversation, $lock, $queueSummary): void {
+                ->then(function (StreamedAgentResponse $response) use ($user, $protocol, $conversation, $lock, $queueSummary, $prepared): void {
                     $lock->release();
 
                     $answer = AnswerData::fromAgentResponse($response, SupportAgent::MaxSteps);
 
-                    LogAnswer::make()->handle($user, $answer);
+                    LogAnswer::make()->handle($user, $answer, $prepared->articles);
 
                     $contextShare = ContextLimit::shareAfter($response);
 

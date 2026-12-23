@@ -13,6 +13,7 @@ use Laravel\Ai\Contracts\Tool;
 use Laravel\Ai\Enums\Lab;
 use Laravel\Ai\Gateway\StepResult;
 use Laravel\Ai\Gateway\TextGenerationOptions;
+use Laravel\Ai\Messages\UserMessage;
 use Laravel\Ai\Models\ConversationMessage;
 use Laravel\Ai\PendingStep;
 use Laravel\Ai\Responses\Data\ToolCall;
@@ -31,6 +32,7 @@ use Modules\Support\Data\AnswerData;
 use Modules\Support\Enums\SupportTask;
 use Modules\Support\Models\ConversationSummary;
 use Modules\Support\Models\StoredConversation;
+use Modules\Support\Prompts\HelpArticlesBlock;
 use Modules\Support\Prompts\UserText;
 use Modules\Support\Tests\Support\MakesAnswers;
 use Modules\Support\Tools\ListTrips;
@@ -207,7 +209,8 @@ class SupportAgentTest extends TestCase
 
         $this->assertCount(4, $middleware);
         $this->assertInstanceOf(AnswerOnTheLastStep::class, $middleware[0]);
-        $this->assertEquals(new CompactConversation((int) config('support.conversations.keep_turns'), maxKeptResultCharacters: (int) config('support.conversations.max_kept_result_characters')), $middleware[1]);
+        $this->assertInstanceOf(CompactConversation::class, $middleware[1]);
+        $this->assertSame(self::settings(new CompactConversation((int) config('support.conversations.keep_turns'), maxKeptResultCharacters: (int) config('support.conversations.max_kept_result_characters'))), self::settings($middleware[1]));
         $this->assertEquals(new LimitContext(ContextLimit::tokens()), $middleware[2]);
         $this->assertInstanceOf(InspectContext::class, $middleware[3]);
     }
@@ -219,8 +222,42 @@ class SupportAgentTest extends TestCase
         $summary = ConversationSummary::factory()->create(['conversation_id' => $conversation->id, 'through_turn' => 6]);
         ConversationSummary::factory()->create(['through_turn' => 9]);
 
-        $this->assertEquals(new CompactConversation(3, $summary->block(), 6, 3000, 7), (new SupportAgent)->continues($conversation)->compaction());
-        $this->assertEquals(new CompactConversation(3, maxKeptResultCharacters: 3000), (new SupportAgent)->continues(new Conversation(StoredConversation::factory()->create()->id))->compaction());
+        $this->assertSame(self::settings(new CompactConversation(3, $summary->block(), 6, 3000, 7)), self::settings((new SupportAgent)->continues($conversation)->compaction()));
+        $this->assertSame(self::settings(new CompactConversation(3, maxKeptResultCharacters: 3000)), self::settings((new SupportAgent)->continues(new Conversation(StoredConversation::factory()->create()->id))->compaction()));
+    }
+
+    #[Test]
+    public function the_compaction_makes_the_help_articles_of_an_earlier_turn_one_line_and_keeps_the_block_of_the_current_turn(): void
+    {
+        $block = "<help_articles>\n<help_article slug=\"pay-an-unpaid-trip\" title=\"Settle an unpaid trip\">\nOpen the trip in the app.\n</help_article>\n</help_articles>";
+        $earlier = "Task.\n\n{$block}\n\n<support_request>\nHow do I pay it?\n</support_request>";
+        $current = "Task.\n\n{$block}\n\n<support_request>\nWith which card?\n</support_request>";
+
+        $compacted = (new SupportAgent)->compaction()->compact([...$this->oneTurn($earlier, 'Open trip 260 in the app.'), new UserMessage($current)]);
+
+        $this->assertSame(HelpArticlesBlock::asOneLine($earlier), $compacted[0]->content);
+        $this->assertStringContainsString('Help articles of that turn: pay-an-unpaid-trip.', (string) $compacted[0]->content);
+        $this->assertSame('Open trip 260 in the app.', $compacted[1]->content);
+        $this->assertSame($current, $compacted[2]->content);
+    }
+
+    /**
+     * The settings of a compaction that a test can compare: each value of its constructor, without the function for
+     * the prompt of an earlier turn. Two closures are never the same object.
+     *
+     * @return array<string, mixed>
+     */
+    private static function settings(CompactConversation $compaction): array
+    {
+        $settings = [];
+
+        foreach ((new ReflectionClass($compaction))->getProperties() as $property) {
+            if ($property->getName() !== 'earlierPrompt') {
+                $settings[$property->getName()] = $property->getValue($compaction);
+            }
+        }
+
+        return $settings;
     }
 
     #[Test]

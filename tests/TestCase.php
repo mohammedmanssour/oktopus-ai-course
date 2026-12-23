@@ -38,6 +38,7 @@ abstract class TestCase extends BaseTestCase
         Http::preventStrayRequests();
         $this->preventStrayPrompts();
         $this->preventStrayEmbeddings();
+        $this->withoutHelpArticleRetrieval();
     }
 
     /**
@@ -58,6 +59,17 @@ abstract class TestCase extends BaseTestCase
     protected function preventStrayEmbeddings(): void
     {
         Embeddings::fake()->preventStrayEmbeddings();
+    }
+
+    /**
+     * Turns the retrieval of help articles off (`support.articles.context.limit` 0). Each question and each draft
+     * answer retrieves help articles before its prompt (RetrieveHelpArticles), and a test of a question is not a
+     * test of the search: without this, each such test needs vectors. A test of the retrieval sets the limit again
+     * and gives its vectors with FakeVectors::fake().
+     */
+    protected function withoutHelpArticleRetrieval(): void
+    {
+        config(['support.articles.context.limit' => 0]);
     }
 
     /**
