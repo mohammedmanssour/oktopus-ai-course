@@ -67,6 +67,18 @@ final class Check
     }
 
     /**
+     * Passes when the actual list has one of the accepted values or more. The actual value is the list, so a failure
+     * shows what the model gave.
+     *
+     * @param  list<int|string>  $accepted
+     * @param  list<int|string>  $actual
+     */
+    public static function includesOneOf(string $field, array $accepted, array $actual): self
+    {
+        return new self($field, $accepted, $actual, array_intersect($accepted, $actual) !== []);
+    }
+
+    /**
      * Passes when the actual number is not above the expected one.
      */
     public static function atMost(string $field, int $expected, int $actual): self
@@ -99,8 +111,8 @@ final class Check
 
     /**
      * Passes when the text has the expected number of words or fewer. A word is a run of characters between spaces,
-     * in each language. A marker for an admin, `[ADMIN: ...]`, does not count: the writer never reads it. The actual
-     * value is the number of words.
+     * in each language. A marker, such as `[ADMIN: ...]` for an admin or `[SOURCE: ...]` for the app, does not count:
+     * the writer never reads it. The actual value is the number of words.
      */
     public static function maxWords(string $field, int $expected, string $text): self
     {
@@ -110,11 +122,11 @@ final class Check
     }
 
     /**
-     * The number of words of a text, without the markers for an admin.
+     * The number of words of a text, without the markers: a word in capital letters and a colon between brackets.
      */
     public static function words(string $text): int
     {
-        $text = (string) preg_replace('/\[ADMIN:[^\]]*\]/u', ' ', $text);
+        $text = (string) preg_replace('/\[[A-Z]+:[^\]]*\]/u', ' ', $text);
 
         return count(preg_split('/\s+/u', trim($text), -1, PREG_SPLIT_NO_EMPTY) ?: []);
     }

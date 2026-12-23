@@ -111,4 +111,20 @@ class CheckTest extends TestCase
     {
         $this->assertSame(5, Check::words("[ADMIN: safety]\nThank you for the report. [ADMIN: compare the predicted time and the real time.]"));
     }
+
+    #[Test]
+    public function max_words_does_not_count_a_source_line(): void
+    {
+        $this->assertSame(6, Check::words("Open the trip, and tap Pay.\n[SOURCE: pay-an-unpaid-trip]\n[SOURCE: payment-methods]"));
+    }
+
+    #[Test]
+    public function includes_one_of_passes_when_the_list_has_one_accepted_value_or_more(): void
+    {
+        $this->assertTrue(Check::includesOneOf('source', ['estimate-and-final-fare', 'how-a-tariff-makes-a-fare'], ['how-a-tariff-makes-a-fare'])->passed);
+        $this->assertTrue(Check::includesOneOf('source', ['estimate-and-final-fare'], ['payment-methods', 'estimate-and-final-fare'])->passed);
+        $this->assertFalse(Check::includesOneOf('source', ['estimate-and-final-fare'], ['payment-methods'])->passed);
+        $this->assertFalse(Check::includesOneOf('source', ['estimate-and-final-fare'], [])->passed);
+        $this->assertSame(['payment-methods'], Check::includesOneOf('source', ['estimate-and-final-fare'], ['payment-methods'])->actual);
+    }
 }

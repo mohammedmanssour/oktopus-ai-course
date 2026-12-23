@@ -1,6 +1,6 @@
 ---
 title: When your driver application is rejected
-audience: driver
+audience: all_users
 ---
 
 An admin rejects an application with a reason. You see the reason in two places:

@@ -13,6 +13,8 @@ use Modules\Support\Actions\ReadUserState;
 use Modules\Support\Actions\RecordTokenUsage;
 use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Conversations\ConversationLock;
+use Modules\Support\Enums\HelpArticleAudience;
+use Modules\Support\Models\HelpArticle;
 use Modules\Support\Models\QuestionTokenUsage;
 use Modules\Support\Models\StoredConversation;
 use Modules\Support\Prompts\QuestionPrompt;
@@ -68,6 +70,25 @@ class ChatControllerTest extends TestCase
         $this->assertSame(10000 - 5580, $finish['messageMetadata']['tokensLeftToday']);
         $this->assertSame(['contextShare' => 0.38, 'isAlmostFull' => false], $finish['messageMetadata']['conversation']);
         $this->assertSame('[DONE]', $done);
+    }
+
+    /**
+     * The text parts arrive while the model writes, so they have the source line. The finish part has the sources that
+     * the user can open (ADR 0035): an admin policy is not one of them in the user app.
+     */
+    #[Test]
+    public function the_finish_part_has_the_sources_that_the_user_can_open_and_the_text_parts_still_have_the_source_lines(): void
+    {
+        HelpArticle::factory()->forAudience(HelpArticleAudience::Rider)->create(['slug' => 'pay-an-unpaid-trip', 'title' => 'Settle an unpaid trip']);
+        HelpArticle::factory()->forAudience(HelpArticleAudience::Admin)->create(['slug' => 'unpaid-trip-policy']);
+        SupportAgent::fake([$this->textResponse("Open the trip, and tap Pay.\n[SOURCE: pay-an-unpaid-trip]\n[SOURCE: unpaid-trip-policy]", 5400, 180)]);
+
+        $parts = $this->parts($this->chat(User::factory()->create())->assertOk());
+
+        $finish = array_slice($parts, -2)[0];
+        $this->assertIsArray($finish);
+        $this->assertSame([['slug' => 'pay-an-unpaid-trip', 'title' => 'Settle an unpaid trip']], $finish['messageMetadata']['sources']);
+        $this->assertStringContainsString('[SOURCE: pay-an-unpaid-trip]', implode('', array_column(array_filter($parts, fn (mixed $part): bool => ($part['type'] ?? null) === 'text-delta'), 'delta')));
     }
 
     #[Test]

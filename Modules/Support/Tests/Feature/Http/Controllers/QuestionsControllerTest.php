@@ -11,6 +11,7 @@ use Modules\Ai\Exceptions\AiProviderUnavailableException;
 use Modules\Support\Actions\AskQuestion;
 use Modules\Support\Data\AskedQuestionData;
 use Modules\Support\Data\QuestionData;
+use Modules\Support\Data\SourceData;
 use Modules\Support\Exceptions\TokenBudgetExceededException;
 use Modules\Support\Http\Requests\StoreQuestionRequest;
 use Modules\Support\Tests\Support\MakesAnswers;
@@ -48,7 +49,20 @@ class QuestionsControllerTest extends TestCase
                 'is_complete' => true,
                 'usage' => ['input_tokens' => 65, 'output_tokens' => 596],
                 'tokens_left_today' => 19339,
+                'sources' => [],
             ]]);
+    }
+
+    #[Test]
+    public function an_answer_from_a_help_article_gives_its_sources_with_the_slug_and_the_title(): void
+    {
+        $asked = $this->asked();
+        $asked->answer->sources = [SourceData::fromArray(['slug' => 'pay-an-unpaid-trip', 'title' => 'Settle an unpaid trip'])];
+        AskQuestion::mock()->shouldReceive('handle')->once()->andReturn($asked);
+
+        $this->ask(User::factory()->create())
+            ->assertCreated()
+            ->assertJsonPath('data.sources', [['slug' => 'pay-an-unpaid-trip', 'title' => 'Settle an unpaid trip']]);
     }
 
     #[Test]

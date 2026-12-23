@@ -17,6 +17,7 @@ use Modules\Support\Console\PruneConversationsCommand;
 use Modules\Support\Console\SearchHelpArticlesCommand;
 use Modules\Support\Console\TriageCommand;
 use Modules\Support\Conversations\SupportConversationStore;
+use Modules\Support\Evals\AnswersEval;
 use Modules\Support\Evals\AssistantEval;
 use Modules\Support\Evals\ConversationEval;
 use Modules\Support\Evals\TriageEval;
@@ -47,6 +48,7 @@ class SupportServiceProvider extends ServiceProvider
             $this->app->make(EvalRegistry::class)->register(TriageEval::class);
             $this->app->make(EvalRegistry::class)->register(AssistantEval::class);
             $this->app->make(EvalRegistry::class)->register(ConversationEval::class);
+            $this->app->make(EvalRegistry::class)->register(AnswersEval::class);
         }
     }
 

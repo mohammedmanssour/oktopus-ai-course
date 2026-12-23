@@ -41,7 +41,8 @@ use Modules\Support\Models\QuestionTokenUsage;
  *
  * Without --count-budget, the run uses no daily token budget, as an eval. With it, each step counts for the user
  * of the script, as in the chat route, and the run ends at the turn that the route refuses. With -v, the command
- * prints the answer of each turn.
+ * prints the answer of each turn as the user reads it, with its sources and each slug that the reader cannot open
+ * (ADR 0035).
  *
  * Each turn runs through the action of the chat route, in a stored conversation (ADR 0026). The command deletes the
  * conversation after the run. With --keep, it stays, and the next turn of a client could continue it.
@@ -180,6 +181,12 @@ class ConversationCommand extends Command
 
                 if ($this->output->isVerbose()) {
                     $this->line($turn->answer->text);
+                    $this->line('Sources: '.($turn->answer->sources === [] ? 'none' : implode(', ', $turn->answer->sourceSlugs())).'.');
+
+                    if ($turn->answer->unknown_sources !== []) {
+                        $this->line('Not shown, the reader cannot open them: '.implode(', ', $turn->answer->unknown_sources).'.');
+                    }
+
                     $this->newLine();
                 }
 

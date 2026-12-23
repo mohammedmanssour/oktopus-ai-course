@@ -89,6 +89,14 @@ class DemoSeeder extends Seeder
     ];
 
     /**
+     * The applicants, by key: riders who sent a driver application and are not drivers. Majid waits for a decision,
+     * and the admin rejected Fares.
+     *
+     * @var array<string, string>
+     */
+    private const array Applicants = ['majid' => 'Majid Salameh', 'fares' => 'Fares Dagher'];
+
+    /**
      * The refunds, by the key of the trip: the amount in minor units (null for all of the payment),
      * the hours after the completion, and the reason of the admin.
      *
@@ -120,14 +128,14 @@ class DemoSeeder extends Seeder
     private Tariff $currentTariff;
 
     /**
-     * The emails of the riders and the drivers of the demo data. An eval that needs a user in the database
-     * names one of them.
+     * The emails of the riders, the drivers, and the applicants of the demo data. An eval that needs a user in the
+     * database names one of them.
      *
      * @return list<string>
      */
     public static function emails(): array
     {
-        return array_map(fn (string $name): string => "{$name}@oktopus.test", array_keys([...self::Riders, ...self::Drivers]));
+        return array_map(fn (string $name): string => "{$name}@oktopus.test", array_keys([...self::Riders, ...self::Drivers, ...self::Applicants]));
     }
 
     public function run(): void
@@ -242,9 +250,9 @@ class DemoSeeder extends Seeder
      */
     private function seedUndecidedApplicants(): void
     {
-        $this->at('2026-11-28 11:00:00', fn () => $this->application($this->user('majid', 'Majid Salameh'), 20));
+        $this->at('2026-11-28 11:00:00', fn () => $this->application($this->user('majid', self::Applicants['majid']), 20));
 
-        $this->at('2026-11-03 11:00:00', fn () => $this->application($this->users['fares'] = $this->user('fares', 'Fares Dagher'), 21));
+        $this->at('2026-11-03 11:00:00', fn () => $this->application($this->users['fares'] = $this->user('fares', self::Applicants['fares']), 21));
 
         $this->at('2026-11-04 09:30:00', function (): void {
             $application = $this->users['fares']->driverApplications()->firstOrFail();

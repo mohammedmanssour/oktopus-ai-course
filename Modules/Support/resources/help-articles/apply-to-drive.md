@@ -1,6 +1,6 @@
 ---
 title: Apply to drive with Oktopus
-audience: driver
+audience: all_users
 ---
 
 Each user of Oktopus is a rider. To drive, you send a driver application. An admin approves it or rejects it. When the admin approves it, your account gets the role of a driver, and you can sign in to the driver app.

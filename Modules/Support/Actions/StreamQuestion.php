@@ -53,9 +53,9 @@ use Throwable;
  * 0028): the run completes, each step counts, the SDK stores the turn, and the log has the line of the answer.
  *
  * After the last event of the run (then()), the action writes the log lines, gives the protocol the values of the
- * `finish` part, and puts SummarizeConversationJob on the AI queue. `contextShare` is the share of the context limit
- * that the stored conversation uses after the turn (ContextLimit, ADR 0022). A run that fails after the start writes
- * a warning with the user and the class of the exception (catch()).
+ * `finish` part with the sources of the answer (ADR 0035), and puts SummarizeConversationJob on the AI queue.
+ * `contextShare` is the share of the context limit that the stored conversation uses after the turn (ContextLimit, ADR
+ * 0022). A run that fails after the start writes a warning with the user and the class of the exception (catch()).
  *
  * The chat route and the conversation script (RunConversationScript) ask through this action, so an eval measures
  * the path of the route. A script gives the moment of each turn and the model, its run can use no budget, and it
@@ -104,16 +104,16 @@ class StreamQuestion
 
             return StreamAnswer::make()->handle($prepared->prompt, $model, $user, $countBudget ? $user : null, $channel, $conversation)
                 ->usingProtocol($protocol)
-                ->then(function (StreamedAgentResponse $response) use ($user, $protocol, $conversation, $lock, $queueSummary, $prepared): void {
+                ->then(function (StreamedAgentResponse $response) use ($user, $channel, $protocol, $conversation, $lock, $queueSummary, $prepared): void {
                     $lock->release();
 
-                    $answer = AnswerData::fromAgentResponse($response, SupportAgent::MaxSteps);
+                    $answer = AnswerData::fromAgentResponse($response, SupportAgent::MaxSteps, $channel);
 
                     LogAnswer::make()->handle($user, $answer, $prepared->articles);
 
                     $contextShare = ContextLimit::shareAfter($response);
 
-                    $protocol->finishWith($answer->meta->is_complete, PrepareQuestion::tokensLeftToday($user), $contextShare, ContextLimit::isAlmostFull($contextShare));
+                    $protocol->finishWith($answer->meta->is_complete, PrepareQuestion::tokensLeftToday($user), $contextShare, ContextLimit::isAlmostFull($contextShare), $answer->sources);
 
                     if ($queueSummary) {
                         SummarizeConversationJob::dispatch($conversation->id);

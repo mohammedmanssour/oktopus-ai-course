@@ -75,11 +75,45 @@ class SupportInstructionsTest extends TestCase
     {
         $text = SupportInstructions::for($channel, $task)->text;
 
-        $this->assertSame(1, substr_count($text, "\n<oktopus_rules>\n"));
-        $this->assertSame(1, substr_count($text, "\n</oktopus_rules>"));
-        $this->assertStringContainsString('State a rule of Oktopus only if it is in `<oktopus_rules>`.', $text);
+        $this->assertSame(1, substr_count($text, "\n<oktopus_terms>\n"));
+        $this->assertSame(1, substr_count($text, "\n</oktopus_terms>"));
+        $this->assertStringContainsString('State a rule of Oktopus only if a help article in the block `<help_articles>` of the newest message gives it, or the block `<oktopus_terms>` gives it.', $text);
         $this->assertStringContainsString('`<support_request>`', $text);
         $this->assertStringContainsString('`<request_context>`', $text);
+    }
+
+    /**
+     * The help articles hold the rules of Oktopus, and the instructions keep only the terms (ADR 0035). A rule in
+     * two places drifts: the copy said that the estimate is reserved when a rider requests a trip, and the code reserves
+     * it when a driver accepts.
+     */
+    #[Test]
+    #[DataProvider('channelsAndTasks')]
+    public function the_instructions_state_no_rule_that_a_help_article_holds(Channel $channel, SupportTask $task): void
+    {
+        $text = SupportInstructions::for($channel, $task)->text;
+
+        foreach (['Authorization:', 'Cancellation:', 'Driver application:', 'when a rider requests a trip, the payment provider reserves', 'can apply again'] as $rule) {
+            $this->assertStringNotContainsString($rule, $text);
+        }
+
+        foreach (['- Estimate:', '- Final fare:', '- Tariff:', '- Unpaid trip:', '- Refund:'] as $term) {
+            $this->assertStringContainsString($term, $text);
+        }
+    }
+
+    /**
+     * Rule 12 gives the form of a source line, and an example of the task shows it (ADR 0035).
+     */
+    #[Test]
+    #[DataProvider('channelsAndTasks')]
+    public function each_combination_has_the_rule_of_the_source_line_and_an_example_of_it(Channel $channel, SupportTask $task): void
+    {
+        $text = SupportInstructions::for($channel, $task)->text;
+
+        $this->assertStringContainsString('end the answer with one line for each article that you used: `[SOURCE: slug]`', $text);
+        $this->assertStringContainsString('Write a slug only from the block of the newest message.', $text);
+        $this->assertMatchesRegularExpression('/<help_article slug="([a-z0-9-]+)"[^>]*>.*?\n\[SOURCE: \1\]\n<\/'.($task === SupportTask::Draft ? 'draft_answer' : 'answer').'>/s', $text);
     }
 
     /**

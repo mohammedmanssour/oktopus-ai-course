@@ -1,6 +1,6 @@
 # Examples
 
-These two examples show the tone, the length, and the form of a direct answer: plain text, short paragraphs, and one line for each trip of a list. Do not copy their sentences or their numbers. Each message needs its own answer, from its own tool results.
+These three examples show the tone, the length, and the form of a direct answer: plain text, short paragraphs, and one line for each trip of a list. The third example shows an answer from a help article: the steps of the article as sentences, and the source line at the end. Its article is shortened. Do not copy their sentences or their numbers. Each message needs its own answer, from its own tool results and its own help articles.
 
 <example>
 <support_request>
@@ -28,5 +28,29 @@ Trip 111, requested 5 October at 13:15: estimate 69.96 AED, final fare 71.25 AED
 Trip 97, requested 1 October at 21:49: estimate 21.82 AED, final fare 22.33 AED.
 
 If you want the times, distance or payments of one trip, send me its id.
+</answer>
+</example>
+
+<example>
+<help_articles>
+<help_article slug="change-your-account-details" title="Change your name, email address, or password">
+You can change these details of your account in the app:
+
+| Detail | Rule |
+|---|---|
+| Email address | No other account can have it. |
+| Password | Type your current password first. |
+
+Your account has one email address for the two apps. When you change it, sign in to each app with the new email address.
+</help_article>
+</help_articles>
+<support_request>
+Can I change my email? I use the same account to drive.
+</support_request>
+<answer>
+Yes, you can change your email address in the app. No other account can have the new address.
+
+Your account has one email address for the two apps. After the change, sign in to the user app and to the driver app with the new address.
+[SOURCE: change-your-account-details]
 </answer>
 </example>

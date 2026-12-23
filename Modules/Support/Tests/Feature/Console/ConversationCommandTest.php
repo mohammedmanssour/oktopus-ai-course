@@ -10,7 +10,9 @@ use Modules\Support\Agents\ConversationSummaryAgent;
 use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Conversations\ContextLimit;
 use Modules\Support\Conversations\ConversationScript;
+use Modules\Support\Enums\HelpArticleAudience;
 use Modules\Support\Models\ConversationSummary;
+use Modules\Support\Models\HelpArticle;
 use Modules\Support\Models\StoredConversation;
 use Modules\Support\Prompts\QuestionPrompt;
 use Modules\Support\Tests\Support\MakesAnswers;
@@ -104,6 +106,24 @@ class ConversationCommandTest extends TestCase
         $this->conversation(['--max-cost' => '0.01', '--force' => true])
             ->expectsOutputToContain('Stopped at the cost limit: $0.0121 after turn 1. The limit is $0.0100.')
             ->assertFailed();
+    }
+
+    #[Test]
+    public function with_the_verbose_option_it_prints_each_answer_as_the_user_reads_it_with_its_sources(): void
+    {
+        HelpArticle::factory()->forAudience(HelpArticleAudience::Rider)->create(['slug' => 'estimate-and-final-fare']);
+        SupportAgent::fake([
+            $this->textResponse("The final fare uses the real time of the trip.\n[SOURCE: estimate-and-final-fare]\n[SOURCE: fare-dispute-policy]", 4811, 246),
+            $this->textResponse('You paid 1992.91 AED.', 5380, 290),
+        ]);
+
+        $this->conversation(['--turns' => '2', '--force' => true, '-v' => true])
+            ->expectsOutputToContain('The final fare uses the real time of the trip.')
+            ->expectsOutputToContain('Sources: estimate-and-final-fare.')
+            ->expectsOutputToContain('Not shown, the reader cannot open them: fare-dispute-policy.')
+            ->expectsOutputToContain('Sources: none.')
+            ->doesntExpectOutputToContain('[SOURCE:')
+            ->assertSuccessful();
     }
 
     /**
