@@ -75,6 +75,7 @@ class AssistantEvalTest extends TestCase
             'tool_calls' => [['name' => 'LookupTrip', 'arguments' => ['trip_id' => $this->trip->id]]],
             'steps' => 2,
             'is_complete' => true,
+            'sources' => [],
             'tools' => ['LookupTrip'],
             'trip_id' => AssistantEval::AttachedTrip,
         ], $result->output->value);

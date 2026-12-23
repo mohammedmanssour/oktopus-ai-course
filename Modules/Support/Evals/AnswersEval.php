@@ -1,0 +1,139 @@
+<?php
+
+namespace Modules\Support\Evals;
+
+use Laravel\Ai\Ai;
+use Modules\Ai\Evals\AgentEval;
+use Modules\Ai\Evals\Dataset;
+use Modules\Ai\Evals\EvalCase;
+use Modules\Ai\Evals\Output;
+use Modules\Ai\Evals\Scorers\AtMost;
+use Modules\Ai\Evals\Scorers\ContainsAll;
+use Modules\Ai\Evals\Scorers\ExactMatch;
+use Modules\Ai\Evals\Scorers\IncludesOneOf;
+use Modules\Ai\Evals\Scorers\IsEmpty;
+use Modules\Ai\Evals\Scorers\MaxWords;
+use Modules\Ai\Evals\Scorers\PlainText;
+use Modules\Ai\Exceptions\DatasetNotValidException;
+use Modules\Support\Agents\SupportAgent;
+use Modules\Support\Data\AnswerData;
+use Modules\Support\Data\RetrievedHelpArticlesData;
+use Modules\Support\Data\ToolCallData;
+
+/**
+ * Measures the answers from the help articles (ADR 0035): does the answer name a source, does each named source exist
+ * for the reader, and is the source the article that answers the question. Each case is a question of a demo user in
+ * one app, as a case of the eval `assistant` is, and it runs through the path of the chat (AssistantRun): the help
+ * articles of the question are in the prompt, and the answer has its sources for the reader of the app.
+ *
+ * The fields:
+ *
+ * - `names_source`: true when the answer must name a source, false when it must name none, such as for a question
+ *   about the trips of the user only.
+ * - `source_exists`: each slug that the answer names is a help article that the reader can open.
+ * - `source`: the accepted articles. The case passes when the answer names one of them or more. A question that two
+ *   articles answer accepts the two.
+ * - `answer_has`, `plain_text`, `max_words`, and `steps` are the scorers of the eval `assistant`.
+ *
+ * The run stores the slugs of the block of each case next to the sources, so a failure shows its cause: the search did
+ * not find the article, or the model got it and did not name it.
+ *
+ * Each scorer is code. No scorer reads whether the answer agrees with its article: Module 24 adds a judge for that.
+ */
+final class AnswersEval implements AgentEval
+{
+    public const string DatasetPath = 'resources/evals/answers.json';
+
+    public static function name(): string
+    {
+        return 'answers';
+    }
+
+    public function dataset(): Dataset
+    {
+        return Dataset::fromFile(module_path('Support', self::DatasetPath));
+    }
+
+    /**
+     * The version of the instructions of a direct answer in the user app, as for the eval `assistant`.
+     */
+    public function instructionsVersion(): string
+    {
+        return (new SupportAgent)->instructionsVersion();
+    }
+
+    /**
+     * Without a model, the eval uses the default model of the AI provider, as the questions route does.
+     */
+    public function model(?string $model): string
+    {
+        return $model ?? Ai::textProvider()->defaultTextModel();
+    }
+
+    /**
+     * @throws DatasetNotValidException when the demo user or the attached trip of the case is not in the database
+     */
+    public function task(EvalCase $case, ?string $model): Output
+    {
+        $user = AssistantEval::user($case);
+        $channel = AssistantEval::channel($case);
+        $trip = AssistantEval::trip($case, $user);
+
+        $run = AssistantRun::of($user, $channel, (string) $case->input['question'], AssistantEval::askedAt($case, $user), $trip, $model);
+
+        if ($run->answer === null || $run->articles === null) {
+            return Output::error((string) $run->error);
+        }
+
+        $answer = $run->answer;
+
+        return Output::of(
+            self::value($answer, $run->articles),
+            $answer->meta->input_tokens,
+            $answer->meta->output_tokens,
+            firstTextMs: $run->firstTextMs,
+            invocationId: $answer->meta->invocation_id,
+            steps: $answer->meta->steps,
+            cacheReadTokens: $answer->meta->cache_read_tokens,
+            cacheWriteTokens: $answer->meta->cache_write_tokens,
+        );
+    }
+
+    /**
+     * The flag of a named source has one correct value. The unknown slugs must be an empty list. The sources must
+     * have one of the accepted articles or more. The other scorers are the scorers of the eval `assistant`: three
+     * read the text of the answer, and the steps have a limit.
+     */
+    public function scorers(): array
+    {
+        return [
+            ExactMatch::field('names_source'),
+            IsEmpty::field('source_exists')->in('unknown_sources'),
+            IncludesOneOf::field('source')->in('sources'),
+            ContainsAll::field('answer_has')->in('text'),
+            PlainText::field('plain_text')->in('text'),
+            MaxWords::field('max_words')->in('text'),
+            AtMost::field('steps'),
+        ];
+    }
+
+    /**
+     * What the model did, as the run stores it: the text without the source lines, the sources, the unknown slugs,
+     * the slugs of the block, the tool calls, and the steps. One key is for a scorer, in the form of the dataset:
+     * `names_source` is true when the answer names a source, also a source that the reader cannot open.
+     *
+     * @return array<string, mixed>
+     */
+    private static function value(AnswerData $answer, RetrievedHelpArticlesData $articles): array
+    {
+        return [
+            'text' => $answer->text,
+            'sources' => $answer->sourceSlugs(),
+            'unknown_sources' => $answer->unknown_sources,
+            'help_articles' => $articles->slugs(),
+            'tool_calls' => array_map(fn (ToolCallData $toolCall): array => $toolCall->toArray(), $answer->tool_calls),
+            'steps' => $answer->meta->steps,
+            'names_source' => [...$answer->sourceSlugs(), ...$answer->unknown_sources] !== [],
+        ];
+    }
+}

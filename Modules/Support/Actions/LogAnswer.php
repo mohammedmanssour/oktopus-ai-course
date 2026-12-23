@@ -22,6 +22,10 @@ use Modules\Users\Models\User;
  * the articles in the prompt, the similarity of the first one, the articles that did not fit the maximum of the
  * block, and how the retrieval ended. So one line answers the question "which articles did this answer come from?",
  * and a count of `unavailable` shows a search that fails. A slug is the name of a file, not text of a user.
+ *
+ * The line also has the sources of the answer (ADR 0035). A slug that the answer names and that no help article for
+ * the reader has is a warning: the app shows no source for it, and a count of the warning shows a model that
+ * invents sources.
  */
 class LogAnswer
 {
@@ -39,7 +43,16 @@ class LogAnswer
                 'help_articles_not_fit' => $articles->not_fit,
                 'help_articles_retrieval' => $articles->status->value,
             ]),
+            'sources' => $answer->sourceSlugs(),
         ]);
+
+        if ($answer->unknown_sources !== []) {
+            Log::warning('An answer named a help article that its reader cannot open.', [
+                'user_id' => $user->id,
+                'invocation_id' => $answer->meta->invocation_id,
+                'unknown_sources' => $answer->unknown_sources,
+            ]);
+        }
 
         if ($answer->meta->reached_step_limit) {
             Log::warning('An answer reached the step limit of the agent.', [

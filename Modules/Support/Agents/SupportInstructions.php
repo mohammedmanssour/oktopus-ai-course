@@ -17,7 +17,7 @@ use Modules\Users\Enums\Channel;
  * |------------------------------|------------------|--------------------|-----------------|-------------------|
  * | role                         | yes              | yes                | yes             | yes               |
  * | rules                        | yes              | yes                | yes             | yes               |
- * | knowledge (`<oktopus_rules>`) | yes              | yes                | yes             | yes               |
+ * | knowledge (`<oktopus_terms>`) | yes              | yes                | yes             | yes               |
  * | tools                        | yes              | yes                | yes             | yes               |
  * | tools of the channel         | tools-user-app   | tools-driver-app   | tools-user-app  | tools-driver-app  |
  * | tools of a draft             | -                | -                  | user app        | driver app        |

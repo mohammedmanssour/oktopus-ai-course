@@ -30,6 +30,8 @@ use Throwable;
  * the call has no memory: the model gets the instructions of SupportAgent and this prompt, and nothing from an
  * earlier call. With a conversation, the model gets its history before the prompt.
  * Without a model, the call uses the default model of config/ai.php. A model changes it for this call only.
+ * A direct answer gives its sources for the reader of the channel, and its text has no source line (ADR 0035). A
+ * draft answer keeps its source lines in the text, for the admin.
  * An error of the AI provider becomes an exception of the app, with the error of the provider behind it.
  * The setters change one call: make() gives a new action each time.
  */
@@ -116,7 +118,7 @@ class AnswerQuestion
             throw self::providerError($exception);
         }
 
-        return AnswerData::fromAgentResponse($response, SupportAgent::MaxSteps);
+        return AnswerData::fromAgentResponse($response, SupportAgent::MaxSteps, $this->task === SupportTask::Answer ? $this->channel : null);
     }
 
     /**

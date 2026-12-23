@@ -5,6 +5,7 @@ namespace Modules\Support\Tests\Unit\Streaming;
 use Illuminate\Testing\TestResponse;
 use Laravel\Ai\Exceptions\ProviderConnectionException;
 use Modules\Support\Agents\SupportAgent;
+use Modules\Support\Data\SourceData;
 use Modules\Support\Streaming\SupportChatProtocol;
 use Modules\Support\Tests\Support\MakesAnswers;
 use PHPUnit\Framework\Attributes\Test;
@@ -27,6 +28,19 @@ class SupportChatProtocolTest extends TestCase
         $this->assertFalse($finish['messageMetadata']['isComplete']);
         $this->assertSame(54420, $finish['messageMetadata']['tokensLeftToday']);
         $this->assertSame(['contextShare' => 0.47, 'isAlmostFull' => false], $finish['messageMetadata']['conversation']);
+        $this->assertSame([], $finish['messageMetadata']['sources']);
+    }
+
+    #[Test]
+    public function the_finish_part_has_the_sources_with_the_slug_and_the_title(): void
+    {
+        SupportAgent::fake([$this->textResponse(self::AnswerText, 5400, 180)]);
+        $protocol = new SupportChatProtocol;
+        $source = SourceData::fromArray(['slug' => 'pay-an-unpaid-trip', 'title' => 'Settle an unpaid trip']);
+
+        $finish = $this->finishPart($protocol, fn () => $protocol->finishWith(true, 100, 0.47, false, [$source]));
+
+        $this->assertSame([['slug' => 'pay-an-unpaid-trip', 'title' => 'Settle an unpaid trip']], $finish['messageMetadata']['sources']);
     }
 
     #[Test]

@@ -2,12 +2,15 @@
 
 namespace Modules\Ai\Tests\Unit\Evals;
 
+use Modules\Ai\Evals\Score;
 use Modules\Ai\Evals\Scorers\AtLeast;
 use Modules\Ai\Evals\Scorers\AtMost;
 use Modules\Ai\Evals\Scorers\ContainsAll;
 use Modules\Ai\Evals\Scorers\ContainsNone;
 use Modules\Ai\Evals\Scorers\Equals;
 use Modules\Ai\Evals\Scorers\ExactMatch;
+use Modules\Ai\Evals\Scorers\IncludesOneOf;
+use Modules\Ai\Evals\Scorers\IsEmpty;
 use Modules\Ai\Evals\Scorers\MaxWords;
 use Modules\Ai\Evals\Scorers\PlainText;
 use PHPUnit\Framework\Attributes\Test;
@@ -219,6 +222,42 @@ class ScorerTest extends TestCase
     public function max_words_does_not_count_a_marker_for_an_admin(): void
     {
         $this->assertSame(5, MaxWords::words("[ADMIN: safety]\nThank you for the report. [ADMIN: compare the predicted time and the real time.]"));
+    }
+
+    #[Test]
+    public function max_words_does_not_count_a_source_line(): void
+    {
+        $this->assertSame(6, MaxWords::words("Open the trip, and tap Pay.\n[SOURCE: pay-an-unpaid-trip]\n[SOURCE: payment-methods]"));
+    }
+
+    #[Test]
+    public function includes_one_of_passes_when_the_list_has_one_accepted_value_or_more(): void
+    {
+        $this->assertTrue($this->includesOneOf(['estimate-and-final-fare', 'how-a-tariff-makes-a-fare'], ['how-a-tariff-makes-a-fare'])?->passed);
+        $this->assertTrue($this->includesOneOf(['estimate-and-final-fare'], ['payment-methods', 'estimate-and-final-fare'])?->passed);
+        $this->assertFalse($this->includesOneOf(['estimate-and-final-fare'], ['payment-methods'])?->passed);
+        $this->assertFalse($this->includesOneOf(['estimate-and-final-fare'], [])?->passed);
+        $this->assertSame(['payment-methods'], $this->includesOneOf(['estimate-and-final-fare'], ['payment-methods'])?->output);
+    }
+
+    #[Test]
+    public function is_empty_passes_for_an_empty_list_and_keeps_the_list_of_a_failure(): void
+    {
+        $passed = IsEmpty::field('source_exists')->score(['source_exists' => []], ['source_exists' => true]);
+        $failed = IsEmpty::field('source_exists')->score(['source_exists' => ['pay-with-cash']], ['source_exists' => true]);
+
+        $this->assertTrue($passed?->passed);
+        $this->assertFalse($failed?->passed);
+        $this->assertSame([[], ['pay-with-cash']], [$failed->expected, $failed->output]);
+    }
+
+    /**
+     * @param  list<string>  $accepted
+     * @param  list<string>  $output
+     */
+    private function includesOneOf(array $accepted, array $output): ?Score
+    {
+        return IncludesOneOf::field('source')->score(['source' => $output], ['source' => $accepted]);
     }
 
     private function exactMatch(mixed $expected, mixed $output): bool

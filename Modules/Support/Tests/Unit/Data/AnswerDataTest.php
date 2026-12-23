@@ -2,16 +2,21 @@
 
 namespace Modules\Support\Tests\Unit\Data;
 
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Ai\Responses\Data\FinishReason;
 use Modules\Ai\Context\LimitedRuns;
 use Modules\Support\Data\AnswerData;
+use Modules\Support\Enums\HelpArticleAudience;
+use Modules\Support\Models\HelpArticle;
 use Modules\Support\Tests\Support\MakesAnswers;
+use Modules\Users\Enums\Channel;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
 class AnswerDataTest extends TestCase
 {
-    use MakesAnswers;
+    use MakesAnswers,
+        RefreshDatabase;
 
     #[Test]
     public function a_complete_answer_keeps_its_text_its_model_and_its_usage(): void
@@ -97,5 +102,34 @@ class AnswerDataTest extends TestCase
         $this->assertSame(5700, $answer->meta->input_tokens);
         $this->assertSame(210, $answer->meta->output_tokens);
         $this->assertTrue($answer->meta->is_complete);
+    }
+
+    /**
+     * A direct answer goes to a rider or a driver, who never reads a marker (ADR 0035).
+     */
+    #[Test]
+    public function with_the_channel_of_the_reader_the_source_lines_become_sources_and_an_unknown_slug_is_kept_apart(): void
+    {
+        HelpArticle::factory()->forAudience(HelpArticleAudience::Rider)->create(['slug' => 'pay-an-unpaid-trip', 'title' => 'Settle an unpaid trip']);
+
+        $answer = AnswerData::fromAgentResponse($this->agentResponse("Open the trip, and tap Pay.\n[SOURCE: pay-an-unpaid-trip]\n[SOURCE: pay-with-cash]"), 5, Channel::UserApp);
+
+        $this->assertSame('Open the trip, and tap Pay.', $answer->text);
+        $this->assertSame(['pay-an-unpaid-trip'], $answer->sourceSlugs());
+        $this->assertSame('Settle an unpaid trip', $answer->sources[0]->title);
+        $this->assertSame(['pay-with-cash'], $answer->unknown_sources);
+    }
+
+    /**
+     * An admin reads a draft answer with its markers, and removes them before the answer is sent.
+     */
+    #[Test]
+    public function without_a_reader_the_text_keeps_its_source_lines_and_has_no_source(): void
+    {
+        $answer = AnswerData::fromAgentResponse($this->agentResponse("Open the trip, and tap Pay.\n[SOURCE: pay-an-unpaid-trip]"), 5);
+
+        $this->assertSame("Open the trip, and tap Pay.\n[SOURCE: pay-an-unpaid-trip]", $answer->text);
+        $this->assertSame([], $answer->sources);
+        $this->assertSame([], $answer->unknown_sources);
     }
 }

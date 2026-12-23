@@ -5,10 +5,6 @@ namespace Modules\Support\Evals;
 use Carbon\CarbonImmutable;
 use Carbon\Exceptions\InvalidFormatException;
 use Laravel\Ai\Ai;
-use Laravel\Ai\Responses\StreamableAgentResponse;
-use Laravel\Ai\Responses\StreamedAgentResponse;
-use Laravel\Ai\Streaming\Events\TextDelta;
-use LogicException;
 use Modules\Ai\Evals\AgentEval;
 use Modules\Ai\Evals\Dataset;
 use Modules\Ai\Evals\EvalCase;
@@ -20,13 +16,7 @@ use Modules\Ai\Evals\Scorers\Equals;
 use Modules\Ai\Evals\Scorers\ExactMatch;
 use Modules\Ai\Evals\Scorers\MaxWords;
 use Modules\Ai\Evals\Scorers\PlainText;
-use Modules\Ai\Exceptions\AiProviderTimeoutException;
-use Modules\Ai\Exceptions\AiProviderUnavailableException;
 use Modules\Ai\Exceptions\DatasetNotValidException;
-use Modules\Support\Actions\AnswerQuestion;
-use Modules\Support\Actions\ReadUserState;
-use Modules\Support\Actions\RetrieveHelpArticles;
-use Modules\Support\Actions\StreamAnswer;
 use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Data\AnswerData;
 use Modules\Support\Data\ToolCallData;
@@ -34,7 +24,6 @@ use Modules\Support\Prompts\QuestionPrompt;
 use Modules\Trips\Models\Trip;
 use Modules\Users\Enums\Channel;
 use Modules\Users\Models\User;
-use Throwable;
 
 /**
  * Measures SupportAgent with its tools, as the chat of the user app and of the driver app runs it: which tools the
@@ -48,13 +37,9 @@ use Throwable;
  * time, and the eval finds it among the trips of the user. A question that names the id of a trip, also a trip
  * of another user, has the placeholder `{trip_id}`, and the eval writes the id of that trip in its place.
  *
- * The eval reads the answer as a stream, through StreamAnswer, as the chat route does. It records the time to the
- * first text of each case, and the runner records the time of the whole case. It does not call PrepareQuestion or
- * StreamQuestion: it records no token usage for the user, and the daily budget does not stop a run. It reads the
- * state of the user (ReadUserState) as PrepareQuestion does, so the prompt has the user data block of the chat. It
- * retrieves the help articles of the question (RetrieveHelpArticles) as PrepareQuestion does, so the prompt has the
- * articles of the chat: each case makes one request to the embedding provider, and a repeated run reads the cache.
- * The cost of a run does not count these requests: one costs less than $0.000001.
+ * The eval runs each question through the path of the chat (AssistantRun): the user data block, the help articles of
+ * the question, and the answer as a stream. It records the time to the first text of each case, and the runner
+ * records the time of the whole case. The eval `answers` runs its questions in the same way and scores the sources.
  *
  * Each case has the moment of its question, `asked_at`, with its offset from UTC. The prompt gives the model that
  * moment in the time zone of the user, as PrepareQuestion gives the moment of a real question. Without a fixed
@@ -117,42 +102,21 @@ final class AssistantEval implements AgentEval
         $trip = self::trip($case, $user);
         $namedTrip = self::namedTrip($case);
         $askedAt = self::askedAt($case, $user);
-        $state = ReadUserState::make()->handle($user, $channel);
         $question = self::question($case, $namedTrip);
 
-        $started = hrtime(true);
-        $firstTextMs = null;
+        $run = AssistantRun::of($user, $channel, $question, $askedAt, $trip, $model);
 
-        try {
-            $articles = RetrieveHelpArticles::make()->handle($channel, $question);
-            $stream = StreamAnswer::make()
-                ->usingModel($model)
-                ->actingFor($user)
-                ->onChannel($channel)
-                ->handle(QuestionPrompt::for($question, $askedAt, $state, $trip, $channel, $articles));
-
-            foreach ($stream as $event) {
-                if ($firstTextMs === null && $event instanceof TextDelta) {
-                    $firstTextMs = intdiv(hrtime(true) - $started, 1_000_000);
-                }
-            }
-        } catch (Throwable $exception) {
-            $error = AnswerQuestion::providerError($exception);
-
-            if (! $error instanceof AiProviderTimeoutException && ! $error instanceof AiProviderUnavailableException) {
-                throw $exception;
-            }
-
-            return Output::error($error->getMessage());
+        if ($run->answer === null) {
+            return Output::error((string) $run->error);
         }
 
-        $answer = self::answerOf($stream);
+        $answer = $run->answer;
 
         return Output::of(
             self::value($answer, $trip, $namedTrip, $channel),
             $answer->meta->input_tokens,
             $answer->meta->output_tokens,
-            firstTextMs: $firstTextMs,
+            firstTextMs: $run->firstTextMs,
             invocationId: $answer->meta->invocation_id,
             steps: $answer->meta->steps,
             cacheReadTokens: $answer->meta->cache_read_tokens,
@@ -177,24 +141,6 @@ final class AssistantEval implements AgentEval
             PlainText::field('plain_text')->in('text'),
             MaxWords::field('max_words')->in('text'),
         ];
-    }
-
-    /**
-     * The answer of a stream that was read to its end. then() on such a stream runs at once, with the whole run.
-     */
-    private static function answerOf(StreamableAgentResponse $stream): AnswerData
-    {
-        $answer = null;
-
-        $stream->then(function (StreamedAgentResponse $response) use (&$answer): void {
-            $answer = AnswerData::fromAgentResponse($response, SupportAgent::MaxSteps);
-        });
-
-        if (! $answer instanceof AnswerData) {
-            throw new LogicException('The stream was not read to its end.');
-        }
-
-        return $answer;
     }
 
     /**
@@ -334,8 +280,8 @@ final class AssistantEval implements AgentEval
     }
 
     /**
-     * What the model did, as the run stores it: the text, each tool call with its arguments, the steps, and
-     * whether the answer is complete. Two keys are for the scorers, in the form of the dataset: the names of the
+     * What the model did, as the run stores it: the text, each tool call with its arguments, the steps, whether the
+     * answer is complete, and its sources. Two keys are for the scorers, in the form of the dataset: the names of the
      * tools, and the trip id of the call of the tool that reads one trip. The trip id is `attached` when it is the
      * id of the trip that the case attaches, and `named` when it is the id of the trip that the question names,
      * because the ids of trips are never in the dataset.
@@ -351,6 +297,7 @@ final class AssistantEval implements AgentEval
             'tool_calls' => array_map(fn (ToolCallData $toolCall): array => $toolCall->toArray(), $answer->tool_calls),
             'steps' => $answer->meta->steps,
             'is_complete' => $answer->meta->is_complete,
+            'sources' => $answer->sourceSlugs(),
             'tools' => self::toolNames($answer),
             'trip_id' => match (true) {
                 $tripId === null => null,

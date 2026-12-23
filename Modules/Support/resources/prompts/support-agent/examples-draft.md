@@ -1,6 +1,6 @@
 # Examples
 
-These three examples show the tone, the length, and the use of the markers in a draft answer. Do not copy their sentences. Each message needs its own answer.
+These four examples show the tone, the length, and the use of the markers in a draft answer. The fourth example shows a draft answer from a help article, with the source line at the end. Its article is shortened. Do not copy their sentences. Each message needs its own answer.
 
 <example>
 <support_request>
@@ -27,5 +27,22 @@ The rider on my last trip was aggressive. She shouted at me and hit the back of 
 <draft_answer>
 [ADMIN: safety]
 I am sorry that this happened on your trip, and thank you for the report. A person at Oktopus reads it and looks at the trip that you attached. I cannot see the trip, and I cannot say what happens next.
+</draft_answer>
+</example>
+
+<example>
+<help_articles>
+<help_article slug="payment-methods" title="Add a card and select your default card">
+## Remove a card
+
+You can remove a card that is not your default card. To remove your default card, make a different card the default first. If you try, the app shows "Choose another default payment method first."
+</help_article>
+</help_articles>
+<support_request>
+i want to delete my old visa from the app but it gives an error every time
+</support_request>
+<draft_answer>
+I understand that the error stops you. The app does not remove your default card. Make a different card your default first, and then remove the old card. [ADMIN: check that the old card is the default card of the writer.]
+[SOURCE: payment-methods]
 </draft_answer>
 </example>

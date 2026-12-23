@@ -7,6 +7,7 @@ use Generator;
 use Laravel\Ai\Responses\Data\TextUsage;
 use Laravel\Ai\Responses\StreamableAgentResponse;
 use Laravel\Ai\Streaming\Protocols\VercelDataProtocol;
+use Modules\Support\Data\SourceData;
 use ReflectionFunction;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -19,8 +20,11 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  * answer at a limit as partial, and the user sees what is left of the daily token budget. It also adds
  * `conversation`: the share of the context limit that the context uses after the run (`contextShare`), and
  * `isAlmostFull`, true above the soft threshold (ContextLimit, ADR 0022). The page warns the user before the
- * conversation is full. StreamQuestion gives the values when the run ends, before the protocol writes the `finish`
- * part. A stream that fails has no `finish` part.
+ * conversation is full. And it adds `sources`: the help articles that the answer names and that the user can open,
+ * each with its slug and its title (AnswerSources, ADR 0035). The text parts still have the source lines while the
+ * model writes them: the stream sends each part before the answer ends. Module 14 streams an answer with its
+ * sources. StreamQuestion gives the values when the run ends, before the protocol writes the `finish` part. A stream
+ * that fails has no `finish` part.
  *
  * The `start` part has `messageMetadata` with `conversationId`: the id of the stored conversation, which the server
  * made (ADR 0026). The client sends it with the next message. The `id` that `useChat` sends is not read.
@@ -43,7 +47,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  */
 class SupportChatProtocol extends VercelDataProtocol
 {
-    /** @var array{isComplete: bool, tokensLeftToday: int, conversation: array{contextShare: float, isAlmostFull: bool}}|array{} */
+    /** @var array{isComplete: bool, tokensLeftToday: int, conversation: array{contextShare: float, isAlmostFull: bool}, sources: list<array{slug: string, title: string}>}|array{} */
     private array $answerMetadata = [];
 
     private ?string $conversationId = null;
@@ -77,13 +81,15 @@ class SupportChatProtocol extends VercelDataProtocol
      * The values of the run for the `finish` part. Call it in then() of the stream.
      *
      * @param  float  $contextShare  the share of the context limit that the context uses after the run
+     * @param  list<SourceData>  $sources  the sources of the answer
      */
-    public function finishWith(bool $isComplete, int $tokensLeftToday, float $contextShare, bool $isAlmostFull): void
+    public function finishWith(bool $isComplete, int $tokensLeftToday, float $contextShare, bool $isAlmostFull, array $sources = []): void
     {
         $this->answerMetadata = [
             'isComplete' => $isComplete,
             'tokensLeftToday' => $tokensLeftToday,
             'conversation' => ['contextShare' => $contextShare, 'isAlmostFull' => $isAlmostFull],
+            'sources' => array_map(fn (SourceData $source): array => ['slug' => $source->slug, 'title' => $source->title], $sources),
         ];
     }
 

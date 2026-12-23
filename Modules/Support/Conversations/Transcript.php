@@ -4,7 +4,10 @@ namespace Modules\Support\Conversations;
 
 use Illuminate\Support\Carbon;
 use Laravel\Ai\Approvals\PendingApproval;
+use Modules\Support\Data\SourceData;
+use Modules\Support\HelpArticles\AnswerSources;
 use Modules\Support\Prompts\QuestionPrompt;
+use Modules\Users\Enums\Channel;
 
 /**
  * The messages of a stored conversation as the client shows them (ADR 0028). It is not the history: the history is
@@ -21,7 +24,11 @@ use Modules\Support\Prompts\QuestionPrompt;
  * - A tool call with no result is a call of a failed turn: the part has the state `output-error`. A call that waits
  *   for an approval has the state `approval-requested` with its reason (Module 19).
  *
- * Each message has `metadata`: the time, and for an answer, the status of the turn: `completed`, `failed`, or `paused`.
+ * Each message has `metadata`: the time, and for an answer, the status of the turn: `completed`, `failed`, or `paused`,
+ * and the sources of the answer (ADR 0035). The stored answer has its source lines, as the model wrote them. The
+ * transcript removes them from each text part, and a text part that had only a source line is not in the parts. It
+ * reads the sources for the reader of the channel of the conversation, with one query for the page: a slug that the
+ * reader cannot open is not a source.
  *
  * @phpstan-type StoredRow object{id: string, role: string, content: string, steps: string, status: string, created_at: string}
  */
@@ -31,13 +38,18 @@ final class Transcript
 
     /**
      * @param  iterable<StoredRow>  $rows  the stored rows of the conversation, the oldest first
-     * @return list<array{id: string, role: string, parts: list<array<string, mixed>>, metadata: array<string, string>}>
+     * @param  Channel  $channel  the app of the conversation: its reader can open only the help articles of this app
+     * @return list<array{id: string, role: string, parts: list<array<string, mixed>>, metadata: array<string, mixed>}>
      */
-    public static function messages(iterable $rows): array
+    public static function messages(iterable $rows, Channel $channel): array
     {
+        $rows = array_values([...$rows]);
+        $steps = array_map(self::stepsOf(...), $rows);
+        $sources = AnswerSources::readAll(array_map(fn (array $steps): string => implode("\n", array_column($steps, 'content')), $steps), $channel);
+
         $messages = [];
 
-        foreach ($rows as $row) {
+        foreach ($rows as $index => $row) {
             $createdAt = Carbon::parse($row->created_at)->toIso8601String();
 
             $messages[] = $row->role === 'user'
@@ -50,12 +62,33 @@ final class Transcript
                 : [
                     'id' => $row->id,
                     'role' => 'assistant',
-                    'parts' => self::partsOf(json_decode((string) $row->steps, true) ?: []),
-                    'metadata' => ['createdAt' => $createdAt, 'status' => (string) $row->status],
+                    'parts' => self::partsOf($steps[$index]),
+                    'metadata' => [
+                        'createdAt' => $createdAt,
+                        'status' => (string) $row->status,
+                        'sources' => array_map(fn (SourceData $source): array => ['slug' => $source->slug, 'title' => $source->title], $sources[$index]->sources),
+                    ],
                 ];
         }
 
         return $messages;
+    }
+
+    /**
+     * The stored steps of an answer. A question has none.
+     *
+     * @param  StoredRow  $row
+     * @return list<array<string, mixed>>
+     */
+    private static function stepsOf(object $row): array
+    {
+        if ($row->role === 'user') {
+            return [];
+        }
+
+        $steps = json_decode((string) $row->steps, true);
+
+        return is_array($steps) ? array_values($steps) : [];
     }
 
     /**
@@ -73,8 +106,10 @@ final class Transcript
                 $parts[] = ['type' => 'reasoning', 'text' => $step['reasoning'], 'state' => 'done'];
             }
 
-            if (filled($step['content'] ?? null)) {
-                $parts[] = ['type' => 'text', 'text' => $step['content'], 'state' => 'done'];
+            $text = AnswerSources::withoutMarkers((string) ($step['content'] ?? ''));
+
+            if (filled($text)) {
+                $parts[] = ['type' => 'text', 'text' => $text, 'state' => 'done'];
             }
 
             foreach ($step['tool_calls'] ?? [] as $call) {

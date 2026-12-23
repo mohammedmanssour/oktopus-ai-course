@@ -68,7 +68,7 @@ class ConversationsController extends Controller
                     'is_almost_full' => $state['isAlmostFull'],
                     'is_full' => $state['isFull'],
                 ],
-                'messages' => Transcript::messages(array_reverse($page->items())),
+                'messages' => Transcript::messages(array_reverse($page->items()), $credential->channel),
             ],
             'meta' => ['next_cursor' => $page->nextCursor()?->encode()],
         ]);

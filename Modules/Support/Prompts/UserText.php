@@ -31,7 +31,7 @@ class UserText
     public const array Delimiters = [
         'support_request',
         'request_context',
-        'oktopus_rules',
+        'oktopus_terms',
         'example',
         'answer',
         'draft_answer',

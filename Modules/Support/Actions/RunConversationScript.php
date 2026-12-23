@@ -136,7 +136,7 @@ class RunConversationScript
 
             $results[] = $result = TurnResult::of(
                 $index + 1,
-                AnswerData::fromAgentResponse($response, SupportAgent::MaxSteps),
+                AnswerData::fromAgentResponse($response, SupportAgent::MaxSteps, $script->channel),
                 $response->steps,
                 ContextLimit::shareAfter($response),
                 app(CompactedSteps::class)->removedCharacters($response->invocationId, 0),

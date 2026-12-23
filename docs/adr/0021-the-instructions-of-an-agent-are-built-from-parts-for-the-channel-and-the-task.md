@@ -49,3 +49,7 @@ Variant B changed the sequence of the parts and the examples together, and its n
 - The word limit still fails in 5 case runs of 63, with 121 to 135 words. Four of the five are answers about a fare: `omar-fare-rule`, `layla-airport-attached`, and `hassan-last-trip`. `max_words` holds it in each eval run. Three runs are the least: one run cannot show a rule that fails in one case run of thirteen.
 - A draft reads the draft parts, and not the tools of the other channel. On the draft set of eight support requests, the input tokens fell from 92,458 to 90,766 (−1.8%). Each draft had the same number of markers as before. One draft of eight was above 120 words, against two before: eight drafts are too few for a result. `support:draft-set` measures the drafts again when a part of a draft changes.
 - `SupportRequestTriageAgent` keeps its one file: it has one channel and one task.
+
+## Note (ADR 0035)
+
+Since Module 11, the knowledge is the block `<oktopus_terms>`, not `<oktopus_rules>`. It holds the terms of Oktopus only. The rules are in the help articles, which the prompt holds (ADR 0034), and rule 2 of the instructions names the two blocks. The delimiter list has `oktopus_terms` in place of `oktopus_rules`.

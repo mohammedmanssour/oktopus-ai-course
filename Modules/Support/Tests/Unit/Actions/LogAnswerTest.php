@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\Log;
 use Mockery;
 use Modules\Support\Actions\LogAnswer;
 use Modules\Support\Data\RetrievedHelpArticlesData;
+use Modules\Support\Data\SourceData;
 use Modules\Support\Data\ToolCallData;
 use Modules\Support\Enums\RetrievalStatus;
 use Modules\Support\Tests\Support\MakesAnswers;
@@ -40,6 +41,7 @@ class LogAnswerTest extends TestCase
             'reached_step_limit' => false,
             'reached_context_limit' => false,
             'invocation_id' => '019b2f61-0c4e-7a3b-9e11-5d2a7c8b4f10',
+            'sources' => [],
         ]);
         Log::shouldReceive('warning')->never();
 
@@ -61,6 +63,24 @@ class LogAnswerTest extends TestCase
         }));
 
         LogAnswer::make()->handle($user, $this->answer(65, 596), $this->retrieved(['pay-an-unpaid-trip' => 'Open the trip, and tap Pay.', 'payment-methods' => 'Oktopus accepts cards.'], notFit: 1));
+    }
+
+    #[Test]
+    public function the_line_names_the_sources_and_a_slug_that_the_reader_cannot_open_is_a_warning(): void
+    {
+        $user = User::factory()->create();
+        $answer = $this->answer(65, 596);
+        $answer->meta->invocation_id = '019b2f61-0c4e-7a3b-9e11-5d2a7c8b4f10';
+        $answer->sources = [SourceData::fromArray(['slug' => 'pay-an-unpaid-trip', 'title' => 'Settle an unpaid trip'])];
+        $answer->unknown_sources = ['unpaid-trip-policy'];
+        Log::shouldReceive('info')->once()->with('The model answered a question.', Mockery::on(fn (array $context): bool => $context['sources'] === ['pay-an-unpaid-trip']));
+        Log::shouldReceive('warning')->once()->with('An answer named a help article that its reader cannot open.', [
+            'user_id' => $user->id,
+            'invocation_id' => '019b2f61-0c4e-7a3b-9e11-5d2a7c8b4f10',
+            'unknown_sources' => ['unpaid-trip-policy'],
+        ]);
+
+        LogAnswer::make()->handle($user, $answer);
     }
 
     #[Test]

@@ -312,6 +312,10 @@ _Avoid_: Threshold (alone), cutoff, confidence
 The step that finds the help articles for one question and gives them to the model with the question. Code does it before the prompt: it searches with the text of the user, with the access rule of the search, and it puts the articles in the prompt as a block of data. A search gives its results to a person. Retrieval gives them to the model.
 _Avoid_: Lookup, fetch, grounding (for this step)
 
+**Source** (of an answer):
+The help article that an answer came from. The model names it with a marker on the last line of the answer, `[SOURCE: slug]`. Code removes the marker, and it shows the article only when the reader can open it in the app of the request. A source proves that the article exists. It does not prove that the answer agrees with the article.
+_Avoid_: Citation, reference, link (for this meaning)
+
 **Token**:
 The unit in which a model reads and writes text, and in which the AI provider bills: a part of a word. The input tokens are what the model read; the output tokens are what it wrote.
 _Avoid_: Word, character (for the billed unit)

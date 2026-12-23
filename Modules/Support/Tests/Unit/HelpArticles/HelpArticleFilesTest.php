@@ -4,6 +4,7 @@ namespace Modules\Support\Tests\Unit\HelpArticles;
 
 use Modules\Support\Enums\HelpArticleAudience;
 use Modules\Support\HelpArticles\HelpArticleFile;
+use Modules\Users\Enums\Channel;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
@@ -33,10 +34,25 @@ class HelpArticleFilesTest extends TestCase
 
         $this->assertSame([
             HelpArticleAudience::Rider->value => 16,
-            HelpArticleAudience::Driver->value => 10,
-            HelpArticleAudience::AllUsers->value => 4,
+            HelpArticleAudience::Driver->value => 8,
+            HelpArticleAudience::AllUsers->value => 6,
             HelpArticleAudience::Admin->value => 6,
         ], array_merge(array_fill_keys(array_column(HelpArticleAudience::cases(), 'value'), 0), $counts));
+    }
+
+    /**
+     * An applicant is a rider, not a driver: the driver app needs the role of a driver. So the articles of the driver
+     * application must be readable in the user app. The instructions do not hold this rule (ADR 0035).
+     */
+    #[Test]
+    public function an_applicant_reads_the_articles_of_the_driver_application_in_the_user_app(): void
+    {
+        foreach ($this->files() as $file) {
+            if (in_array($file->slug, ['apply-to-drive', 'a-rejected-application'], true)) {
+                $this->assertContains($file->audience, HelpArticleAudience::readableIn(Channel::UserApp), $file->slug);
+                $this->assertContains($file->audience, HelpArticleAudience::readableIn(Channel::DriverApp), $file->slug);
+            }
+        }
     }
 
     #[Test]
