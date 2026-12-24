@@ -41,15 +41,20 @@ use Modules\Users\Enums\Channel;
  *   `support.articles.context.limit`. The maximum tokens can keep a chunk out of the block, so the hit at k is a hit
  *   of the prompt, not of the search. A hit says that the block has text of the correct article. It does not say
  *   that the block has the part of the article that answers the question.
+ * - `hit_passage`: one chunk of the block came from an accepted article and holds each text of the passage
+ *   (`expected.passage`, ADR 0038). A passage is the exact texts that a reader needs together, such as the name of a
+ *   column and a cell below it. A cut between the two fails the field. The label names no chunk, so it stays correct
+ *   when the chunker changes.
  * - `empty`: for a case that accepts no article, the block is empty. No article answers the question, so each
  *   chunk in the block is text that the model can use for a wrong answer, and tokens that the user pays for.
  *
- * A case scores `hit_at_1` and `hit_at_k` when it accepts an article, and `empty` when it accepts none.
+ * A case scores `hit_at_1` and `hit_at_k` when it accepts an article, `hit_passage` when it also has a passage, and
+ * `empty` when it accepts none.
  *
  * The run stores each chunk of the block with its slug, its position, and its similarity, the estimated tokens of the
  * block, and the chunks that did not fit. It also stores a ranking: a search of the 10 best articles with no minimum,
  * and the rank of the first accepted article in it. So a miss shows how far the article was. The last keys of the
- * stored answer are the slugs that the scorers read.
+ * stored answer are the values that the scorers read.
  *
  * The version of a run (instructionsVersion) is the version of the settings: the embedding model, the dimensions, the
  * three settings of the block, the name and the settings of the chunker, and the hash of each article with current
@@ -138,7 +143,7 @@ final class RetrievalEval implements AgentEval
     }
 
     /**
-     * @throws DatasetNotValidException when the case has no known channel, no question, or no list of articles
+     * @throws DatasetNotValidException when the case has no known channel, no question, no list of articles, or a passage that is not a list of texts
      */
     public function task(EvalCase $case, ?string $model): Output
     {
@@ -189,7 +194,11 @@ final class RetrievalEval implements AgentEval
                 'not_fit' => $block->not_fit,
                 'rank' => $rank,
                 'ranking' => self::articles($ranking->articles),
-                ...($accepted === [] ? ['empty' => $slugs] : ['hit_at_1' => array_slice($slugs, 0, 1), 'hit_at_k' => $slugs]),
+                ...($accepted === [] ? ['empty' => $slugs] : [
+                    'hit_at_1' => array_slice($slugs, 0, 1),
+                    'hit_at_k' => $slugs,
+                    ...self::passageTexts($case, $accepted, $block->chunks),
+                ]),
             ],
             $ranking->tokens,
             0,
@@ -197,16 +206,18 @@ final class RetrievalEval implements AgentEval
     }
 
     /**
-     * The three scorers compare with one label of the case, its accepted articles: the first article of the block for
+     * Three scorers compare with one label of the case, its accepted articles: the first article of the block for
      * the hit at 1, and each article of the block for the hit at k. The output has the two keys only for a case that
      * accepts an article, so a case that accepts none scores no hit. Such a case has the key `empty`: its block must
-     * equal its accepted articles, which are an empty list.
+     * equal its accepted articles, which are an empty list. The scorer of the passage compares with the passage of
+     * the case: the texts that the best chunk holds must equal it.
      */
     public function scorers(): array
     {
         return [
             IncludesOneOf::field('hit_at_1')->expectedIn('articles'),
             IncludesOneOf::field('hit_at_k')->expectedIn('articles'),
+            Equals::field('hit_passage')->expectedIn('passage'),
             Equals::field('empty')->expectedIn('articles'),
         ];
     }
@@ -253,6 +264,58 @@ final class RetrievalEval implements AgentEval
         }
 
         return array_map(strval(...), $articles);
+    }
+
+    /**
+     * The passage of the case: the exact texts of an accepted article that one chunk must hold together. An empty
+     * list: the case has no passage.
+     *
+     * @return list<string>
+     *
+     * @throws DatasetNotValidException when the passage is not a list of texts, or it is empty
+     */
+    public static function passage(EvalCase $case): array
+    {
+        if (! $case->hasExpectedValueFor('passage')) {
+            return [];
+        }
+
+        $passage = $case->expected['passage'];
+
+        if (! is_array($passage) || ! array_is_list($passage) || $passage === [] || array_filter($passage, fn (mixed $text): bool => ! is_string($text) || $text === '') !== []) {
+            throw new DatasetNotValidException("The case {$case->id} has no list of texts in expected.passage.");
+        }
+
+        return $passage;
+    }
+
+    /**
+     * The key `hit_passage` of the output, or no key when the case has no passage. Its value is the texts of the
+     * passage that the best chunk holds, so a failure shows which text is missing. The best chunk is the chunk of an
+     * accepted article that holds the most texts.
+     *
+     * @param  list<string>  $accepted
+     * @param  list<FoundHelpArticleChunkData>  $chunks
+     * @return array{hit_passage?: list<string>}
+     */
+    private static function passageTexts(EvalCase $case, array $accepted, array $chunks): array
+    {
+        $passage = self::passage($case);
+
+        if ($passage === []) {
+            return [];
+        }
+
+        $best = [];
+
+        foreach ($chunks as $found) {
+            if (in_array($found->chunk->article->slug, $accepted, true)) {
+                $texts = array_values(array_filter($passage, fn (string $text): bool => str_contains($found->chunk->content, $text)));
+                $best = count($texts) > count($best) ? $texts : $best;
+            }
+        }
+
+        return ['hit_passage' => $best];
     }
 
     /**

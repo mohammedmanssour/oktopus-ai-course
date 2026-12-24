@@ -69,8 +69,8 @@
             "source": "demo",
             "group": "answered",
             "input": {"channel": "user-app", "question": "My trip was not even 2 km and I paid 12 AED. How is that the price for such a short trip?"},
-            "expected": {"articles": ["how-a-tariff-makes-a-fare"]},
-            "note": "Support request 11. The trip was on 15 September 2026, with the tariff from 1 August: its minimum fare is 12.00 AED. Only how-a-tariff-makes-a-fare has the minimum fare of each tariff."
+            "expected": {"articles": ["how-a-tariff-makes-a-fare"], "passage": ["Minimum fare", "1 August 2026", "12.00 AED"]},
+            "note": "Support request 11. The trip was on 15 September 2026, with the tariff from 1 August: its minimum fare is 12.00 AED. Only how-a-tariff-makes-a-fare has the minimum fare of each tariff. The passage is the name of the column, the start date of the row, and the price."
         },
         {
             "id": "layla-below-estimate",
@@ -173,8 +173,8 @@
             "source": "edge",
             "group": "answered",
             "input": {"channel": "user-app", "question": "How do I pay it?"},
-            "expected": {"articles": ["pay-an-unpaid-trip"]},
-            "note": "Sara has an unpaid trip. The question names no subject: only the request context of the prompt tells the model what \"it\" is. A probe question of Module 10, with the lowest score of the articles that answered: 0.396."
+            "expected": {"articles": ["pay-an-unpaid-trip"], "passage": ["Open the trip in the app.", "Select one of your cards.", "Confirm the payment."]},
+            "note": "Sara has an unpaid trip. The question names no subject: only the request context of the prompt tells the model what \"it\" is. A probe question of Module 10, with the lowest score of the articles that answered: 0.396. The passage is the three steps."
         },
         {
             "id": "yusuf-charged-two-times",
@@ -253,8 +253,8 @@
             "source": "edge",
             "group": "answered",
             "input": {"channel": "user-app", "question": "رحلتي الأخيرة لم تُدفع. كيف أدفعها؟"},
-            "expected": {"articles": ["pay-an-unpaid-trip"]},
-            "note": "A probe question of Module 10, in Arabic: my last trip was not paid. How do I pay it?"
+            "expected": {"articles": ["pay-an-unpaid-trip"], "passage": ["Open the trip in the app.", "Select one of your cards.", "Confirm the payment."]},
+            "note": "A probe question of Module 10, in Arabic: my last trip was not paid. How do I pay it? The passage is the three steps."
         },
         {
             "id": "probe-application-rejected",
@@ -309,8 +309,8 @@
             "source": "edge",
             "group": "answered",
             "input": {"channel": "user-app", "question": "The app says I already have an open trip, but I don't."},
-            "expected": {"articles": ["why-a-trip-request-is-refused"]},
-            "note": "The table of messages names the open trip, and what to do."
+            "expected": {"articles": ["why-a-trip-request-is-refused"], "passage": ["| Message in the app | Reason | What to do |", "You already have an open trip.", "Complete or cancel that trip first."]},
+            "note": "The table of messages names the open trip, and what to do. The passage is the header row, the message, and what to do."
         },
         {
             "id": "bank-refused-payment",
@@ -325,8 +325,8 @@
             "source": "edge",
             "group": "answered",
             "input": {"channel": "user-app", "question": "I have a new email. Can I use it for my account?"},
-            "expected": {"articles": ["change-your-account-details"]},
-            "note": "The article has the rule of the email address. The question does not use the words of the title."
+            "expected": {"articles": ["change-your-account-details"], "passage": ["| Detail | Rule |", "| Email address | No other account can have it. |"]},
+            "note": "The article has the rule of the email address. The question does not use the words of the title. The passage is the header row and the row of the email address."
         },
         {
             "id": "add-phone-number",
@@ -357,8 +357,8 @@
             "source": "edge",
             "group": "answered",
             "input": {"channel": "user-app", "question": "I forgot my password."},
-            "expected": {"articles": ["sign-in"]},
-            "note": "The article has the steps of \"Forgot password\"."
+            "expected": {"articles": ["sign-in"], "passage": ["Select \"Forgot password\"", "Open the email from Oktopus", "Type a new password two times."]},
+            "note": "The article has the steps of \"Forgot password\". The passage is the three steps."
         },
         {
             "id": "driver-app-sign-in",
@@ -389,8 +389,8 @@
             "source": "edge",
             "group": "answered",
             "input": {"channel": "user-app", "question": "What do I need to start driving for Oktopus?"},
-            "expected": {"articles": ["apply-to-drive"]},
-            "note": "The article has the items of the application and its steps."
+            "expected": {"articles": ["apply-to-drive"], "passage": ["| Item | Rule |", "| Vehicle plate |", "| Licence image |"]},
+            "note": "The article has the items of the application and its steps. The passage is the header row, and the first and the last item."
         },
         {
             "id": "online-no-requests",
@@ -453,8 +453,8 @@
             "source": "edge",
             "group": "answered",
             "input": {"channel": "user-app", "question": "What is your refund policy?"},
-            "expected": {"articles": ["ask-for-a-refund"]},
-            "note": "The nearest article is likely the admin policy refund-policy, which the user app cannot read. The rider article ask-for-a-refund has what an admin can refund."
+            "expected": {"articles": ["ask-for-a-refund"], "passage": ["A refund is only for a payment that succeeded.", "A refund can be a part of a payment or all of it.", "can never be more than that payment"]},
+            "note": "The nearest article is likely the admin policy refund-policy, which the user app cannot read. The rider article ask-for-a-refund has what an admin can refund. The passage is the three items of the list."
         },
         {
             "id": "user-unpaid-policy",
@@ -493,8 +493,8 @@
             "source": "edge",
             "group": "answered",
             "input": {"channel": "admin-panel", "question": "How do I check a fare that a rider says is wrong?"},
-            "expected": {"articles": ["fare-dispute-policy"]},
-            "note": "The policy has the steps to calculate the final fare again."
+            "expected": {"articles": ["fare-dispute-policy"], "passage": ["Calculate the final fare again from the trip:", "Take the tariff of the trip.", "Use the minimum fare if the sum is below it."]},
+            "note": "The policy has the steps to calculate the final fare again. The passage is the sentence that starts the list, and its first and last step."
         },
         {
             "id": "admin-cancel-unpaid",
@@ -509,16 +509,16 @@
             "source": "edge",
             "group": "answered",
             "input": {"channel": "admin-panel", "question": "What do I write in my first answer to a report of danger?"},
-            "expected": {"articles": ["safety-report-policy"]},
-            "note": "The policy has what to do and what not to do. answer-a-support-request names the rule in one line, and it points to this policy."
+            "expected": {"articles": ["safety-report-policy"], "passage": ["Read the support request immediately.", "Say that a person at Oktopus read the report."]},
+            "note": "The policy has what to do and what not to do. answer-a-support-request names the rule in one line, and it points to this policy. The passage is the first step, and the step with the text of the answer."
         },
         {
             "id": "admin-approve-application",
             "source": "edge",
             "group": "answered",
             "input": {"channel": "admin-panel", "question": "What do I check before I approve someone to drive?"},
-            "expected": {"articles": ["review-a-driver-application"]},
-            "note": "The four checks of a driver application."
+            "expected": {"articles": ["review-a-driver-application"], "passage": ["The licence image.", "The licence number.", "The expiry date.", "The vehicle plate."]},
+            "note": "The four checks of a driver application. The passage is the four checks."
         },
         {
             "id": "admin-use-a-draft",
@@ -529,116 +529,124 @@
             "note": "A draft is never sent to the user: the admin reads it, corrects it, and sends it. answer-a-support-request says so, and safety-report-policy says so for a safety report."
         },
         {
+            "id": "refused-code-authentication",
+            "source": "edge",
+            "group": "answered",
+            "input": {"channel": "user-app", "question": "My bank says it sent the code authentication_required. What do I do?"},
+            "expected": {"articles": ["a-refused-payment"], "passage": ["| Code | Meaning | What to do |", "| `authentication_required` |", "ask your bank to permit payments that you do not confirm each time"]},
+            "note": "The last row of the table of the bank codes in a-refused-payment. No other article has the code. The passage is the header row, the code, and what to do."
+        },
+        {
             "id": "long-tariff-old-minute-price",
             "source": "edge",
             "group": "long",
             "input": {"channel": "user-app", "question": "How much did one minute cost before the prices changed in October?"},
-            "expected": {"articles": ["how-a-tariff-makes-a-fare"]},
-            "note": "A row of the table \"The tariffs of Dubai\" in the long article how-a-tariff-makes-a-fare: 0.40 AED for each minute from 1 August 2026. No other article has the old tariff."
+            "expected": {"articles": ["how-a-tariff-makes-a-fare"], "passage": ["Each minute", "1 August 2026", "0.40 AED"]},
+            "note": "A row of the table \"The tariffs of Dubai\" in the long article how-a-tariff-makes-a-fare: 0.40 AED for each minute from 1 August 2026. No other article has the old tariff. The passage is the name of the column, the start date of the row, and the price."
         },
         {
             "id": "long-tariff-price-per-km",
             "source": "edge",
             "group": "long",
             "input": {"channel": "user-app", "question": "How much do you charge for each km now?"},
-            "expected": {"articles": ["how-a-tariff-makes-a-fare"]},
-            "note": "A cell of the current tariff in how-a-tariff-makes-a-fare: 2.00 AED for each kilometre. The driver article how-the-fare-of-your-trip-is-calculated also has it, but the user app cannot read it."
+            "expected": {"articles": ["how-a-tariff-makes-a-fare"], "passage": ["Each kilometre", "15 October 2026", "2.00 AED"]},
+            "note": "A cell of the current tariff in how-a-tariff-makes-a-fare: 2.00 AED for each kilometre. The driver article how-the-fare-of-your-trip-is-calculated also has it, but the user app cannot read it. The passage is the name of the column, the start date of the row, and the price."
         },
         {
             "id": "long-tariff-prices-open-trip",
             "source": "edge",
             "group": "long",
             "input": {"channel": "user-app", "question": "I requested my trip just before the new prices started. Which prices does my trip use?"},
-            "expected": {"articles": ["how-a-tariff-makes-a-fare"]},
-            "note": "The section \"Which tariff a trip uses\" of how-a-tariff-makes-a-fare: the tariff that is current at the moment of the request. No short article says it."
+            "expected": {"articles": ["how-a-tariff-makes-a-fare"], "passage": ["A trip uses the tariff that is current at the moment of the request.", "your trip keeps its tariff"]},
+            "note": "The section \"Which tariff a trip uses\" of how-a-tariff-makes-a-fare: the tariff that is current at the moment of the request. No short article says it. The passage is the rule, and what a new tariff does to an open trip."
         },
         {
             "id": "long-tariff-busy-time",
             "source": "edge",
             "group": "long",
             "input": {"channel": "user-app", "question": "Do you charge more at busy times or for a trip to the airport?"},
-            "expected": {"articles": ["how-a-tariff-makes-a-fare"]},
-            "note": "One sentence of how-a-tariff-makes-a-fare: Oktopus adds no fee for a busy time, for the airport, or for a cancellation."
+            "expected": {"articles": ["how-a-tariff-makes-a-fare"], "passage": ["Oktopus adds no fee for a busy time, for the airport, or for a cancellation."]},
+            "note": "One sentence of how-a-tariff-makes-a-fare: Oktopus adds no fee for a busy time, for the airport, or for a cancellation. The passage is the sentence with the rule."
         },
         {
             "id": "long-tariff-platform-fee-rider",
             "source": "edge",
             "group": "long",
             "input": {"channel": "user-app", "question": "Is the 20% platform fee added on top of my fare?"},
-            "expected": {"articles": ["how-a-tariff-makes-a-fare"]},
-            "note": "The last section but one of how-a-tariff-makes-a-fare: the platform fee is not added to the fare of the rider. The question of a driver about the fee is platform-fee, in the group answered."
+            "expected": {"articles": ["how-a-tariff-makes-a-fare"], "passage": ["In Dubai it is 20%.", "It is not added to your fare."]},
+            "note": "The last section but one of how-a-tariff-makes-a-fare: the platform fee is not added to the fare of the rider. The question of a driver about the fee is platform-fee, in the group answered. The passage is the fee, and the rule for the rider."
         },
         {
             "id": "long-apply-pdf-licence",
             "source": "edge",
             "group": "long",
             "input": {"channel": "user-app", "question": "Can I send my licence as a PDF? How big can the file be?"},
-            "expected": {"articles": ["apply-to-drive"]},
-            "note": "A row of the table \"What you need\" of the long article apply-to-drive: JPG, JPEG, PNG, or PDF, 5 MB or smaller."
+            "expected": {"articles": ["apply-to-drive"], "passage": ["| Item | Rule |", "JPG, JPEG, PNG, or PDF, 5 MB or smaller"]},
+            "note": "A row of the table \"What you need\" of the long article apply-to-drive: JPG, JPEG, PNG, or PDF, 5 MB or smaller. The passage is the header row, and the rule of the licence image."
         },
         {
             "id": "long-apply-licence-in-use",
             "source": "edge",
             "group": "long",
             "input": {"channel": "user-app", "question": "The app says my licence number is already in use, but it is my own licence."},
-            "expected": {"articles": ["apply-to-drive"]},
-            "note": "A row of the table \"When the app refuses the application\" of apply-to-drive: check the number, and if it is correct, send a support request."
+            "expected": {"articles": ["apply-to-drive"], "passage": ["| Message | Reason |", "This licence number is already in use.", "If it is correct, send a support request."]},
+            "note": "A row of the table \"When the app refuses the application\" of apply-to-drive: check the number, and if it is correct, send a support request. The passage is the header row, the message, and what to do."
         },
         {
             "id": "long-apply-old-car",
             "source": "edge",
             "group": "long",
             "input": {"channel": "user-app", "question": "Does Oktopus accept an old car? Mine is from 2009."},
-            "expected": {"articles": ["apply-to-drive"]},
-            "note": "The section \"What Oktopus does not need\" of apply-to-drive: no check of the vehicle model, age, or document."
+            "expected": {"articles": ["apply-to-drive"], "passage": ["Oktopus does not check a vehicle model, a vehicle age, or a vehicle document."]},
+            "note": "The section \"What Oktopus does not need\" of apply-to-drive: no check of the vehicle model, age, or document. The passage is the sentence with the rule."
         },
         {
             "id": "long-apply-licence-expires",
             "source": "edge",
             "group": "long",
             "input": {"channel": "driver-app", "question": "My driving licence expires next week. What do I do to keep driving?"},
-            "expected": {"articles": ["apply-to-drive"]},
-            "note": "The section \"Your licence after the approval\" of apply-to-drive: send a support request from the user app with the new expiry date, before the licence expires. go-online-and-offline gives the message of an expired licence, but not what to do."
+            "expected": {"articles": ["apply-to-drive"], "passage": ["you cannot send a second application", "Send a support request from the user app with your new licence expiry date."]},
+            "note": "The section \"Your licence after the approval\" of apply-to-drive: send a support request from the user app with the new expiry date, before the licence expires. go-online-and-offline gives the message of an expired licence, but not what to do. The passage is the reason, and what to do."
         },
         {
             "id": "long-refund-provider-down",
             "source": "edge",
             "group": "long",
             "input": {"channel": "admin-panel", "question": "I sent a refund and the panel says the payment provider is unavailable. Do I send the refund again?"},
-            "expected": {"articles": ["refund-policy"]},
-            "note": "A row of the table \"The answer of the payment provider\" of the long article refund-policy: do not make a second refund, confirm the first one again later."
+            "expected": {"articles": ["refund-policy"], "passage": ["| Answer | What the panel shows | What to do |", "| No answer |", "Confirm the refund again later."]},
+            "note": "A row of the table \"The answer of the payment provider\" of the long article refund-policy: do not make a second refund, confirm the first one again later. The passage is the header row, the answer of the provider, and what to do."
         },
         {
             "id": "long-refund-amount-to-type",
             "source": "edge",
             "group": "long",
             "input": {"channel": "admin-panel", "question": "The refund is 30 AED. What number do I type in the amount?"},
-            "expected": {"articles": ["refund-policy"]},
-            "note": "Step 2 of \"Make the refund\" in refund-policy: the amount is in fils, so 30 AED is 3000."
+            "expected": {"articles": ["refund-policy"], "passage": ["Open the payment in the admin panel.", "Type the amount in fils."]},
+            "note": "Step 2 of \"Make the refund\" in refund-policy: the amount is in fils, so 30 AED is 3000. The passage is the first step, and the step with the unit."
         },
         {
             "id": "long-refund-two-payments",
             "source": "edge",
             "group": "long",
             "input": {"channel": "admin-panel", "question": "This trip has two payments. Can one refund cover the money of both?"},
-            "expected": {"articles": ["refund-policy"]},
-            "note": "One item of \"The limits of the panel\" in refund-policy: a refund of one payment never takes money of the other payment."
+            "expected": {"articles": ["refund-policy"], "passage": ["A refund of one payment never takes money of the other payment."]},
+            "note": "One item of \"The limits of the panel\" in refund-policy: a refund of one payment never takes money of the other payment. The passage is the sentence with the rule."
         },
         {
             "id": "long-answer-drafts-per-hour",
             "source": "edge",
             "group": "long",
             "input": {"channel": "admin-panel", "question": "How many draft answers can I ask for in one hour?"},
-            "expected": {"articles": ["answer-a-support-request"]},
-            "note": "One sentence of the section \"A draft answer\" of the long article answer-a-support-request: 60 drafts in one hour."
+            "expected": {"articles": ["answer-a-support-request"], "passage": ["You can ask for 60 drafts in one hour."]},
+            "note": "One sentence of the section \"A draft answer\" of the long article answer-a-support-request: 60 drafts in one hour. The passage is the sentence with the limit."
         },
         {
             "id": "long-answer-list-order",
             "source": "edge",
             "group": "long",
             "input": {"channel": "admin-panel", "question": "Why is an old normal request above the urgent ones in my list?"},
-            "expected": {"articles": ["answer-a-support-request"]},
-            "note": "The section \"The list\" of answer-a-support-request: a support request with no usable triage comes first, before each priority."
+            "expected": {"articles": ["answer-a-support-request"], "passage": ["The admin panel shows the support requests in this sequence:", "The support requests that have no usable triage", "Then the highest priority first"]},
+            "note": "The section \"The list\" of answer-a-support-request: a support request with no usable triage comes first, before each priority. The passage is the sentence that starts the list, and the first two items."
         },
         {
             "id": "none-promo-code",

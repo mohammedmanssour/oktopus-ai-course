@@ -224,14 +224,13 @@ return [
          */
         'chunks' => [
             /*
-             * The most characters of one chunk, and the characters that the end of a chunk and the start of the
-             * next chunk share (FixedSizeChunker). 1,000 and 200 are the usual values of a first example, and no
-             * measurement of Oktopus selected them. A chunk of 1,000 characters of the help articles has
-             * approximately 250 tokens. After a change, run support:articles:ingest --all: the chunks in the table
-             * came from the old values.
+             * The most estimated tokens of one chunk (MarkdownChunker, ADR 0038), in the unit of `context.max_tokens`
+             * below. 400 is approximately 980 characters, the size of the fixed-size chunks before it, so a
+             * comparison of the two chunkers compares the place of the cuts. No measurement selected the value yet:
+             * Module 12, Lesson 3 measures it. After a change, run support:articles:ingest --all: the chunks in the
+             * table came from the old value.
              */
-            'size' => (int) env('SUPPORT_ARTICLE_CHUNK_SIZE', 1000),
-            'overlap' => (int) env('SUPPORT_ARTICLE_CHUNK_OVERLAP', 200),
+            'max_tokens' => (int) env('SUPPORT_ARTICLE_CHUNK_MAX_TOKENS', 400),
 
             /*
              * The most ingestion jobs that start in one minute (IngestHelpArticleJob). Each job is one request to

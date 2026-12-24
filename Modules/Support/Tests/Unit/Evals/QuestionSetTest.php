@@ -5,8 +5,11 @@ namespace Modules\Support\Tests\Unit\Evals;
 use Database\Seeders\Demo\SupportRequests;
 use Illuminate\Support\Facades\File;
 use Modules\Ai\Evals\EvalCase;
+use Modules\Support\Data\ChunkData;
 use Modules\Support\Enums\HelpArticleAudience;
 use Modules\Support\Evals\RetrievalEval;
+use Modules\Support\HelpArticles\Chunker;
+use Modules\Support\HelpArticles\CleanText;
 use Modules\Support\HelpArticles\HelpArticleFile;
 use Modules\Users\Enums\Channel;
 use PHPUnit\Framework\Attributes\Test;
@@ -15,7 +18,7 @@ use Tests\TestCase;
 /**
  * The question set is a dataset that a person writes, and a wrong label gives a wrong score with no error. So the
  * rules of the set are tests: each accepted article exists and the app of its case can read it, each article has a
- * question, a question of the source `demo` is a real support request of the demo data, a question of the group
+ * question, a passage is text of its article that one chunk holds, a question of the source `demo` is a real support request of the demo data, a question of the group
  * `long` is about a long article, and a question of the groups `none` and `off` accepts no article.
  */
 class QuestionSetTest extends TestCase
@@ -27,7 +30,7 @@ class QuestionSetTest extends TestCase
     private const int LongArticleWords = 500;
 
     #[Test]
-    public function each_case_has_a_known_source_group_and_app_a_question_a_note_and_only_the_list_of_its_articles(): void
+    public function each_case_has_a_known_source_group_and_app_a_question_a_note_and_only_its_articles_and_its_passage(): void
     {
         foreach ($this->cases() as $case) {
             $this->assertContains($case->source, ['demo', 'edge'], $case->id);
@@ -35,7 +38,7 @@ class QuestionSetTest extends TestCase
             $this->assertNotNull(Channel::tryFrom((string) ($case->input['channel'] ?? '')), "{$case->id} has no app of Oktopus.");
             $this->assertSame(['channel', 'question'], array_keys($case->input), $case->id);
             $this->assertNotSame('', RetrievalEval::question($case), $case->id);
-            $this->assertSame(['articles'], array_keys($case->expected), $case->id);
+            $this->assertSame($case->hasExpectedValueFor('passage') ? ['articles', 'passage'] : ['articles'], array_keys($case->expected), $case->id);
             $this->assertNotEmpty($case->note, "{$case->id} has no note: write the reason of the label.");
         }
     }
@@ -63,6 +66,43 @@ class QuestionSetTest extends TestCase
                 $this->assertContains($audiences[$slug], $readable, "{$case->id} accepts {$slug}, which the app {$case->input['channel']} cannot read.");
             }
         }
+    }
+
+    /**
+     * A passage is a copy of the article, so an edit of the article that removes the text fails here, and not in a
+     * score. One chunk of the current chunker must hold it: a passage that no chunk holds fails for each search.
+     */
+    #[Test]
+    public function each_passage_is_text_of_its_one_accepted_article_and_one_chunk_holds_it(): void
+    {
+        $chunker = app(Chunker::class);
+        $withPassage = 0;
+
+        foreach ($this->cases() as $case) {
+            $passage = RetrievalEval::passage($case);
+
+            if ($passage === []) {
+                $this->assertNotSame('long', $case->group, "{$case->id} is in the group long and has no passage.");
+
+                continue;
+            }
+
+            $withPassage++;
+            $accepted = RetrievalEval::accepted($case);
+            $this->assertCount(1, $accepted, "{$case->id} has a passage, so it accepts one article.");
+            $body = HelpArticleFile::fromPath(module_path('Support', HelpArticleFile::Directory."/{$accepted[0]}.md"))->body;
+
+            foreach ($passage as $text) {
+                $this->assertStringContainsString($text, $body, "{$case->id} has a text that {$accepted[0]} does not hold.");
+            }
+
+            $this->assertTrue(
+                array_any($chunker->chunk(CleanText::clean($body)), fn (ChunkData $chunk): bool => array_all($passage, fn (string $text): bool => str_contains($chunk->content, $text))),
+                "No chunk of {$accepted[0]} holds the passage of {$case->id}.",
+            );
+        }
+
+        $this->assertGreaterThanOrEqual(26, $withPassage);
     }
 
     #[Test]

@@ -18,9 +18,12 @@ use Modules\Support\Actions\RetrieveHelpArticles;
 use Modules\Support\Data\FoundHelpArticleChunkData;
 use Modules\Support\Enums\HelpArticleAudience;
 use Modules\Support\Evals\RetrievalEval;
+use Modules\Support\HelpArticles\Chunker;
+use Modules\Support\HelpArticles\FixedSizeChunker;
 use Modules\Support\Models\HelpArticle;
 use Modules\Support\Models\HelpArticleChunk;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
 /**
@@ -91,6 +94,54 @@ class RetrievalEvalTest extends TestCase
             ['slug' => 'refund-policy', 'position' => 0, 'similarity' => 0.928],
         ], $result->output->value['block'] ?? null);
         $this->assertSame(['refund-policy', 'ask-for-a-refund'], array_column($result->output->value['ranking'] ?? [], 'slug'));
+    }
+
+    #[Test]
+    public function a_passage_is_a_hit_when_one_chunk_of_the_block_holds_each_of_its_texts(): void
+    {
+        $this->article('a-refused-payment', [1, 0.1], attributes: ['body' => "| Code | What to do |\n|---|---|\n| `expired_card` | Add your new card. |"]);
+
+        $result = $this->runCase($this->case(['a-refused-payment'], passage: ['| Code | What to do |', 'Add your new card.']));
+
+        $this->assertTrue($result->passed());
+        $this->assertSame(['hit_at_1', 'hit_at_k', 'hit_passage'], $result->scores->pluck('name')->all());
+    }
+
+    #[Test]
+    public function a_passage_that_a_cut_divided_between_two_chunks_is_a_miss_and_names_the_texts_of_the_best_chunk(): void
+    {
+        $article = $this->article('a-refused-payment', [1, 0.1], attributes: ['body' => '| Code | What to do |']);
+        HelpArticleChunk::factory()->for($article, 'article')->at(1, '| `expired_card` | Add your new card. |')->withVector(FakeVectors::vector([1, 0.2]))->create();
+
+        $result = $this->runCase($this->case(['a-refused-payment'], passage: ['| Code | What to do |', '`expired_card`', 'Add your new card.']));
+
+        $this->assertTrue($result->score('hit_at_1')?->passed);
+        $this->assertFalse($result->score('hit_passage')?->passed);
+        $this->assertSame(['`expired_card`', 'Add your new card.'], $result->score('hit_passage')->output);
+    }
+
+    #[Test]
+    public function the_text_of_a_passage_in_a_different_article_is_a_miss(): void
+    {
+        $this->article('pay-an-unpaid-trip', [1, 0.1], attributes: ['body' => 'Add your new card.']);
+
+        $result = $this->runCase($this->case(['a-refused-payment'], passage: ['Add your new card.']));
+
+        $this->assertFalse($result->score('hit_passage')?->passed);
+        $this->assertSame([], $result->score('hit_passage')->output);
+    }
+
+    #[Test]
+    #[TestWith(['Add your new card.'])]
+    #[TestWith([[]])]
+    #[TestWith([['']])]
+    #[TestWith([[7]])]
+    public function a_passage_that_is_not_a_list_of_texts_is_not_valid(mixed $passage): void
+    {
+        $this->expectException(DatasetNotValidException::class);
+        $this->expectExceptionMessage('The case sara-how-to-pay has no list of texts in expected.passage.');
+
+        RetrievalEval::passage(new EvalCase('sara-how-to-pay', 'edge', [], ['articles' => ['a-refused-payment'], 'passage' => $passage]));
     }
 
     #[Test]
@@ -255,9 +306,9 @@ class RetrievalEvalTest extends TestCase
         $versions[] = $eval->instructionsVersion();
         config(['support.articles.context.max_tokens' => 3000]);
         $versions[] = $eval->instructionsVersion();
-        config(['support.articles.chunks.size' => 600]);
+        config(['support.articles.chunks.max_tokens' => 200]);
         $versions[] = $eval->instructionsVersion();
-        config(['support.articles.chunks.overlap' => 100]);
+        app()->bind(Chunker::class, fn (): FixedSizeChunker => new FixedSizeChunker(1000, 200));
         $versions[] = $eval->instructionsVersion();
         $article->forceFill(['content_hash' => hash('sha256', 'changed')])->save();
         $article->chunks()->update(['article_hash' => hash('sha256', 'changed')]);
@@ -317,10 +368,11 @@ class RetrievalEvalTest extends TestCase
 
     /**
      * @param  list<string>  $accepted
+     * @param  list<string>  $passage
      */
-    private function case(array $accepted, string $channel = 'user-app', string $group = 'answered'): EvalCase
+    private function case(array $accepted, string $channel = 'user-app', string $group = 'answered', array $passage = []): EvalCase
     {
-        return new EvalCase('sara-how-to-pay', 'edge', ['channel' => $channel, 'question' => self::QUESTION], ['articles' => $accepted], 'A note.', $group);
+        return new EvalCase('sara-how-to-pay', 'edge', ['channel' => $channel, 'question' => self::QUESTION], $passage === [] ? ['articles' => $accepted] : ['articles' => $accepted, 'passage' => $passage], 'A note.', $group);
     }
 
     /**
