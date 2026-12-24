@@ -10,6 +10,8 @@ use Modules\Ai\Exceptions\AiProviderUnavailableException;
 use Modules\Ai\Tests\Support\FakeVectors;
 use Modules\Support\Actions\IngestHelpArticle;
 use Modules\Support\Enums\HelpArticleAudience;
+use Modules\Support\HelpArticles\Chunker;
+use Modules\Support\HelpArticles\FixedSizeChunker;
 use Modules\Support\HelpArticles\HelpArticleFile;
 use Modules\Support\Models\HelpArticle;
 use Modules\Support\Models\HelpArticleChunk;
@@ -17,7 +19,7 @@ use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
 /**
- * The chunker has a size of 40 characters and an overlap of 10, so a body of three short sentences gives three chunks.
+ * The test binds the chunker that counts characters: it has a size of 40 characters and an overlap of 10, so a body of three short sentences gives three chunks.
  * The vectors are fixed directions (FakeVectors): one for each text of a chunk.
  */
 class IngestHelpArticleTest extends TestCase
@@ -33,7 +35,7 @@ class IngestHelpArticleTest extends TestCase
     {
         parent::setUp();
 
-        config(['support.articles.chunks.size' => 40, 'support.articles.chunks.overlap' => 10]);
+        $this->app->bind(Chunker::class, fn (): FixedSizeChunker => new FixedSizeChunker(40, 10));
         FakeVectors::fake([self::CHUNKS[0] => [1, 0], self::CHUNKS[1] => [0, 1], self::CHUNKS[2] => [0, 0, 1]]);
     }
 

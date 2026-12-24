@@ -63,3 +63,7 @@ The runs, on 2026-12-24, with `voyage-4`, 1,024 dimensions, and the question set
 - Each stored score of the eval `retrieval` before run 92 is a score of whole articles. Compare only runs of one version.
 - With 67 rows, PostgreSQL reads each chunk and does not use the HNSW index. When the table grows, read the plan of the query: an approximate index with a filter can return fewer rows than the limit.
 - The text of each article goes to VoyageAI in parts, also the admin policies.
+
+## Note (ADR 0038)
+
+Since Module 12, Lesson 2, the chunker of the container is `MarkdownChunker`, not `FixedSizeChunker`. It cuts between the blocks of the Markdown, and its chunks have no overlap. Its one setting is `support.articles.chunks.max_tokens`: the settings `size` and `overlap` are gone. `FixedSizeChunker` stays in the code for a comparison. The eval `retrieval` has the field `hit_passage`: one chunk of the block holds the texts that answer the question.

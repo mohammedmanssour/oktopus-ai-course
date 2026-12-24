@@ -15,10 +15,10 @@ use Modules\Support\Evals\RetrievalEval;
 /**
  * Measures the question set with each combination of three settings of the retrieval (ADR 0036): the minimum
  * similarity, the limit of the block, and its maximum tokens. For each combination, it runs each case of the eval
- * `retrieval` and prints one line: the hit rate at 1 and at k, the share of the questions with no article that get an
- * empty block, the mean size of the block, the mean count of its chunks and of their articles, and the chunks that did
- * not fit. The limit counts chunks (ADR 0037). The table is where the settings come
- * from: select the values, set them in the configuration, and run ai:eval retrieval to store the score of the
+ * `retrieval` and prints one line: the hit rate at 1 and at k, the hit rate of the passage (ADR 0038), the share of the
+ * questions with no article that get an empty block, the mean size of the block, the mean count of its chunks and of
+ * their articles, and the chunks that did not fit. The limit counts chunks (ADR 0037). The table is where the settings
+ * come from: select the values, set them in the configuration, and run ai:eval retrieval to store the score of the
  * selection.
  *
  * The columns hit_at_k and empty pull the minimum similarity in two directions. A low minimum puts the correct
@@ -33,10 +33,10 @@ use Modules\Support\Evals\RetrievalEval;
     {--limit=3,5,8 : The most chunks of the block to measure, separated by commas}
     {--max-tokens= : The most estimated tokens of the block to measure, separated by commas. Without it: the value of the configuration}
     {--group= : Only the cases of this group of the question set}')]
-#[Description('Measure the retrieval of the help articles on the question set, with each combination of the settings: the hit rate at 1 and at k, and the size of the block. A question that is not in the cache makes a paid request to the embedding provider.')]
+#[Description('Measure the retrieval of the help articles on the question set, with each combination of the settings: the hit rate at 1 and at k, the hit rate of the passage, and the size of the block. A question that is not in the cache makes a paid request to the embedding provider.')]
 class MeasureRetrievalCommand extends Command
 {
-    private const string Row = '%-14s  %5s  %10s  %-15s  %-15s  %-15s  %12s  %6s  %8s  %7s';
+    private const string Row = '%-14s  %5s  %10s  %-15s  %-15s  %-15s  %-15s  %12s  %6s  %8s  %7s';
 
     public function handle(Pricing $pricing): int
     {
@@ -74,7 +74,7 @@ class MeasureRetrievalCommand extends Command
             $group === null ? '' : sprintf(' of the group %s', $group),
             EmbedTexts::model(),
         ));
-        $this->line(sprintf(self::Row, 'Min similarity', 'Limit', 'Max tokens', 'hit_at_1', 'hit_at_k', 'empty', 'Block tokens', 'Chunks', 'Articles', 'Not fit'));
+        $this->line(sprintf(self::Row, 'Min similarity', 'Limit', 'Max tokens', 'hit_at_1', 'hit_at_k', 'hit_passage', 'empty', 'Block tokens', 'Chunks', 'Articles', 'Not fit'));
 
         try {
             foreach ($minimums as $minimum) {
@@ -117,7 +117,7 @@ class MeasureRetrievalCommand extends Command
     }
 
     /**
-     * One line of the table: the scores of the three fields, the mean estimated tokens of the block, the mean count
+     * One line of the table: the scores of the four fields, the mean estimated tokens of the block, the mean count
      * of its chunks and of the articles that they came from, and the sum of the chunks that did not fit.
      */
     private function row(float $minimum, int $limit, int $maximum, RunSummary $summary): string
@@ -133,6 +133,7 @@ class MeasureRetrievalCommand extends Command
             number_format($maximum),
             $this->score($scores['hit_at_1']),
             $this->score($scores['hit_at_k']),
+            $this->score($scores['hit_passage']),
             $this->score($scores['empty']),
             number_format(array_sum(array_map(fn (array $block): int => (int) ($block['block_tokens'] ?? 0), $blocks)) / $count),
             number_format(array_sum(array_map(fn (array $block): int => count($block['block'] ?? []), $blocks)) / $count, 1),

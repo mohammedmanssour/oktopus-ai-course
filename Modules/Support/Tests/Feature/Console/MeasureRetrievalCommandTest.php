@@ -61,14 +61,15 @@ class MeasureRetrievalCommandTest extends TestCase
     {
         $all = sprintf('%d/%d (100.0%%)', $this->withArticles, $this->withArticles);
         $empty = sprintf('%1$d/%1$d (100.0%%)', $this->cases - $this->withArticles);
+        $passage = $this->passages();
 
         $this->measure(['--min' => '0.20,0.40', '--limit' => '1,3'])
             ->expectsOutputToContain(sprintf('Question set %s: %d cases. Embedding model: voyage-4.', (new RetrievalEval)->dataset()->version, $this->cases))
-            ->expectsOutputToContain(sprintf('%-14s  %5s  %10s  %-15s  %-15s  %-15s  %12s  %6s  %8s  %7s', 'Min similarity', 'Limit', 'Max tokens', 'hit_at_1', 'hit_at_k', 'empty', 'Block tokens', 'Chunks', 'Articles', 'Not fit'))
-            ->expectsOutputToContain(sprintf('%-14s  %5s  %10s  %-15s  %-15s  %-15s', '0.20', 1, '2,500', $all, $all, $empty))
-            ->expectsOutputToContain(sprintf('%-14s  %5s  %10s  %-15s  %-15s  %-15s', '0.20', 3, '2,500', $all, $all, $empty))
-            ->expectsOutputToContain(sprintf('%-14s  %5s  %10s  %-15s  %-15s  %-15s', '0.40', 1, '2,500', $all, $all, $empty))
-            ->expectsOutputToContain(sprintf('%-14s  %5s  %10s  %-15s  %-15s  %-15s', '0.40', 3, '2,500', $all, $all, $empty))
+            ->expectsOutputToContain(sprintf('%-14s  %5s  %10s  %-15s  %-15s  %-15s  %-15s  %12s  %6s  %8s  %7s', 'Min similarity', 'Limit', 'Max tokens', 'hit_at_1', 'hit_at_k', 'hit_passage', 'empty', 'Block tokens', 'Chunks', 'Articles', 'Not fit'))
+            ->expectsOutputToContain(sprintf('%-14s  %5s  %10s  %-15s  %-15s  %-15s  %-15s', '0.20', 1, '2,500', $all, $all, $passage, $empty))
+            ->expectsOutputToContain(sprintf('%-14s  %5s  %10s  %-15s  %-15s  %-15s  %-15s', '0.20', 3, '2,500', $all, $all, $passage, $empty))
+            ->expectsOutputToContain(sprintf('%-14s  %5s  %10s  %-15s  %-15s  %-15s  %-15s', '0.40', 1, '2,500', $all, $all, $passage, $empty))
+            ->expectsOutputToContain(sprintf('%-14s  %5s  %10s  %-15s  %-15s  %-15s  %-15s', '0.40', 3, '2,500', $all, $all, $passage, $empty))
             ->expectsOutputToContain('Embedding tokens: 0. Cost: $0.00000000. The configuration: minimum 0.30, limit 3, maximum 2,500 tokens.')
             ->assertSuccessful();
     }
@@ -78,9 +79,10 @@ class MeasureRetrievalCommandTest extends TestCase
     {
         $none = sprintf('0/%d (0.0%%)', $this->withArticles);
         $empty = sprintf('%1$d/%1$d (100.0%%)', $this->cases - $this->withArticles);
+        $passage = $this->passages();
 
         $this->measure(['--min' => '0.30', '--limit' => '1', '--max-tokens' => '1'])
-            ->expectsOutputToContain(sprintf('%-14s  %5s  %10s  %-15s  %-15s  %-15s  %12s  %6s  %8s  %7s', '0.30', 1, '1', $none, $none, $empty, '0', '0.0', '0.0', $this->withArticles))
+            ->expectsOutputToContain(sprintf('%-14s  %5s  %10s  %-15s  %-15s  %-15s  %-15s  %12s  %6s  %8s  %7s', '0.30', 1, '1', $none, $none, $passage, $empty, '0', '0.0', '0.0', $this->withArticles))
             ->assertSuccessful();
     }
 
@@ -99,7 +101,7 @@ class MeasureRetrievalCommandTest extends TestCase
 
         $this->measure(['--min' => '0.30', '--limit' => '3', '--group' => 'answered'])
             ->expectsOutputToContain(sprintf(': %d cases of the group answered.', $answered))
-            ->expectsOutputToContain(sprintf('%-14s  %5s  %10s  %-15s  %-15s  %-15s', '0.30', 3, '2,500', "{$answered}/{$answered} (100.0%)", "{$answered}/{$answered} (100.0%)", '0/0 (-)'))
+            ->expectsOutputToContain(sprintf('%-14s  %5s  %10s  %-15s  %-15s  %-15s  %-15s', '0.30', 3, '2,500', "{$answered}/{$answered} (100.0%)", "{$answered}/{$answered} (100.0%)", $this->passages('answered'), '0/0 (-)'))
             ->assertSuccessful();
 
         $this->measure(['--group' => 'later'])
@@ -113,7 +115,7 @@ class MeasureRetrievalCommandTest extends TestCase
         $none = count((new RetrievalEval)->dataset()->inGroup('none'));
 
         $this->measure(['--min' => '0.30', '--limit' => '3', '--group' => 'none'])
-            ->expectsOutputToContain(sprintf('%-14s  %5s  %10s  %-15s  %-15s  %-15s  %12s  %6s  %8s  %7s', '0.30', 3, '2,500', '0/0 (-)', '0/0 (-)', "{$none}/{$none} (100.0%)", '0', '0.0', '0.0', 0))
+            ->expectsOutputToContain(sprintf('%-14s  %5s  %10s  %-15s  %-15s  %-15s  %-15s  %12s  %6s  %8s  %7s', '0.30', 3, '2,500', '0/0 (-)', '0/0 (-)', '0/0 (-)', "{$none}/{$none} (100.0%)", '0', '0.0', '0.0', 0))
             ->assertSuccessful();
     }
 
@@ -129,6 +131,17 @@ class MeasureRetrievalCommandTest extends TestCase
         $this->measure([$option => $value])
             ->expectsOutputToContain($error)
             ->assertFailed();
+    }
+
+    /**
+     * The score of the passage: the articles of this test have a body of the factory, so no chunk holds a passage.
+     */
+    private function passages(?string $group = null): string
+    {
+        $dataset = (new RetrievalEval)->dataset();
+        $cases = $group === null ? $dataset->cases : $dataset->inGroup($group);
+
+        return sprintf('0/%d (0.0%%)', count(array_filter($cases, fn ($case): bool => $case->scores('passage'))));
     }
 
     /**

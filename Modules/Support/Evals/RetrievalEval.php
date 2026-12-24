@@ -40,10 +40,15 @@ use Modules\Users\Enums\Channel;
  *   `support.articles.context.limit`. The maximum tokens can keep a chunk out of the block, so the hit at k is a hit
  *   of the prompt, not of the search. A hit says that the block has text of the correct article. It does not say
  *   that the block has the part of the article that answers the question.
+ * - `hit_passage`: one chunk of the block came from an accepted article and holds each text of the passage
+ *   (`expected.passage`, ADR 0038). A passage is the exact texts that a reader needs together, such as the name of a
+ *   column and a cell below it. A cut between the two fails the field. The label names no chunk, so it stays correct
+ *   when the chunker changes.
  * - `empty`: for a case that accepts no article, the block is empty. No article answers the question, so each
  *   chunk in the block is text that the model can use for a wrong answer, and tokens that the user pays for.
  *
- * A case scores `hit_at_1` and `hit_at_k` when it accepts an article, and `empty` when it accepts none.
+ * A case scores `hit_at_1` and `hit_at_k` when it accepts an article, `hit_passage` when it also has a passage, and
+ * `empty` when it accepts none.
  *
  * The run stores each chunk of the block with its slug, its position, and its similarity, the estimated tokens of the
  * block, and the chunks that did not fit. It also stores a ranking: a search of the 10 best articles with no minimum,
@@ -61,7 +66,7 @@ final class RetrievalEval implements AgentEval
     public const string DatasetPath = 'resources/evals/questions.json';
 
     /** @var list<string> */
-    public const array Fields = ['hit_at_1', 'hit_at_k', 'empty'];
+    public const array Fields = ['hit_at_1', 'hit_at_k', 'hit_passage', 'empty'];
 
     /**
      * The groups of the question set. Read the score of each group alone: a score of the whole set hides the group
@@ -144,7 +149,7 @@ final class RetrievalEval implements AgentEval
     }
 
     /**
-     * @throws DatasetNotValidException when the case has no known channel, no question, or no list of articles
+     * @throws DatasetNotValidException when the case has no known channel, no question, no list of articles, or a passage that is not a list of texts
      */
     public function run(EvalCase $case, ?string $model): CaseResult
     {
@@ -187,6 +192,7 @@ final class RetrievalEval implements AgentEval
         $checks = $accepted === [] ? [Check::equal('empty', [], $slugs)] : [
             Check::includesOneOf('hit_at_1', $accepted, array_slice($slugs, 0, 1)),
             Check::includesOneOf('hit_at_k', $accepted, $slugs),
+            ...self::passageCheck($case, $accepted, $block->chunks),
         ];
 
         return CaseResult::scored($case->id, [
@@ -244,6 +250,57 @@ final class RetrievalEval implements AgentEval
         }
 
         return array_map(strval(...), $articles);
+    }
+
+    /**
+     * The passage of the case: the exact texts of an accepted article that one chunk must hold together. An empty
+     * list: the case has no passage.
+     *
+     * @return list<string>
+     *
+     * @throws DatasetNotValidException when the passage is not a list of texts, or it is empty
+     */
+    public static function passage(EvalCase $case): array
+    {
+        if (! $case->scores('passage')) {
+            return [];
+        }
+
+        $passage = $case->expected['passage'];
+
+        if (! is_array($passage) || ! array_is_list($passage) || $passage === [] || array_filter($passage, fn (mixed $text): bool => ! is_string($text) || $text === '') !== []) {
+            throw new DatasetNotValidException("The case {$case->id} has no list of texts in expected.passage.");
+        }
+
+        return $passage;
+    }
+
+    /**
+     * The check of the passage, or none when the case has no passage. The actual value is the texts that the best
+     * chunk holds, so a failure shows which text is missing.
+     *
+     * @param  list<string>  $accepted
+     * @param  list<FoundHelpArticleChunkData>  $chunks
+     * @return list<Check>
+     */
+    private static function passageCheck(EvalCase $case, array $accepted, array $chunks): array
+    {
+        $passage = self::passage($case);
+
+        if ($passage === []) {
+            return [];
+        }
+
+        $best = Check::containsAll('hit_passage', $passage, '');
+
+        foreach ($chunks as $found) {
+            if (in_array($found->chunk->article->slug, $accepted, true)) {
+                $check = Check::containsAll('hit_passage', $passage, $found->chunk->content);
+                $best = count($check->actual) > count($best->actual) ? $check : $best;
+            }
+        }
+
+        return [$best];
     }
 
     /**

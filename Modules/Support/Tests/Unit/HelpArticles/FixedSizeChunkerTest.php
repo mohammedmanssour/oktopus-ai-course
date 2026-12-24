@@ -5,7 +5,6 @@ namespace Modules\Support\Tests\Unit\HelpArticles;
 use Illuminate\Support\Facades\File;
 use InvalidArgumentException;
 use Modules\Support\Data\ChunkData;
-use Modules\Support\HelpArticles\Chunker;
 use Modules\Support\HelpArticles\FixedSizeChunker;
 use Modules\Support\HelpArticles\HelpArticleFile;
 use PHPUnit\Framework\Attributes\Test;
@@ -100,17 +99,6 @@ class FixedSizeChunkerTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
 
         new FixedSizeChunker($size, $overlap);
-    }
-
-    #[Test]
-    public function the_container_gives_the_chunker_with_the_settings_of_the_configuration(): void
-    {
-        config(['support.articles.chunks.size' => 600, 'support.articles.chunks.overlap' => 100]);
-
-        $chunker = app(Chunker::class);
-
-        $this->assertInstanceOf(FixedSizeChunker::class, $chunker);
-        $this->assertSame(['chunker' => 'fixed-size', 'size' => 600, 'overlap' => 100], $chunker->settings());
     }
 
     /**

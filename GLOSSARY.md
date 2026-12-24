@@ -336,6 +336,10 @@ _Avoid_: Citation, reference, link (for this meaning)
 The eval dataset of the retrieval: questions in the words of a user, each in one app, with the help articles that answer it. A person writes the label of a question before the search runs, with a note that gives the reason. It is in version control and has a version, and the eval `retrieval` and the eval `answers` read it.
 _Avoid_: Golden set, test queries, benchmark
 
+**Passage**:
+The exact texts of a help article that one chunk must hold together to answer a question of the question set, such as the name of a column and a cell below it. It is a part of the label of a question. It names no chunk, so it stays correct when the chunker changes.
+_Avoid_: Snippet, quote, expected chunk
+
 **Hit rate**:
 The share of the questions of a question set whose block has a chunk of an accepted article. The hit rate at 1 counts only the nearest chunk of the block. The hit rate at k counts each chunk of the block, where k is the most chunks of the block. It is a score of the retrieval only, with no text model.
 _Avoid_: Accuracy, recall (for this meaning)

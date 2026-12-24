@@ -10,6 +10,7 @@ use Laravel\Ai\Contracts\ConversationStore;
 use Modules\Ai\Evals\EvalRegistry;
 use Modules\Support\Console\ConversationCommand;
 use Modules\Support\Console\DraftSetCommand;
+use Modules\Support\Console\HelpArticleChunksCommand;
 use Modules\Support\Console\HelpArticlesStatusCommand;
 use Modules\Support\Console\ImportHelpArticlesCommand;
 use Modules\Support\Console\IngestHelpArticlesCommand;
@@ -24,7 +25,7 @@ use Modules\Support\Evals\ConversationEval;
 use Modules\Support\Evals\RetrievalEval;
 use Modules\Support\Evals\TriageEval;
 use Modules\Support\HelpArticles\Chunker;
-use Modules\Support\HelpArticles\FixedSizeChunker;
+use Modules\Support\HelpArticles\MarkdownChunker;
 use Modules\Support\Jobs\IngestHelpArticleJob;
 
 /**
@@ -50,7 +51,7 @@ class SupportServiceProvider extends ServiceProvider
         $this->limitArticleIngestions();
 
         if ($this->app->runningInConsole()) {
-            $this->commands([ConversationCommand::class, DraftSetCommand::class, HelpArticlesStatusCommand::class, ImportHelpArticlesCommand::class, IngestHelpArticlesCommand::class, MeasureRetrievalCommand::class, PruneConversationsCommand::class, SearchHelpArticlesCommand::class, TriageCommand::class]);
+            $this->commands([ConversationCommand::class, DraftSetCommand::class, HelpArticleChunksCommand::class, HelpArticlesStatusCommand::class, ImportHelpArticlesCommand::class, IngestHelpArticlesCommand::class, MeasureRetrievalCommand::class, PruneConversationsCommand::class, SearchHelpArticlesCommand::class, TriageCommand::class]);
             $this->app->make(EvalRegistry::class)->register(TriageEval::class);
             $this->app->make(EvalRegistry::class)->register(AssistantEval::class);
             $this->app->make(EvalRegistry::class)->register(ConversationEval::class);
@@ -68,10 +69,9 @@ class SupportServiceProvider extends ServiceProvider
         $this->app->singleton(ConversationStore::class, fn (): SupportConversationStore => new SupportConversationStore(config('ai.conversations.connection')));
         $this->app->alias(ConversationStore::class, SupportConversationStore::class);
 
-        // The chunker of the help articles (ADR 0037). IngestHelpArticle and the retrieval eval get it from here.
-        $this->app->bind(Chunker::class, fn (): FixedSizeChunker => new FixedSizeChunker(
-            (int) config('support.articles.chunks.size'),
-            (int) config('support.articles.chunks.overlap'),
+        // The chunker of the help articles (ADR 0038). IngestHelpArticle and the retrieval eval get it from here.
+        $this->app->bind(Chunker::class, fn (): MarkdownChunker => new MarkdownChunker(
+            (int) config('support.articles.chunks.max_tokens'),
         ));
     }
 
