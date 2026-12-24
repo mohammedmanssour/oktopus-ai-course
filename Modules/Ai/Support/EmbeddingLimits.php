@@ -59,4 +59,33 @@ final class EmbeddingLimits
     {
         return self::maxTokensOf($text) <= $this->maxTextTokens;
     }
+
+    /**
+     * The texts divided into requests, in their sequence: each request is below the most texts and the most tokens of
+     * one request.
+     *
+     * @param  list<string>  $texts
+     * @return list<non-empty-list<string>>
+     */
+    public function requests(array $texts): array
+    {
+        $requests = [];
+        $request = [];
+        $tokens = 0;
+
+        foreach ($texts as $text) {
+            $size = self::maxTokensOf($text);
+
+            if ($request !== [] && (count($request) === $this->maxRequestTexts || $tokens + $size > $this->maxRequestTokens)) {
+                $requests[] = $request;
+                $request = [];
+                $tokens = 0;
+            }
+
+            $request[] = $text;
+            $tokens += $size;
+        }
+
+        return $request === [] ? $requests : [...$requests, $request];
+    }
 }

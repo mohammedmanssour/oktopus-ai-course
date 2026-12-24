@@ -11,8 +11,16 @@ use Modules\Ai\Evals\EvalCase;
 use Modules\Ai\Evals\EvalRunner;
 use Modules\Ai\Evals\FieldScore;
 use Modules\Ai\Evals\RunSummary;
+use Modules\Ai\Exceptions\AiProviderTimeoutException;
+use Modules\Ai\Exceptions\AiProviderUnavailableException;
 use Modules\Ai\Support\Pricing;
+use Modules\Support\Actions\SearchHelpArticleChunks;
 use Modules\Support\Evals\RetrievalEval;
+use Modules\Support\Evals\SearchChunksInMemory;
+use Modules\Support\HelpArticles\Chunker;
+use Modules\Support\HelpArticles\FixedSizeChunker;
+use Modules\Support\HelpArticles\MarkdownChunker;
+use Modules\Support\Models\HelpArticleChunk;
 
 /**
  * Measures the question set with each combination of three settings of the retrieval (ADR 0036): the minimum
@@ -26,19 +34,28 @@ use Modules\Support\Evals\RetrievalEval;
  * The columns hit_at_k and empty pull the minimum similarity in two directions. A low minimum puts the correct
  * article in more blocks, and it also puts a near article in the block of a question that no article answers.
  *
- * The command stores nothing, and it changes the configuration only for its own process. Each question makes one
+ * With --chunk-max, --chunk-min, or --chunker, the command measures a chunk size (ADR 0039). For each pair of a maximum
+ * and a minimum, it divides the articles again and embeds the chunks into an index in memory (SearchChunksInMemory). The
+ * column "Index" names the chunker, and "In index" counts its chunks. Without these options, the index is the table that
+ * the assistant reads.
+ *
+ * The command writes no row, and it changes the configuration only for its own process. Each question makes one
  * embedding request at most: the first combination embeds it, and each other combination reads its vector from the
- * cache. So a table of nine combinations costs one run of the eval.
+ * cache. So a table of nine combinations costs one run of the eval. Each index in memory costs one embedding of all
+ * articles more.
  */
 #[Signature('support:articles:measure
     {--min=0.20,0.30,0.40 : The minimum similarities to measure, separated by commas}
     {--limit=3,5,8 : The most chunks of the block to measure, separated by commas}
     {--max-tokens= : The most estimated tokens of the block to measure, separated by commas. Without it: the value of the configuration}
+    {--chunk-max= : The most estimated tokens of a chunk to measure, separated by commas. Without it: the value of the configuration}
+    {--chunk-min= : The fewest estimated tokens of a chunk to measure, separated by commas. Without it: the value of the configuration}
+    {--chunker= : markdown, or fixed for chunks of 1,000 characters with an overlap of 200. Without it, and without a chunk size: the chunks in the table}
     {--group= : Only the cases of this group of the question set}')]
-#[Description('Measure the retrieval of the help articles on the question set, with each combination of the settings: the hit rate at 1 and at k, the hit rate of the passage, and the size of the block. A question that is not in the cache makes a paid request to the embedding provider.')]
+#[Description('Measure the retrieval of the help articles on the question set, with each combination of the settings: the hit rate at 1 and at k, the hit rate of the passage, and the size of the block. A question that is not in the cache makes a paid request to the embedding provider, and each chunk size embeds all articles.')]
 class MeasureRetrievalCommand extends Command
 {
-    private const string Row = '%-14s  %5s  %10s  %-15s  %-15s  %-15s  %-15s  %12s  %6s  %8s  %7s';
+    private const string Row = '%-19s  %8s  %-14s  %5s  %10s  %-15s  %-15s  %-15s  %-15s  %12s  %6s  %8s  %7s';
 
     public function handle(Pricing $pricing, EvalRunner $runner): int
     {
@@ -51,7 +68,9 @@ class MeasureRetrievalCommand extends Command
             default => $this->numbers('max-tokens', fn (float $value): bool => $value >= 1 && floor($value) === $value, 'Each maximum must be a whole number of tokens above zero.'),
         };
 
-        if ($minimums === null || $limits === null || $maxima === null) {
+        $chunkers = $maxima === null ? null : $this->chunkers();
+
+        if ($minimums === null || $limits === null || $maxima === null || $chunkers === null) {
             return self::INVALID;
         }
 
@@ -76,34 +95,44 @@ class MeasureRetrievalCommand extends Command
             $group === null ? '' : sprintf(' of the group %s', $group),
             EmbedTexts::model(),
         ));
-        $this->line(sprintf(self::Row, 'Min similarity', 'Limit', 'Max tokens', 'hit_at_1', 'hit_at_k', 'hit_passage', 'empty', 'Block tokens', 'Chunks', 'Articles', 'Not fit'));
+        $this->line(sprintf(self::Row, 'Index', 'In index', 'Min similarity', 'Limit', 'Max tokens', 'hit_at_1', 'hit_at_k', 'hit_passage', 'empty', 'Block tokens', 'Chunks', 'Articles', 'Not fit'));
 
         try {
-            foreach ($minimums as $minimum) {
-                foreach ($limits as $limit) {
-                    foreach ($maxima as $maximum) {
-                        config([
-                            'support.articles.search.min_similarity' => $minimum,
-                            'support.articles.context.limit' => (int) $limit,
-                            'support.articles.context.max_tokens' => (int) $maximum,
-                        ]);
+            foreach ($chunkers as $name => $chunker) {
+                [$inIndex, $embedded] = $this->useIndexOf($chunker);
+                $tokens += $embedded;
 
-                        $results = array_map(fn (EvalCase $case): CaseResult => $runner->runCase($eval, $case, $eval->model(null)), $cases);
-                        $tokens += array_sum(array_map(fn (CaseResult $result): int => $result->output->inputTokens, $results));
-                        $error = array_values(array_filter($results, fn (CaseResult $result): bool => $result->output->error !== null))[0] ?? null;
+                foreach ($minimums as $minimum) {
+                    foreach ($limits as $limit) {
+                        foreach ($maxima as $maximum) {
+                            config([
+                                'support.articles.search.min_similarity' => $minimum,
+                                'support.articles.context.limit' => (int) $limit,
+                                'support.articles.context.max_tokens' => (int) $maximum,
+                            ]);
 
-                        if ($error !== null) {
-                            $this->error(sprintf('%s: %s The table stops here.', $error->case->id, $error->output->error));
+                            $results = array_map(fn (EvalCase $case): CaseResult => $runner->runCase($eval, $case, $eval->model(null)), $cases);
+                            $tokens += array_sum(array_map(fn (CaseResult $result): int => $result->output->inputTokens, $results));
+                            $error = array_values(array_filter($results, fn (CaseResult $result): bool => $result->output->error !== null))[0] ?? null;
 
-                            return self::FAILURE;
+                            if ($error !== null) {
+                                $this->error(sprintf('%s: %s The table stops here.', $error->case->id, $error->output->error));
+
+                                return self::FAILURE;
+                            }
+
+                            $this->line($this->row($name, $inIndex, $minimum, (int) $limit, (int) $maximum, new RunSummary($eval->scorers(), $results)));
                         }
-
-                        $this->line($this->row($minimum, (int) $limit, (int) $maximum, new RunSummary($eval->scorers(), $results)));
                     }
                 }
             }
+        } catch (AiProviderUnavailableException|AiProviderTimeoutException $exception) {
+            $this->error(sprintf('The embedding request of the chunks failed: %s The table stops here.', $exception->getPrevious()?->getMessage() ?? $exception->getMessage()));
+
+            return self::FAILURE;
         } finally {
             config(['support.articles' => $settings]);
+            $this->laravel->offsetUnset(SearchHelpArticleChunks::class);
         }
 
         $this->line(sprintf(
@@ -119,10 +148,10 @@ class MeasureRetrievalCommand extends Command
     }
 
     /**
-     * One line of the table: the scores of the four fields, the mean estimated tokens of the block, the mean count
+     * One line of the table: the index and the count of its chunks, the scores of the four fields, the mean estimated tokens of the block, the mean count
      * of its chunks and of the articles that they came from, and the sum of the chunks that did not fit.
      */
-    private function row(float $minimum, int $limit, int $maximum, RunSummary $summary): string
+    private function row(string $index, int $inIndex, float $minimum, int $limit, int $maximum, RunSummary $summary): string
     {
         $scores = $summary->fieldScores()->keyBy('field');
         $blocks = array_map(fn (CaseResult $result): array => $result->output->value ?? [], $summary->results->all());
@@ -130,6 +159,8 @@ class MeasureRetrievalCommand extends Command
 
         return sprintf(
             self::Row,
+            $index,
+            number_format($inIndex),
             number_format($minimum, 2),
             $limit,
             number_format($maximum),
@@ -142,6 +173,73 @@ class MeasureRetrievalCommand extends Command
             number_format(array_sum(array_map(fn (array $block): int => count(array_unique(array_column($block['block'] ?? [], 'slug'))), $blocks)) / $count, 1),
             array_sum(array_map(fn (array $block): int => (int) ($block['not_fit'] ?? 0), $blocks)),
         );
+    }
+
+    /**
+     * The chunkers to measure, by the name of their index in the table. A null is the index of the table
+     * `help_article_chunks`. The result is null, with an error, when an option is not valid.
+     *
+     * @return ?array<string, ?Chunker>
+     */
+    private function chunkers(): ?array
+    {
+        $chunker = $this->option('chunker');
+        $hasSize = $this->option('chunk-max') !== null || $this->option('chunk-min') !== null;
+
+        if (! in_array($chunker, [null, 'markdown', 'fixed'], true) || ($chunker === 'fixed' && $hasSize)) {
+            $this->error('The chunker is markdown or fixed, and the fixed chunker takes no --chunk-max and no --chunk-min.');
+
+            return null;
+        }
+
+        if ($chunker === 'fixed') {
+            return ['fixed 1000/200' => new FixedSizeChunker(1000, 200)];
+        }
+
+        if ($chunker === null && ! $hasSize) {
+            return ['table' => null];
+        }
+
+        $maxima = $this->option('chunk-max') === null
+            ? [(float) config('support.articles.chunks.max_tokens')]
+            : $this->numbers('chunk-max', fn (float $value): bool => $value >= 1 && floor($value) === $value, 'Each maximum of a chunk must be a whole number of tokens above zero.');
+        $minima = match (true) {
+            $maxima === null => null,
+            $this->option('chunk-min') === null => [min((float) config('support.articles.chunks.min_tokens'), ...$maxima)],
+            default => $this->numbers('chunk-min', fn (float $value): bool => $value >= 0 && $value <= min($maxima) && floor($value) === $value, 'Each minimum of a chunk must be a whole number of tokens from 0 to the smallest maximum.'),
+        };
+
+        if ($maxima === null || $minima === null) {
+            return null;
+        }
+
+        $chunkers = [];
+
+        foreach ($maxima as $maximum) {
+            foreach ($minima as $minimum) {
+                $chunkers[sprintf('markdown %d/%d', $maximum, $minimum)] = new MarkdownChunker((int) $maximum, (int) $minimum);
+            }
+        }
+
+        return $chunkers;
+    }
+
+    /**
+     * Makes each search of this process read the index of the chunker, and gives the count of its chunks and the
+     * tokens that their vectors cost.
+     *
+     * @return array{int, int}
+     */
+    private function useIndexOf(?Chunker $chunker): array
+    {
+        if ($chunker === null) {
+            return [HelpArticleChunk::query()->searchable()->count(), 0];
+        }
+
+        $index = SearchChunksInMemory::of($chunker);
+        $this->laravel->instance(SearchHelpArticleChunks::class, $index);
+
+        return [count($index->chunks), $index->tokens];
     }
 
     /**
@@ -158,7 +256,7 @@ class MeasureRetrievalCommand extends Command
      * The numbers of a list option, or null with an error when one of them is not valid.
      *
      * @param  callable(float): bool  $valid
-     * @return ?list<float>
+     * @return ?non-empty-list<float>
      */
     private function numbers(string $option, callable $valid, string $error): ?array
     {

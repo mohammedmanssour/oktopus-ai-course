@@ -91,7 +91,7 @@ class IngestHelpArticleJobTest extends TestCase
     {
         $article = HelpArticle::factory()->create(['body' => 'Open the trip in the app.']);
         $other = HelpArticle::factory()->create(['body' => 'Select a card.']);
-        FakeVectors::fake(['Open the trip in the app.' => [1, 0]]);
+        FakeVectors::fake(["Pay for an unpaid trip\n\nOpen the trip in the app." => [1, 0]]);
 
         IngestHelpArticleJob::dispatch($article->id);
 
@@ -105,7 +105,7 @@ class IngestHelpArticleJobTest extends TestCase
         $article = HelpArticle::factory()->create(['body' => 'Open the trip in the app.']);
         $job = new IngestHelpArticleJob($article->id);
         $article->update(['body' => 'Open the trip, and tap Pay.']);
-        FakeVectors::fake(['Open the trip, and tap Pay.' => [1, 0]]);
+        FakeVectors::fake(["Pay for an unpaid trip\n\nOpen the trip, and tap Pay." => [1, 0]]);
 
         $job->handle();
 

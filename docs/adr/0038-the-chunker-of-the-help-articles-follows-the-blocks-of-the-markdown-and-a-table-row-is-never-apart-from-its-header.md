@@ -47,3 +47,7 @@ The runs, on 2026-12-24, with `voyage-4`, the question set of 95 questions, the 
 - One row of a table with its header, or one word, can be above the maximum. The chunker does not cut them.
 - The chunks of a divided section after the first one do not hold the heading. Module 12, Lesson 3 adds the title and the heading to each chunk.
 - Each stored score of the eval `retrieval` before this change has a different version: the version holds the name and the settings of the chunker.
+
+## Note (ADR 0039)
+
+Since Module 12, Lesson 3, `MarkdownChunker` also has a minimum size, and each chunk is embedded with a context header. `support:articles:status` now sees that chunks came from an old chunker, so `support:articles:ingest` needs no `--all` after a change of its settings.

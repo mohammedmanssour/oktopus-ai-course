@@ -20,6 +20,7 @@ class HelpArticleChunksCommandTest extends TestCase
     {
         parent::setUp();
 
+        config(['support.articles.chunks.max_tokens' => 400, 'support.articles.chunks.min_tokens' => 0]);
         Embeddings::fake()->preventStrayEmbeddings();
         HelpArticle::factory()->create(['slug' => 'pay-an-unpaid-trip', 'body' => "Pay the trip.\n\n## Steps\n\n1. Open the trip.\n2. Tap <info>Pay</info>."]);
     }
@@ -30,8 +31,9 @@ class HelpArticleChunksCommandTest extends TestCase
         $this->assertSame(0, Artisan::call('support:articles:chunks', ['slug' => 'pay-an-unpaid-trip']));
 
         $output = Artisan::output();
-        $this->assertStringContainsString('Chunker: {"chunker":"markdown","max_tokens":400}', $output);
-        $this->assertMatchesRegularExpression('/--- pay-an-unpaid-trip#0: \d+ estimated tokens ---\nPay the trip\./', $output);
+        $this->assertStringContainsString('Chunker: {"chunker":"markdown","max_tokens":400,"min_tokens":0}', $output);
+        $this->assertMatchesRegularExpression('/--- pay-an-unpaid-trip#0: \d+ estimated tokens\. Context header: Pay for an unpaid trip ---\nPay the trip\./', $output);
+        $this->assertStringContainsString('Context header: Pay for an unpaid trip > Steps ---', $output);
         $this->assertStringContainsString("## Steps\n\n1. Open the trip.\n2. Tap <info>Pay</info>.", $output);
         $this->assertSame(0, HelpArticleChunk::query()->count());
     }

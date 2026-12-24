@@ -19,6 +19,7 @@ use Modules\Support\Data\FoundHelpArticleChunkData;
 use Modules\Support\Enums\HelpArticleAudience;
 use Modules\Support\Evals\RetrievalEval;
 use Modules\Support\HelpArticles\Chunker;
+use Modules\Support\HelpArticles\ChunkerVersion;
 use Modules\Support\HelpArticles\FixedSizeChunker;
 use Modules\Support\Models\HelpArticle;
 use Modules\Support\Models\HelpArticleChunk;
@@ -311,7 +312,7 @@ class RetrievalEvalTest extends TestCase
         app()->bind(Chunker::class, fn (): FixedSizeChunker => new FixedSizeChunker(1000, 200));
         $versions[] = $eval->instructionsVersion();
         $article->forceFill(['content_hash' => hash('sha256', 'changed')])->save();
-        $article->chunks()->update(['article_hash' => hash('sha256', 'changed')]);
+        $article->chunks()->update(['article_hash' => hash('sha256', 'changed'), 'chunker' => ChunkerVersion::current()]);
         $versions[] = $eval->instructionsVersion();
 
         $this->assertCount(7, array_unique($versions));

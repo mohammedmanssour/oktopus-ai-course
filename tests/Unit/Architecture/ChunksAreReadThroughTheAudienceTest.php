@@ -11,7 +11,8 @@ use PHPUnit\Framework\TestCase;
  * an admin policy in the prompt of a rider. So the test permits a query of chunks in two lists of classes only:
  *
  * - The classes that read chunks for a user. Each one must call the scope readableIn().
- * - The classes that have no user: the ingestion, which writes the chunks, and the status command, which counts them.
+ * - The classes that have no user: the ingestion, which writes the chunks, and the status command and the measure
+ *   command, which count them.
  *
  * A query of chunks is a static call on the model HelpArticleChunk, or a call of the relation chunks() of an article.
  * A new class that reads chunks fails this test until it is in one of the two lists.
@@ -27,6 +28,7 @@ class ChunksAreReadThroughTheAudienceTest extends TestCase
     private const array HaveNoUser = [
         'Modules/Support/Actions/IngestHelpArticle.php',
         'Modules/Support/Console/HelpArticlesStatusCommand.php',
+        'Modules/Support/Console/MeasureRetrievalCommand.php',
     ];
 
     #[Test]

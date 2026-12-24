@@ -82,11 +82,14 @@ class HelpArticleTest extends TestCase
         $otherModel = HelpArticle::factory()->withChunk($vector)->create(['slug' => 'other-model']);
         $oldText = HelpArticle::factory()->withChunk($vector)->create(['slug' => 'old-text']);
 
+        $otherSize = HelpArticle::factory()->withChunk($vector)->create(['slug' => 'other-size']);
+
+        $otherSize->chunks()->update(['chunker' => 'chunker=markdown max_tokens=1 min_tokens=0']);
         $otherModel->chunks()->update(['embedding_model' => 'voyage-3.5']);
         $oldText->update(['content_hash' => HelpArticleFile::hash($oldText->title, $oldText->audience, 'A new body.'), 'body' => 'A new body.']);
 
         $this->assertSame(['current'], HelpArticle::query()->withCurrentChunks()->orderBy('slug')->pluck('slug')->all());
-        $this->assertSame(['no-chunk', 'old-text', 'other-model'], HelpArticle::query()->withoutCurrentChunks()->orderBy('slug')->pluck('slug')->all());
+        $this->assertSame(['no-chunk', 'old-text', 'other-model', 'other-size'], HelpArticle::query()->withoutCurrentChunks()->orderBy('slug')->pluck('slug')->all());
     }
 
     #[Test]

@@ -36,11 +36,11 @@ trait MakesHelpArticles
     /**
      * One found chunk that is in no table, with its article. Two chunks of one article need the same article id.
      */
-    protected function foundChunk(string $slug, string $content, int $position = 0, float $similarity = 0.5, string $title = 'Settle an unpaid trip', ?int $articleId = null): FoundHelpArticleChunkData
+    protected function foundChunk(string $slug, string $content, int $position = 0, float $similarity = 0.5, string $title = 'Settle an unpaid trip', ?int $articleId = null, ?string $heading = null, int $section = 0): FoundHelpArticleChunkData
     {
         $articleId ??= crc32($slug);
         $article = HelpArticle::factory()->make(['slug' => $slug, 'title' => $title, 'body' => $content])->forceFill(['id' => $articleId]);
-        $chunk = (new HelpArticleChunk)->forceFill(['help_article_id' => $articleId, 'position' => $position, 'content' => $content, 'audience' => $article->audience]);
+        $chunk = (new HelpArticleChunk)->forceFill(['help_article_id' => $articleId, 'position' => $position, 'content' => $content, 'audience' => $article->audience, 'heading' => $heading, 'section_position' => $section]);
 
         return FoundHelpArticleChunkData::fromArray(['chunk' => $chunk->setRelation('article', $article), 'similarity' => $similarity]);
     }

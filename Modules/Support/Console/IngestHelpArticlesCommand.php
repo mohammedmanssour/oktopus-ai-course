@@ -18,8 +18,9 @@ use Modules\Support\Models\HelpArticle;
  * - With no argument: each article that has no current chunks. Run it one time after the first import of a new
  *   database: the seeder makes no paid request.
  * - With a slug: that article, also when its chunks are current.
- * - With --all: each article again. Use it after a change of the chunker or of its settings, and after a change
- *   of the embedding model.
+ * - With --all: each article again. Use it after a change of the text that is embedded, such as the context header
+ *   (ChunkData::textToEmbed()). A change of the chunker, of its settings, or of the embedding model does not need it:
+ *   each article then has no current chunks.
  */
 #[Signature('support:articles:ingest
     {slug? : The slug of one help article. Without it: each article that has no current chunks}

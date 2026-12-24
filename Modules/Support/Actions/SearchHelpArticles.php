@@ -49,6 +49,7 @@ class SearchHelpArticles
         foreach ($found->chunks as $chunk) {
             $articles[$chunk->chunk->help_article_id] ??= FoundHelpArticleData::fromArray([
                 'article' => $chunk->chunk->article,
+                'chunk' => $chunk->chunk,
                 'similarity' => $chunk->similarity,
             ]);
         }

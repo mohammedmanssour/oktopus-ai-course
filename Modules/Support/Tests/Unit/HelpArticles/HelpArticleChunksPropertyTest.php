@@ -48,6 +48,25 @@ class HelpArticleChunksPropertyTest extends TestCase
         }
     }
 
+    /**
+     * A search result opens an article at the anchor of a section, so two sections of one article with the same heading
+     * would open the first one.
+     */
+    #[Test]
+    #[DataProvider('articles')]
+    public function each_section_of_an_article_has_its_own_anchor(string $path): void
+    {
+        $chunks = (new MarkdownChunker(400))->chunk(CleanText::clean(HelpArticleFile::fromPath($path)->body));
+        $anchors = [];
+
+        foreach ($chunks as $chunk) {
+            $this->assertSame($chunk->heading === null, $chunk->anchor === null, "The heading \"{$chunk->heading}\" gives no anchor.");
+            $anchors[$chunk->section_position] = $chunk->anchor;
+        }
+
+        $this->assertSame($anchors, array_unique($anchors));
+    }
+
     #[Test]
     public function the_count_of_the_cuts_finds_the_cuts_of_the_fixed_size_chunker(): void
     {

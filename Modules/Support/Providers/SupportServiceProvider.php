@@ -72,6 +72,7 @@ class SupportServiceProvider extends ServiceProvider
         // The chunker of the help articles (ADR 0038). IngestHelpArticle and the retrieval eval get it from here.
         $this->app->bind(Chunker::class, fn (): MarkdownChunker => new MarkdownChunker(
             (int) config('support.articles.chunks.max_tokens'),
+            (int) config('support.articles.chunks.min_tokens'),
         ));
     }
 

@@ -50,7 +50,7 @@ class HelpArticleChunksCommand extends Command
         if ($slug !== null) {
             foreach ($chunker->chunk(CleanText::clean($articles->sole()->body)) as $chunk) {
                 $this->newLine();
-                $this->line(sprintf('--- %s#%d: %d estimated tokens ---', $slug, $chunk->position, MarkdownChunker::tokens($chunk->content)));
+                $this->line(sprintf('--- %s#%d: %d estimated tokens. Context header: %s ---', $slug, $chunk->position, MarkdownChunker::tokens($chunk->content), $chunk->contextHeader($articles->sole()->title)));
                 $this->getOutput()->writeln($chunk->content, $this->getOutput()::OUTPUT_RAW);
             }
 

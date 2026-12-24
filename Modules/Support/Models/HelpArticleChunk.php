@@ -12,6 +12,7 @@ use Illuminate\Support\Carbon;
 use Modules\Ai\Actions\EmbedTexts;
 use Modules\Support\database\factories\HelpArticleChunkFactory;
 use Modules\Support\Enums\HelpArticleAudience;
+use Modules\Support\HelpArticles\ChunkerVersion;
 use Modules\Users\Enums\Channel;
 
 /**
@@ -24,9 +25,13 @@ use Modules\Users\Enums\Channel;
  * @property int $position the place of the chunk in its article, from 0
  * @property string $content the text of the chunk, as it goes into a prompt
  * @property HelpArticleAudience $audience a copy of the audience of the article
- * @property list<float> $embedding the vector of the content
+ * @property list<float> $embedding the vector of the context header and the content (ChunkData::textToEmbed())
  * @property string $embedding_model the embedding model that made the vector
  * @property string $article_hash the content hash of the article that the chunk came from
+ * @property ?string $heading the heading of the section where the chunk starts, or null before the first heading
+ * @property ?string $anchor the name of that section in a link
+ * @property int $section_position the place of that section in the article, from 0
+ * @property string $chunker the name and the settings of the chunker that made the chunk (ChunkerVersion)
  * @property ?Carbon $created_at
  * @property ?Carbon $updated_at
  * @property-read HelpArticle $article
@@ -47,6 +52,10 @@ class HelpArticleChunk extends Model
         'embedding',
         'embedding_model',
         'article_hash',
+        'heading',
+        'anchor',
+        'section_position',
+        'chunker',
     ];
 
     /**
@@ -66,6 +75,7 @@ class HelpArticleChunk extends Model
     {
         return [
             'position' => 'integer',
+            'section_position' => 'integer',
             'audience' => HelpArticleAudience::class,
             'embedding' => AsVector::class,
         ];
@@ -93,15 +103,16 @@ class HelpArticleChunk extends Model
     }
 
     /**
-     * Only the chunks that a search can find: a vector of the current embedding model. A vector of a different
-     * model has no meaning next to the vector of a question.
+     * Only the chunks that a search can find: a vector of the current embedding model, from the current chunker with
+     * its current settings (ADR 0039). A vector of a different model has no meaning next to the vector of a question.
+     * A chunk of an old setting holds the same text as a new chunk, so the two together fill a block with copies.
      *
      * @param  Builder<self>  $query
      */
     #[Scope]
     protected function searchable(Builder $query): void
     {
-        $query->where('embedding_model', EmbedTexts::model());
+        $query->where('embedding_model', EmbedTexts::model())->where('chunker', ChunkerVersion::current());
     }
 
     protected static function newFactory(): HelpArticleChunkFactory

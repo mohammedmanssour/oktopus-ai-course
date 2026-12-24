@@ -13,6 +13,7 @@ use Modules\Ai\Support\EmbeddingLimits;
 use Modules\Support\Data\ChunkData;
 use Modules\Support\Data\IngestedHelpArticleData;
 use Modules\Support\HelpArticles\Chunker;
+use Modules\Support\HelpArticles\ChunkerVersion;
 use Modules\Support\HelpArticles\CleanText;
 use Modules\Support\Models\HelpArticle;
 use Modules\Support\Models\HelpArticleChunk;
@@ -24,10 +25,11 @@ use Modules\Support\Models\HelpArticleChunk;
  * 1. Load: the title, the audience, the body, and the content hash of the row that the import wrote.
  * 2. Clean: CleanText removes what is not content.
  * 3. Chunk: the Chunker of the container divides the text into chunks.
- * 4. Embed: EmbedTexts makes one vector for each chunk, with the purpose Document. The chunks of one article go in
- *    one request, when they are below the limits of a request (EmbeddingLimits).
+ * 4. Embed: EmbedTexts makes one vector for each chunk, with the purpose Document. The text of a vector is the
+ *    context header and the content (ChunkData::textToEmbed(), ADR 0039). The chunks of one article go in one request,
+ *    when they are below the limits of a request (EmbeddingLimits).
  * 5. Store: one row for each chunk in `help_article_chunks`, with its vector, the model, the audience of the
- *    article, and the content hash that stage 1 read.
+ *    article, the content hash that stage 1 read, its section, and the version of the chunker.
  *
  * Each vector exists before the first write. So an error of the AI provider writes nothing, and the chunks that the
  * article had before stay as they were.
@@ -54,11 +56,12 @@ class IngestHelpArticle
         $chunks = $this->chunker->chunk(CleanText::clean($article->body));
         $result = IngestedHelpArticleData::fromArray(['slug' => $article->slug, 'chunks' => count($chunks)]);
 
+        $texts = array_map(fn (ChunkData $chunk): string => $chunk->textToEmbed($article->title), $chunks);
         $vectors = [];
         $model = EmbedTexts::model();
 
-        foreach ($this->requests($chunks) as $texts) {
-            $embedded = EmbedTexts::make()->handle($texts, EmbeddingPurpose::Document);
+        foreach (EmbeddingLimits::fromConfig()->requests($texts) as $request) {
+            $embedded = EmbedTexts::make()->handle($request, EmbeddingPurpose::Document);
             $vectors = [...$vectors, ...$embedded->vectors];
             $model = $embedded->model;
             $this->count($result, $embedded);
@@ -77,6 +80,10 @@ class IngestHelpArticle
                     'embedding' => $vectors[$index],
                     'embedding_model' => $model,
                     'article_hash' => $hash,
+                    'heading' => $chunk->heading,
+                    'anchor' => $chunk->anchor,
+                    'section_position' => $chunk->section_position,
+                    'chunker' => ChunkerVersion::of($this->chunker),
                 ],
             );
         }
@@ -84,40 +91,6 @@ class IngestHelpArticle
         $result->written = true;
 
         return $result;
-    }
-
-    /**
-     * The texts of the chunks, divided into requests: each request is below the most texts and the most tokens of
-     * one request to the embedding model. A help article of Oktopus gives one request.
-     *
-     * @param  list<ChunkData>  $chunks
-     * @return list<list<string>>
-     */
-    private function requests(array $chunks): array
-    {
-        $limits = EmbeddingLimits::fromConfig();
-        $requests = [];
-        $texts = [];
-        $tokens = 0;
-
-        foreach ($chunks as $chunk) {
-            $size = EmbeddingLimits::maxTokensOf($chunk->content);
-
-            if ($texts !== [] && (count($texts) === $limits->maxRequestTexts || $tokens + $size > $limits->maxRequestTokens)) {
-                $requests[] = $texts;
-                $texts = [];
-                $tokens = 0;
-            }
-
-            $texts[] = $chunk->content;
-            $tokens += $size;
-        }
-
-        if ($texts !== []) {
-            $requests[] = $texts;
-        }
-
-        return $requests;
     }
 
     private function count(IngestedHelpArticleData $result, EmbeddedTextsData $embedded): void
