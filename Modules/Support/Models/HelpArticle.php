@@ -11,6 +11,7 @@ use Illuminate\Support\Carbon;
 use Modules\Ai\Actions\EmbedTexts;
 use Modules\Support\database\factories\HelpArticleFactory;
 use Modules\Support\Enums\HelpArticleAudience;
+use Modules\Support\HelpArticles\ChunkerVersion;
 use Modules\Users\Enums\Channel;
 
 /**
@@ -78,8 +79,9 @@ class HelpArticle extends Model
 
     /**
      * Only the help articles with current chunks: the article has a chunk that came from its current text, with a
-     * vector of the current embedding model. IngestHelpArticle writes each chunk of an article with the hash of
-     * the text that it read, so one such chunk shows that the ingestion of this text ran.
+     * vector of the current embedding model, and from the current chunker with its current settings (ChunkerVersion).
+     * IngestHelpArticle writes each chunk of an article with the hash of the text that it read, so one such chunk shows
+     * that the ingestion of this text ran.
      *
      * @param  Builder<self>  $query
      */
@@ -91,7 +93,7 @@ class HelpArticle extends Model
 
     /**
      * The help articles that need an ingestion: each article that is not in withCurrentChunks(). A new article, a
-     * changed article, and an article whose chunks have vectors of a different model are in it.
+     * changed article, and an article whose chunks came from a different model or a different chunker are in it.
      *
      * @param  Builder<self>  $query
      */
@@ -107,6 +109,7 @@ class HelpArticle extends Model
     private static function currentChunks(Builder $chunks): void
     {
         $chunks->where('embedding_model', EmbedTexts::model())
+            ->where('chunker', ChunkerVersion::current())
             ->whereColumn('help_article_chunks.article_hash', 'help_articles.content_hash');
     }
 

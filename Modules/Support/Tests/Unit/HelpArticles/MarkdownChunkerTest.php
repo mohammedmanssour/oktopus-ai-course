@@ -5,8 +5,10 @@ namespace Modules\Support\Tests\Unit\HelpArticles;
 use InvalidArgumentException;
 use Modules\Support\Data\ChunkData;
 use Modules\Support\HelpArticles\Chunker;
+use Modules\Support\HelpArticles\ChunkerVersion;
 use Modules\Support\HelpArticles\MarkdownChunker;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
 /**
@@ -111,19 +113,70 @@ class MarkdownChunkerTest extends TestCase
     }
 
     #[Test]
-    public function the_container_gives_the_chunker_with_the_maximum_of_the_configuration(): void
+    #[TestWith([-1])]
+    #[TestWith([11])]
+    public function a_minimum_below_zero_or_above_the_maximum_is_refused(int $minTokens): void
     {
-        config(['support.articles.chunks.max_tokens' => 250]);
+        $this->expectException(InvalidArgumentException::class);
 
-        $this->assertSame(['chunker' => 'markdown', 'max_tokens' => 250], app(Chunker::class)->settings());
+        new MarkdownChunker(10, $minTokens);
+    }
+
+    #[Test]
+    public function a_small_section_joins_the_section_after_it_and_the_two_headings_stay(): void
+    {
+        $this->assertSame(
+            ["## One\n\nShort.\n\n## Two\n\nA text that is long enough.", "## Three\n\nA text that is long enough too."],
+            $this->chunks("## One\n\nShort.\n\n## Two\n\nA text that is long enough.\n\n## Three\n\nA text that is long enough too.", 100, 30),
+        );
+    }
+
+    #[Test]
+    public function the_last_section_joins_the_section_before_it_when_it_is_small(): void
+    {
+        $this->assertSame(["## One\n\nA text that is long enough.\n\n## Two\n\nShort."], $this->chunks("## One\n\nA text that is long enough.\n\n## Two\n\nShort.", 100, 30));
+    }
+
+    #[Test]
+    public function small_sections_join_until_the_chunk_is_at_the_minimum(): void
+    {
+        $this->assertSame(["One.\n\n## A\n\nTwo.\n\n## B\n\nThree.", "## C\n\nA text that is long enough."], $this->chunks("One.\n\n## A\n\nTwo.\n\n## B\n\nThree.\n\n## C\n\nA text that is long enough.", 100, 25));
+    }
+
+    #[Test]
+    public function a_small_section_stays_alone_when_the_two_are_above_the_maximum(): void
+    {
+        $this->assertSame(["## One\n\nShort.", "## Two\n\nA text that is long enough."], $this->chunks("## One\n\nShort.\n\n## Two\n\nA text that is long enough.", 40, 30));
+    }
+
+    #[Test]
+    public function each_chunk_has_the_heading_the_anchor_and_the_position_of_the_section_where_it_starts(): void
+    {
+        $text = "Intro.\n\n## The **cost** of it\n\nFirst text.\n\nSecond text.\n\n## `After`\n\nThird text.";
+        $sections = fn (int $maxTokens, int $minTokens): array => array_map(
+            fn (ChunkData $chunk): array => [$chunk->section_position, $chunk->heading, $chunk->anchor],
+            (new MarkdownChunker($maxTokens, $minTokens))->chunk($text),
+        );
+
+        $this->assertSame([[0, null, null], [1, 'The cost of it', 'the-cost-of-it'], [1, 'The cost of it', 'the-cost-of-it'], [2, 'After', 'after']], $sections(38, 0));
+        $this->assertSame([[0, null, null], [2, 'After', 'after']], $sections(75, 10));
+    }
+
+    #[Test]
+    public function the_container_gives_the_chunker_with_the_two_sizes_of_the_configuration(): void
+    {
+        config(['support.articles.chunks.max_tokens' => 250, 'support.articles.chunks.min_tokens' => 40]);
+
+        $this->assertSame(['chunker' => 'markdown', 'max_tokens' => 250, 'min_tokens' => 40], app(Chunker::class)->settings());
+        $this->assertSame('chunker=markdown max_tokens=250 min_tokens=40', ChunkerVersion::current());
     }
 
     /**
      * @return list<string>
      */
-    private function chunks(string $text, int $maxTokens): array
+    private function chunks(string $text, int $maxTokens, int $minTokens = 0): array
     {
-        $chunks = (new MarkdownChunker($maxTokens))->chunk($text);
+        $chunks = (new MarkdownChunker($maxTokens, $minTokens))->chunk($text);
         $this->assertSame($chunks === [] ? [] : range(0, count($chunks) - 1), array_map(fn (ChunkData $chunk): int => $chunk->position, $chunks));
 
         return array_map(fn (ChunkData $chunk): string => $chunk->content, $chunks);

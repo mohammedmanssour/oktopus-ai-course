@@ -22,6 +22,8 @@ use Modules\Support\Models\HelpArticleChunk;
  * - The chunks of one article are between one pair of tags, in the sequence of the article. So the model reads an
  *   article one time, with one slug, and the parts of its text are in their sequence.
  * - The articles are in the sequence of their best chunk: the article of the nearest chunk is first.
+ * - A chunk that starts in the middle of a section has no heading in its text. The block writes the heading of the
+ *   section before it (ADR 0039), but not when the chunk above it is of the same section.
  * - The line `[...]` is between two chunks of one article. It says that the two texts are parts of the article, and
  *   that text can be missing between them, or be there two times.
  *
@@ -105,9 +107,25 @@ final class HelpArticlesBlock
 
         return implode("\n", [
             sprintf('<%s slug="%s" title="%s">', self::ArticleTag, $article->slug, self::attribute($article->title)),
-            implode("\n".self::Gap."\n", array_map(fn (HelpArticleChunk $chunk): string => trim(UserText::withoutDelimiters($chunk->content)), $chunks)),
+            implode("\n".self::Gap."\n", array_map(
+                fn (HelpArticleChunk $chunk, ?HelpArticleChunk $above): string => self::text($chunk, $above),
+                $chunks,
+                [null, ...array_slice($chunks, 0, -1)],
+            )),
             '</'.self::ArticleTag.'>',
         ]);
+    }
+
+    /**
+     * The text of one chunk, with the heading of its section when neither the chunk nor the chunk above it has it.
+     */
+    private static function text(HelpArticleChunk $chunk, ?HelpArticleChunk $above): string
+    {
+        $hasHeading = $chunk->heading === null
+            || $above?->section_position === $chunk->section_position
+            || preg_match('/\A#{1,6}\s/', $chunk->content) === 1;
+
+        return trim(UserText::withoutDelimiters($hasHeading ? $chunk->content : "## {$chunk->heading}\n\n{$chunk->content}"));
     }
 
     /**

@@ -4,6 +4,7 @@ namespace Modules\Support\database\factories;
 
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Modules\Ai\Actions\EmbedTexts;
+use Modules\Support\HelpArticles\ChunkerVersion;
 use Modules\Support\Models\HelpArticle;
 use Modules\Support\Models\HelpArticleChunk;
 
@@ -30,6 +31,7 @@ class HelpArticleChunkFactory extends Factory
             'embedding' => self::firstAxis(),
             'embedding_model' => EmbedTexts::model(),
             'article_hash' => fn (array $attributes): string => self::articleOf($attributes)->content_hash,
+            'chunker' => ChunkerVersion::current(),
         ];
     }
 

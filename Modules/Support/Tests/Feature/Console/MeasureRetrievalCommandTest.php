@@ -4,12 +4,22 @@ namespace Modules\Support\Tests\Feature\Console;
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Str;
 use Illuminate\Testing\PendingCommand;
+use Laravel\Ai\Embeddings;
+use Laravel\Ai\Exceptions\ProviderOverloadedException;
+use Laravel\Ai\Prompts\EmbeddingsPrompt;
 use Modules\Ai\Tests\Support\FakeVectors;
+use Modules\Support\Actions\SearchHelpArticleChunks;
 use Modules\Support\Actions\SearchHelpArticles;
 use Modules\Support\Evals\RetrievalEval;
+use Modules\Support\HelpArticles\Chunker;
+use Modules\Support\HelpArticles\CleanText;
+use Modules\Support\HelpArticles\FixedSizeChunker;
 use Modules\Support\HelpArticles\HelpArticleFile;
+use Modules\Support\HelpArticles\MarkdownChunker;
 use Modules\Support\Models\HelpArticle;
+use Modules\Support\Models\HelpArticleChunk;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
@@ -27,6 +37,9 @@ class MeasureRetrievalCommandTest extends TestCase
     private int $cases;
 
     private int $withArticles;
+
+    /** @var array<string, list<int>> the direction of each question */
+    private array $questions;
 
     protected function setUp(): void
     {
@@ -52,6 +65,7 @@ class MeasureRetrievalCommandTest extends TestCase
         }
 
         FakeVectors::fake($directions);
+        $this->questions = $directions;
         $this->cases = count($cases);
         $this->withArticles = count(array_filter($cases, fn ($case): bool => RetrievalEval::accepted($case) !== []));
     }
@@ -65,7 +79,7 @@ class MeasureRetrievalCommandTest extends TestCase
 
         $this->measure(['--min' => '0.20,0.40', '--limit' => '1,3'])
             ->expectsOutputToContain(sprintf('Question set %s: %d cases. Embedding model: voyage-4.', (new RetrievalEval)->dataset()->version, $this->cases))
-            ->expectsOutputToContain(sprintf('%-14s  %5s  %10s  %-15s  %-15s  %-15s  %-15s  %12s  %6s  %8s  %7s', 'Min similarity', 'Limit', 'Max tokens', 'hit_at_1', 'hit_at_k', 'hit_passage', 'empty', 'Block tokens', 'Chunks', 'Articles', 'Not fit'))
+            ->expectsOutputToContain(sprintf('%-19s  %8s  %-14s  %5s  %10s  %-15s  %-15s  %-15s  %-15s  %12s  %6s  %8s  %7s', 'Index', 'In index', 'Min similarity', 'Limit', 'Max tokens', 'hit_at_1', 'hit_at_k', 'hit_passage', 'empty', 'Block tokens', 'Chunks', 'Articles', 'Not fit'))
             ->expectsOutputToContain(sprintf('%-14s  %5s  %10s  %-15s  %-15s  %-15s  %-15s', '0.20', 1, '2,500', $all, $all, $passage, $empty))
             ->expectsOutputToContain(sprintf('%-14s  %5s  %10s  %-15s  %-15s  %-15s  %-15s', '0.20', 3, '2,500', $all, $all, $passage, $empty))
             ->expectsOutputToContain(sprintf('%-14s  %5s  %10s  %-15s  %-15s  %-15s  %-15s', '0.40', 1, '2,500', $all, $all, $passage, $empty))
@@ -84,6 +98,48 @@ class MeasureRetrievalCommandTest extends TestCase
         $this->measure(['--min' => '0.30', '--limit' => '1', '--max-tokens' => '1'])
             ->expectsOutputToContain(sprintf('%-14s  %5s  %10s  %-15s  %-15s  %-15s  %-15s  %12s  %6s  %8s  %7s', '0.30', 1, '1', $none, $none, $passage, $empty, '0', '0.0', '0.0', $this->withArticles))
             ->assertSuccessful();
+    }
+
+    /**
+     * Each text of an article gets the direction of its article, so the search in memory finds the same articles as the
+     * search in the table. The bodies are the real articles here, so a chunk can hold the passage of its question.
+     */
+    #[Test]
+    public function a_chunk_size_makes_an_index_in_memory_with_the_audience_filter_and_writes_no_row(): void
+    {
+        $this->useTheRealArticles();
+        $rows = HelpArticleChunk::query()->orderBy('id')->get()->toArray();
+        $all = sprintf('%1$d/%1$d (100.0%%)', count((new RetrievalEval)->dataset()->inGroup('long')));
+        $count = fn (int $max, int $min): int => $this->chunksOfTheFiles(new MarkdownChunker($max, $min));
+
+        $this->measure(['--min' => '0.30', '--limit' => '10', '--chunk-max' => '400', '--chunk-min' => '0,80', '--group' => 'long'])
+            ->expectsOutputToContain(sprintf('%-19s  %8s  %-14s  %5s  %10s  %-15s  %-15s', 'markdown 400/0', $count(400, 0), '0.30', 10, '2,500', $all, $all))
+            ->expectsOutputToContain(sprintf('%-19s  %8s  %-14s  %5s  %10s  %-15s  %-15s', 'markdown 400/80', $count(400, 80), '0.30', 10, '2,500', $all, $all))
+            ->assertSuccessful();
+
+        $this->assertLessThan($count(400, 0), $count(400, 80));
+        $this->assertSame($rows, HelpArticleChunk::query()->orderBy('id')->get()->toArray());
+        $this->assertSame(SearchHelpArticleChunks::class, SearchHelpArticleChunks::make()::class);
+    }
+
+    #[Test]
+    public function the_fixed_chunker_is_measured_with_its_first_size(): void
+    {
+        $this->useTheRealArticles();
+
+        $this->measure(['--min' => '0.30', '--limit' => '5', '--chunker' => 'fixed', '--group' => 'long'])
+            ->expectsOutputToContain(sprintf('%-19s  %8s  %-14s  %5s', 'fixed 1000/200', $this->chunksOfTheFiles(new FixedSizeChunker(1000, 200)), '0.30', 5))
+            ->assertSuccessful();
+    }
+
+    #[Test]
+    public function a_failed_embedding_of_the_chunks_stops_the_table(): void
+    {
+        Embeddings::fake(fn () => throw ProviderOverloadedException::forProvider('voyageai'));
+
+        $this->measure(['--chunk-max' => '400'])
+            ->expectsOutputToContain('The embedding request of the chunks failed:')
+            ->assertFailed();
     }
 
     #[Test]
@@ -125,12 +181,44 @@ class MeasureRetrievalCommandTest extends TestCase
     #[TestWith(['--limit', '0', 'Each limit must be a whole number from 1 to 10.'])]
     #[TestWith(['--limit', '2.5', 'Each limit must be a whole number from 1 to 10.'])]
     #[TestWith(['--limit', '11', 'Each limit must be a whole number from 1 to 10.'])]
+    #[TestWith(['--chunk-max', '0', 'Each maximum of a chunk must be a whole number of tokens above zero.'])]
+    #[TestWith(['--chunk-min', '500', 'Each minimum of a chunk must be a whole number of tokens from 0 to the smallest maximum.'])]
+    #[TestWith(['--chunker', 'words', 'The chunker is markdown or fixed, and the fixed chunker takes no --chunk-max and no --chunk-min.'])]
     #[TestWith(['--max-tokens', '-5', 'Each maximum must be a whole number of tokens above zero.'])]
     public function a_value_that_is_not_valid_fails_before_a_request(string $option, string $value, string $error): void
     {
         $this->measure([$option => $value])
             ->expectsOutputToContain($error)
             ->assertFailed();
+    }
+
+    /**
+     * Gives each article its real title and body, and each text that starts with its title the direction of the article.
+     * No title is the start of a different title.
+     */
+    private function useTheRealArticles(): void
+    {
+        $directions = [];
+
+        foreach (HelpArticle::query()->with('chunks')->get() as $article) {
+            $file = HelpArticleFile::fromPath(module_path('Support', HelpArticleFile::Directory."/{$article->slug}.md"));
+            $article->update(['title' => $file->title, 'body' => $file->body]);
+            $directions[$file->title] = $article->chunks->sole()->embedding;
+        }
+
+        $questions = $this->questions;
+        Embeddings::fake(fn (EmbeddingsPrompt $prompt): array => array_map(
+            fn (string $input): array => isset($questions[$input]) ? FakeVectors::vector($questions[$input]) : $directions[Str::of($input)->before("\n")->before(' > ')->value()],
+            $prompt->inputs,
+        ));
+    }
+
+    private function chunksOfTheFiles(Chunker $chunker): int
+    {
+        return array_sum(array_map(
+            fn (string $path): int => count($chunker->chunk(CleanText::clean(HelpArticleFile::fromPath($path)->body))),
+            File::glob(module_path('Support', HelpArticleFile::Directory.'/*.md')),
+        ));
     }
 
     /**

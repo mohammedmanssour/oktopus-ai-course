@@ -182,6 +182,11 @@ return [
              * 0.30, 9 at 0.35, 11 at 0.40. 0.35 loses no question, it gains 2 empty blocks, and the mean block falls
              * from 1,480 to 1,328 estimated tokens. 0.40 loses 5 questions. So the value is 0.35. Measure again when
              * the chunker or its settings change.
+             *
+             * Measured again on 2026-12-24 with the context header and chunks of 120 to 400 tokens (ADR 0039, 95
+             * questions). 0.35 and 0.40 give the same three hit rates, and 0.40 gives one more empty block (10 of 14
+             * against 9). 0.42 loses 4 questions at k. One question is not a result, and 0.40 is next to the loss, so
+             * the value stays 0.35.
              */
             'min_similarity' => (float) env('SUPPORT_ARTICLE_SEARCH_MIN_SIMILARITY', 0.35),
 
@@ -225,12 +230,26 @@ return [
         'chunks' => [
             /*
              * The most estimated tokens of one chunk (MarkdownChunker, ADR 0038), in the unit of `context.max_tokens`
-             * below. 400 is approximately 980 characters, the size of the fixed-size chunks before it, so a
-             * comparison of the two chunkers compares the place of the cuts. No measurement selected the value yet:
-             * Module 12, Lesson 3 measures it. After a change, run support:articles:ingest --all: the chunks in the
-             * table came from the old value.
+             * below. After a change of this value or of the next one, run support:articles:ingest immediately: a search
+             * does not find a chunk of an old value (HelpArticleChunk::searchable(), ADR 0039).
+             *
+             * Measured on 2026-12-24 with the question set (95 questions, 62 with a passage, minimum similarity 0.35,
+             * limit 5, support:articles:measure --chunk-max --chunk-min). 150 cuts 4 passages apart: hit at the passage
+             * 55 of 62, against 59 at 250, 400, and 600. 250 divides two tables or lists of the articles. 600 gives
+             * almost the chunks of 400. So the value stays 400.
              */
             'max_tokens' => (int) env('SUPPORT_ARTICLE_CHUNK_MAX_TOKENS', 400),
+
+            /*
+             * A chunk with fewer estimated tokens joins the chunk next to it, when the two fit the maximum (ADR 0039).
+             * 0: no chunk joins another.
+             *
+             * Measured on 2026-12-24 with the maximum 400, in the same table. Hit at 1 of 81: 63 at 0, 64 at 40, 66 at
+             * 80, 69 at 120, 67 at 160, 68 at 200. Mean block: 599, 623, 776, 919, 1,061, and 1,115 estimated tokens.
+             * 160 gains 2 passages and loses 2 first places, for 15% more tokens. One or two questions are below what
+             * the set can show, so the value is the smaller one, 120.
+             */
+            'min_tokens' => (int) env('SUPPORT_ARTICLE_CHUNK_MIN_TOKENS', 120),
 
             /*
              * The most ingestion jobs that start in one minute (IngestHelpArticleJob). Each job is one request to
@@ -253,10 +272,13 @@ return [
              * The value was 3 whole articles until the articles were divided into chunks (ADR 0037). Measured on
              * 2026-12-23 with the question set, version 1, and whole articles: hit at k 81.8% with 1, 95.5% with 3,
              * 97.0% with 4 and with 5. 5 chunks of 1,000 characters are a start value: approximately the text of
-             * one long article, from the best parts of several. Measure the value again when the chunk size has
-             * its measured value.
+             * one long article, from the best parts of several.
+             *
+             * Measured on 2026-12-24 with chunks of 120 to 400 tokens (ADR 0039, 95 questions, 62 with a passage). Hit
+             * at k is 80 of 81 for each limit from 3 to 8. Hit at the passage: 58 at 3, 59 at 4, 5, and 6, 60 at 8. Mean
+             * block: 596, 764, 919, 1,074, and 1,355 estimated tokens. 4 loses no question against 5, so it is 4.
              */
-            'limit' => (int) env('SUPPORT_ARTICLE_CONTEXT_LIMIT', 5),
+            'limit' => (int) env('SUPPORT_ARTICLE_CONTEXT_LIMIT', 4),
 
             /*
              * The most estimated tokens of the chunks of one prompt (ContextEstimate). A chunk that does not fit
@@ -269,6 +291,9 @@ return [
              * article out, and 3,500 gave the same hit rate (95.5%). With the limit 4, 3,500 gained one question: the
              * long article apply-to-drive. A larger block for each question to fit one long article is the problem of
              * Module 12 (chunks), so the value stays 2,500.
+             *
+             * On 2026-12-24, with 4 chunks of 400 tokens at most, the largest block of the question set has 1,286 tokens,
+             * so each chunk fits. The value is now a guard against a chunk that the chunker cannot divide.
              */
             'max_tokens' => (int) env('SUPPORT_ARTICLE_CONTEXT_MAX_TOKENS', 2500),
         ],

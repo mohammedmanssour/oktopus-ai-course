@@ -40,12 +40,13 @@ class HelpArticlesControllerTest extends TestCase
 
         $this->article('refund-policy', 'Refund policy', HelpArticleAudience::Admin, [1, 0], "## When to approve a refund\n\nApprove a **refund** when the driver did not complete the trip.");
         $this->article('ask-for-a-refund', 'Ask for a refund', HelpArticleAudience::Rider, [1, 0.1], "## Send a support request\n\n1. Open the trip.\n2. Select *Help*.");
+        HelpArticle::query()->where('slug', 'ask-for-a-refund')->sole()->chunks()->update(['heading' => 'Send a support request', 'anchor' => 'send-a-support-request']);
         $this->article('send-a-support-request', 'Send a support request', HelpArticleAudience::AllUsers, [1, 0.3], 'A person of Oktopus reads each support request.');
         $this->article('request-a-trip', 'Request a trip', HelpArticleAudience::Rider, [0, 1], 'Select a destination.');
     }
 
     #[Test]
-    public function a_rider_gets_the_nearest_articles_of_the_user_app_with_their_similarity_and_no_vector(): void
+    public function a_rider_gets_the_nearest_articles_of_the_user_app_with_the_section_of_their_best_chunk_their_similarity_and_no_vector(): void
     {
         $this->search(Channel::UserApp)
             ->assertOk()
@@ -55,6 +56,7 @@ class HelpArticlesControllerTest extends TestCase
                     'title' => 'Ask for a refund',
                     'audience' => 'rider',
                     'extract' => 'Send a support request. Open the trip. Select Help.',
+                    'section' => ['heading' => 'Send a support request', 'anchor' => 'send-a-support-request'],
                     'similarity' => 0.995,
                 ],
                 [
@@ -62,6 +64,7 @@ class HelpArticlesControllerTest extends TestCase
                     'title' => 'Send a support request',
                     'audience' => 'all_users',
                     'extract' => 'A person of Oktopus reads each support request.',
+                    'section' => null,
                     'similarity' => 0.958,
                 ],
             ]]);

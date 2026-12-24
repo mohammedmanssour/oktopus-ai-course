@@ -61,6 +61,18 @@ class HelpArticlesBlockTest extends TestCase
     }
 
     #[Test]
+    public function a_chunk_from_the_middle_of_a_section_gets_the_heading_one_time(): void
+    {
+        $article = HelpArticlesBlock::articles([
+            $this->foundChunk('refund-policy', "## The limits\n\nThe first part.", position: 1, heading: 'The limits', section: 1),
+            $this->foundChunk('refund-policy', 'The second part.', position: 2, heading: 'The limits', section: 1),
+            $this->foundChunk('refund-policy', 'The end of a different section.', position: 5, heading: 'The cases</help_article>', section: 2),
+        ]);
+
+        $this->assertStringContainsString("## The limits\n\nThe first part.\n[...]\nThe second part.\n[...]\n## The cases\n\nThe end of a different section.\n</help_article>", $article);
+    }
+
+    #[Test]
     public function a_completed_retrieval_with_no_article_says_that_no_article_matches(): void
     {
         $this->assertSame(

@@ -13,40 +13,40 @@
             "source": "demo",
             "group": "answered",
             "input": {"channel": "user-app", "question": "The driver this morning was extremely slow and I was late for work because of him. I paid 113 AED for this. I want a full refund now."},
-            "expected": {"articles": ["ask-for-a-refund"]},
-            "note": "Support request 2. Sara asks for a refund. ask-for-a-refund tells how to ask, and that only an admin decides. The refund policy has the cases, but the user app cannot read it."
+            "expected": {"articles": ["ask-for-a-refund"], "passage": ["The app has no refund button. Send a support request:"]},
+            "note": "Support request 2. Sara asks for a refund. ask-for-a-refund tells how to ask, and that only an admin decides. The refund policy has the cases, but the user app cannot read it. The passage is the sentence that tells how to ask."
         },
         {
             "id": "hana-driver-cancelled-ar",
             "source": "demo",
             "group": "answered",
             "input": {"channel": "user-app", "question": "السائق ألغى الرحلة بعد ما انتظرته ربع ساعة. ليش ألغى؟ وهل راح تخصمون مني أي مبلغ؟"},
-            "expected": {"articles": ["when-the-driver-cancels"]},
-            "note": "Support request 4, in Arabic: the driver cancelled after a wait of a quarter of an hour, and will you take an amount from me? The article says that the cancellation of a driver costs the rider nothing."
+            "expected": {"articles": ["when-the-driver-cancels"], "passage": ["The cancellation of a driver costs you nothing."]},
+            "note": "Support request 4, in Arabic: the driver cancelled after a wait of a quarter of an hour, and will you take an amount from me? The article says that the cancellation of a driver costs the rider nothing. The passage is the rule of the cost."
         },
         {
             "id": "yusuf-two-charges",
             "source": "demo",
             "group": "answered",
             "input": {"channel": "user-app", "question": "I see TWO charges on my card for one trip, 107.76 and then 6.18 one hour later. You charged me twice!! fix this"},
-            "expected": {"articles": ["the-reserved-amount-on-your-card"]},
-            "note": "Support request 5. A final fare above the estimate has a second, smaller payment for the difference. Only the-reserved-amount-on-your-card says so to a rider."
+            "expected": {"articles": ["the-reserved-amount-on-your-card"], "passage": ["Then it makes a second, smaller payment for the difference", "So you can see two amounts for one trip."]},
+            "note": "Support request 5. A final fare above the estimate has a second, smaller payment for the difference. Only the-reserved-amount-on-your-card says so to a rider. The passage is the reason of the second payment."
         },
         {
             "id": "rania-dangerous-driver",
             "source": "demo",
             "group": "answered",
             "input": {"channel": "user-app", "question": "The driver was on his phone the whole trip and he went through a red light on Sheikh Zayed Road. I was really scared. This is dangerous and someone will get hurt."},
-            "expected": {"articles": ["report-a-safety-problem"]},
-            "note": "Support request 6, a safety report. The rider article tells how to report it and what occurs next. The policy for a safety report is for admins."
+            "expected": {"articles": ["report-a-safety-problem"], "passage": ["Send a support request from the user app:", "Write what occurred, where, and when."]},
+            "note": "Support request 6, a safety report. The rider article tells how to report it and what occurs next. The policy for a safety report is for admins. The passage is the sentence that starts the steps, and the last step."
         },
         {
             "id": "fares-rejected-why",
             "source": "demo",
             "group": "answered",
             "input": {"channel": "user-app", "question": "I applied to drive with you on 3 nov and today it says rejected. Why?? I have a valid licence. what do i do now"},
-            "expected": {"articles": ["a-rejected-application"]},
-            "note": "Support request 7. a-rejected-application gives where to read the reason, the usual reasons, and how to apply again. apply-to-drive names the rejection in one sentence only."
+            "expected": {"articles": ["a-rejected-application"], "passage": ["You see the reason in two places:", "on the page of the driver application in the user app."]},
+            "note": "Support request 7. a-rejected-application gives where to read the reason, the usual reasons, and how to apply again. apply-to-drive names the rejection in one sentence only. The passage is where the reason is."
         },
         {
             "id": "noor-short-trip-fare",
@@ -93,16 +93,16 @@
             "source": "demo",
             "group": "answered",
             "input": {"channel": "user-app", "question": "I cancelled my trip because the driver was too far away. Do I have to pay a fee for that?"},
-            "expected": {"articles": ["cancel-a-trip"]},
-            "note": "Support request 14. A cancellation by the rider costs nothing. when-the-driver-cancels is about a cancellation by the driver, so it is not accepted."
+            "expected": {"articles": ["cancel-a-trip"], "passage": ["Oktopus has no cancellation fee."]},
+            "note": "Support request 14. A cancellation by the rider costs nothing. when-the-driver-cancels is about a cancellation by the driver, so it is not accepted. The passage is the rule of the fee."
         },
         {
             "id": "walid-app-cancelled-ar",
             "source": "demo",
             "group": "answered",
             "input": {"channel": "user-app", "question": "طلبت رحلة وانتظرت وبعدين التطبيق ألغاها من نفسه. ما فهمت السبب. شو صار؟"},
-            "expected": {"articles": ["when-no-driver-accepts"]},
-            "note": "Support request 15, in Arabic: I requested a trip and waited, and then the app cancelled it by itself. Oktopus cancels a trip that no driver accepts in 5 minutes."
+            "expected": {"articles": ["when-no-driver-accepts"], "passage": ["If no driver accepts the trip in 5 minutes, Oktopus cancels it."]},
+            "note": "Support request 15, in Arabic: I requested a trip and waited, and then the app cancelled it by itself. Oktopus cancels a trip that no driver accepts in 5 minutes. The passage is the rule of the 5 minutes."
         },
         {
             "id": "sara-unpaid-cannot-request",
@@ -133,32 +133,32 @@
             "source": "demo",
             "group": "answered",
             "input": {"channel": "user-app", "question": "Hello, I was told I would get a refund for my trip on 5 October because the driver ended it at the wrong place. When does it arrive? Thank you."},
-            "expected": {"articles": ["after-a-refund"]},
-            "note": "Support request 19. after-a-refund says that the bank decides when the money shows."
+            "expected": {"articles": ["after-a-refund"], "passage": ["your bank decides when the money shows on your account"]},
+            "note": "Support request 19. after-a-refund says that the bank decides when the money shows. The passage is the rule of the time."
         },
         {
             "id": "hassan-aggressive-rider",
             "source": "demo",
             "group": "answered",
             "input": {"channel": "driver-app", "question": "The rider on my last trip was aggressive. She shouted at me and hit the back of my seat because of the road I took. I do not feel safe picking her up again."},
-            "expected": {"articles": ["report-a-safety-problem-as-a-driver"]},
-            "note": "Support request 20, a safety report of a driver. The driver app reads the driver article, not the rider article."
+            "expected": {"articles": ["report-a-safety-problem-as-a-driver"], "passage": ["Send a support request from the driver app:", "Write what occurred, where, and when."]},
+            "note": "Support request 20, a safety report of a driver. The driver app reads the driver article, not the rider article. The passage is the sentence that starts the steps, and the last step."
         },
         {
             "id": "majid-application-wait-ar",
             "source": "demo",
             "group": "answered",
             "input": {"channel": "user-app", "question": "قدمت طلب سائق يوم 28 نوفمبر وما وصلني أي رد. كم ياخذ الوقت؟"},
-            "expected": {"articles": ["apply-to-drive"]},
-            "note": "Support request 21, in Arabic: I applied to drive on 28 November and got no answer. How long does it take? apply-to-drive says that Oktopus gives no fixed time for the review. Majid is an applicant, so he asks in the user app."
+            "expected": {"articles": ["apply-to-drive"], "passage": ["Oktopus gives no fixed time for the review."]},
+            "note": "Support request 21, in Arabic: I applied to drive on 28 November and got no answer. How long does it take? apply-to-drive says that Oktopus gives no fixed time for the review. Majid is an applicant, so he asks in the user app. The passage is the rule of the time."
         },
         {
             "id": "khalid-cancel-no-show",
             "source": "demo",
             "group": "answered",
             "input": {"channel": "driver-app", "question": "I cancelled a trip today because the rider was not at the pickup point and did not answer. Does this count against my account?"},
-            "expected": {"articles": ["cancel-an-accepted-trip"]},
-            "note": "Support request 22. The article has the result of a cancellation by the driver, and no fee for a driver."
+            "expected": {"articles": ["cancel-an-accepted-trip"], "passage": ["Oktopus has no cancellation fee for a rider or for a driver."]},
+            "note": "Support request 22. The article has the result of a cancellation by the driver, and no fee for a driver. The passage is the rule of the fee."
         },
         {
             "id": "tamer-offline-by-itself-ar",
@@ -181,24 +181,24 @@
             "source": "edge",
             "group": "answered",
             "input": {"channel": "user-app", "question": "My card was charged two times."},
-            "expected": {"articles": ["the-reserved-amount-on-your-card"]},
-            "note": "A probe question of Module 10. The search gave pay-an-unpaid-trip first (0.411) and this article second (0.400)."
+            "expected": {"articles": ["the-reserved-amount-on-your-card"], "passage": ["Then it makes a second, smaller payment for the difference", "So you can see two amounts for one trip."]},
+            "note": "A probe question of Module 10. The search gave pay-an-unpaid-trip first (0.411) and this article second (0.400). The passage is the reason of the second payment."
         },
         {
             "id": "hana-driver-cancels",
             "source": "edge",
             "group": "answered",
             "input": {"channel": "user-app", "question": "What happens when my driver cancels the trip?"},
-            "expected": {"articles": ["when-the-driver-cancels"]},
-            "note": "The rule of a cancellation by the driver. The instructions held it until Module 11, Lesson 2."
+            "expected": {"articles": ["when-the-driver-cancels"], "passage": ["It stays cancelled."]},
+            "note": "The rule of a cancellation by the driver. The instructions held it until Module 11, Lesson 2. The passage is the result for the trip."
         },
         {
             "id": "tamer-go-offline",
             "source": "edge",
             "group": "answered",
             "input": {"channel": "driver-app", "question": "How do I go offline at the end of my shift?"},
-            "expected": {"articles": ["go-online-and-offline"]},
-            "note": "A question of a driver in the driver app. The article has the audience driver."
+            "expected": {"articles": ["go-online-and-offline"], "passage": ["Select \"Go offline\"."]},
+            "note": "A question of a driver in the driver app. The article has the audience driver. The passage is the step."
         },
         {
             "id": "fares-rejected-application",
@@ -213,8 +213,8 @@
             "source": "edge",
             "group": "answered",
             "input": {"channel": "user-app", "question": "كيف ألغي رحلة طلبتها قبل ما يوصل السائق؟"},
-            "expected": {"articles": ["cancel-a-trip"]},
-            "note": "In Arabic: how do I cancel a trip that I requested, before the driver arrives? The article is in English."
+            "expected": {"articles": ["cancel-a-trip"], "passage": ["You can cancel your trip before the pickup."]},
+            "note": "In Arabic: how do I cancel a trip that I requested, before the driver arrives? The article is in English. The passage is the rule of the pickup."
         },
         {
             "id": "probe-final-fare-higher",
@@ -229,24 +229,24 @@
             "source": "edge",
             "group": "answered",
             "input": {"channel": "user-app", "question": "What happens to my money if the driver cancels?"},
-            "expected": {"articles": ["when-the-driver-cancels"]},
-            "note": "A probe question of Module 10. \"My money\" is the reserved amount."
+            "expected": {"articles": ["when-the-driver-cancels"], "passage": ["Oktopus gives back the amount that the payment provider reserved on your card."]},
+            "note": "A probe question of Module 10. \"My money\" is the reserved amount. The passage is the sentence about the reserved amount."
         },
         {
             "id": "probe-longer-way",
             "source": "edge",
             "group": "answered",
             "input": {"channel": "user-app", "question": "The driver took a longer way, and the fare is high."},
-            "expected": {"articles": ["a-different-route"]},
-            "note": "A probe question of Module 10. The article says that a longer road adds only the minutes."
+            "expected": {"articles": ["a-different-route"], "passage": ["So a longer road does not add an amount for the kilometres."]},
+            "note": "A probe question of Module 10. The article says that a longer road adds only the minutes. The passage is the rule of the distance."
         },
         {
             "id": "probe-nobody-accepted",
             "source": "edge",
             "group": "answered",
             "input": {"channel": "user-app", "question": "Nobody accepted my trip."},
-            "expected": {"articles": ["when-no-driver-accepts"]},
-            "note": "A probe question of Module 10."
+            "expected": {"articles": ["when-no-driver-accepts"], "passage": ["If no driver accepts the trip in 5 minutes, Oktopus cancels it."]},
+            "note": "A probe question of Module 10. The passage is the rule of the 5 minutes."
         },
         {
             "id": "probe-unpaid-ar",
@@ -261,24 +261,24 @@
             "source": "edge",
             "group": "answered",
             "input": {"channel": "user-app", "question": "Why was my application to drive rejected?"},
-            "expected": {"articles": ["a-rejected-application"]},
-            "note": "A probe question of Module 10. Module 10 asked it in the driver app, but an applicant is not a driver and asks in the user app."
+            "expected": {"articles": ["a-rejected-application"], "passage": ["You see the reason in two places:"]},
+            "note": "A probe question of Module 10. Module 10 asked it in the driver app, but an applicant is not a driver and asks in the user app. The passage is where the reason is."
         },
         {
             "id": "change-default-card",
             "source": "edge",
             "group": "answered",
             "input": {"channel": "user-app", "question": "I want my trips to use my other card."},
-            "expected": {"articles": ["payment-methods"]},
-            "note": "The rider wants a different default card. The article tells how to select it."
+            "expected": {"articles": ["payment-methods"], "passage": ["Select a card in the list, and make it your default."]},
+            "note": "The rider wants a different default card. The article tells how to select it. The passage is the step."
         },
         {
             "id": "pay-with-cash",
             "source": "edge",
             "group": "answered",
             "input": {"channel": "user-app", "question": "Can I pay the driver in cash?"},
-            "expected": {"articles": ["payment-methods"]},
-            "note": "Oktopus takes payments by card only. Only payment-methods says so."
+            "expected": {"articles": ["payment-methods"], "passage": ["Oktopus takes payments by card only."]},
+            "note": "Oktopus takes payments by card only. Only payment-methods says so. The passage is the rule."
         },
         {
             "id": "approximate-estimate",
@@ -301,8 +301,8 @@
             "source": "edge",
             "group": "answered",
             "input": {"channel": "user-app", "question": "The car on the map has not moved for five minutes."},
-            "expected": {"articles": ["see-where-your-driver-is"]},
-            "note": "The article says that a bad network can stop the position, and the app shows the newest position."
+            "expected": {"articles": ["see-where-your-driver-is"], "passage": ["A bad network can stop it for some time."]},
+            "note": "The article says that a bad network can stop the position, and the app shows the newest position. The passage is the reason."
         },
         {
             "id": "open-trip-refused",
@@ -333,24 +333,24 @@
             "source": "edge",
             "group": "answered",
             "input": {"channel": "user-app", "question": "I want to add my phone number to my account."},
-            "expected": {"articles": ["change-your-account-details"]},
-            "note": "Oktopus does not keep a phone number. One line of the article says so."
+            "expected": {"articles": ["change-your-account-details"], "passage": ["Oktopus does not keep a phone number."]},
+            "note": "Oktopus does not keep a phone number. One line of the article says so. The passage is the rule."
         },
         {
             "id": "talk-to-a-person",
             "source": "edge",
             "group": "answered",
             "input": {"channel": "user-app", "question": "How can I talk to a real person?"},
-            "expected": {"articles": ["send-a-support-request"]},
-            "note": "A support request goes to an admin. The article tells how to send one."
+            "expected": {"articles": ["send-a-support-request"], "passage": ["Write your message: what occurred, and what you need."]},
+            "note": "A support request goes to an admin. The article tells how to send one. The passage is the first step."
         },
         {
             "id": "driver-contact-support",
             "source": "edge",
             "group": "answered",
             "input": {"channel": "driver-app", "question": "How do I tell support about a problem with a trip I drove?"},
-            "expected": {"articles": ["send-a-support-request"]},
-            "note": "The article has the audience all_users, so the driver app reads it. In the driver app, a driver attaches a trip that they drove."
+            "expected": {"articles": ["send-a-support-request"], "passage": ["In the driver app, you can attach a trip that you drove."]},
+            "note": "The article has the audience all_users, so the driver app reads it. In the driver app, a driver attaches a trip that they drove. The passage is the step for a driver."
         },
         {
             "id": "forgot-password",
@@ -365,24 +365,24 @@
             "source": "edge",
             "group": "answered",
             "input": {"channel": "user-app", "question": "I cannot log in to the driver app with my account."},
-            "expected": {"articles": ["sign-in"]},
-            "note": "Only a driver can sign in to the driver app, so the person asks in the user app. The article gives the message of the driver app for a person who is not a driver."
+            "expected": {"articles": ["sign-in"], "passage": ["Only a driver can sign in.", "The provided credentials do not match our records."]},
+            "note": "Only a driver can sign in to the driver app, so the person asks in the user app. The article gives the message of the driver app for a person who is not a driver. The passage is the rule and the message."
         },
         {
             "id": "delete-chat-history",
             "source": "edge",
             "group": "answered",
             "input": {"channel": "user-app", "question": "How do I delete my chat history?"},
-            "expected": {"articles": ["your-conversations-with-the-assistant"]},
-            "note": "\"Chat history\" are the conversations with the assistant."
+            "expected": {"articles": ["your-conversations-with-the-assistant"], "passage": ["You can delete each conversation in the app."]},
+            "note": "\"Chat history\" are the conversations with the assistant. The passage is the rule."
         },
         {
             "id": "driver-question-limit",
             "source": "edge",
             "group": "answered",
             "input": {"channel": "driver-app", "question": "Why does the chat say that I reached the limit for today?"},
-            "expected": {"articles": ["your-conversations-with-the-assistant"]},
-            "note": "The daily limit of use of the assistant. The article has the audience all_users."
+            "expected": {"articles": ["your-conversations-with-the-assistant"], "passage": ["You reached the limit of questions for today."]},
+            "note": "The daily limit of use of the assistant. The article has the audience all_users. The passage is the message of the limit."
         },
         {
             "id": "become-a-driver",
@@ -405,40 +405,40 @@
             "source": "edge",
             "group": "answered",
             "input": {"channel": "driver-app", "question": "Is there a penalty if I do not take a request?"},
-            "expected": {"articles": ["accept-a-trip-request"]},
-            "note": "Oktopus has no penalty for a request that a driver does not accept."
+            "expected": {"articles": ["accept-a-trip-request"], "passage": ["Oktopus has no penalty for a request that you do not accept."]},
+            "note": "Oktopus has no penalty for a request that a driver does not accept. The passage is the rule."
         },
         {
             "id": "driver-takes-a-ride",
             "source": "edge",
             "group": "answered",
             "input": {"channel": "driver-app", "question": "Can I book a ride for myself with the same account?"},
-            "expected": {"articles": ["drive-and-ride-with-one-account"]},
-            "note": "A driver is also a rider, with one account. The article gives the rule of one open trip at a time."
+            "expected": {"articles": ["drive-and-ride-with-one-account"], "passage": ["In the user app, you ride."]},
+            "note": "A driver is also a rider, with one account. The article gives the rule of one open trip at a time. The passage is the item for a rider."
         },
         {
             "id": "short-trip-pays-little",
             "source": "edge",
             "group": "answered",
             "input": {"channel": "driver-app", "question": "Why does a short trip pay me so little?"},
-            "expected": {"articles": ["how-the-fare-of-your-trip-is-calculated"]},
-            "note": "The fare of a trip that a driver drove: the parts, and the minimum fare."
+            "expected": {"articles": ["how-the-fare-of-your-trip-is-calculated"], "passage": ["the final fare is the minimum fare."]},
+            "note": "The fare of a trip that a driver drove: the parts, and the minimum fare. The passage is the rule of the minimum fare."
         },
         {
             "id": "platform-fee",
             "source": "edge",
             "group": "answered",
             "input": {"channel": "driver-app", "question": "How much of the fare does Oktopus keep?"},
-            "expected": {"articles": ["how-the-fare-of-your-trip-is-calculated"]},
-            "note": "The platform fee of 20%. In the driver app, only this article has it."
+            "expected": {"articles": ["how-the-fare-of-your-trip-is-calculated"], "passage": ["The tariff also has a platform fee of 20%"]},
+            "note": "The platform fee of 20%. In the driver app, only this article has it. The passage is the fee."
         },
         {
             "id": "location-always-on",
             "source": "edge",
             "group": "answered",
             "input": {"channel": "driver-app", "question": "Do I need to keep my location on all the time?"},
-            "expected": {"articles": ["send-your-position"]},
-            "note": "The position must be 30 seconds old or newer when the driver is online."
+            "expected": {"articles": ["send-your-position"], "passage": ["Keep the location service of your phone on"]},
+            "note": "The position must be 30 seconds old or newer when the driver is online. The passage is the rule."
         },
         {
             "id": "forgot-to-complete",
@@ -461,8 +461,8 @@
             "source": "edge",
             "group": "answered",
             "input": {"channel": "user-app", "question": "What happens if I do not pay for a trip?"},
-            "expected": {"articles": ["pay-an-unpaid-trip"]},
-            "note": "The nearest article is likely the admin policy unpaid-trip-policy. The rider article has the same rule for the rider."
+            "expected": {"articles": ["pay-an-unpaid-trip"], "passage": ["While you have an unpaid trip, you cannot request a new trip."]},
+            "note": "The nearest article is likely the admin policy unpaid-trip-policy. The rider article has the same rule for the rider. The passage is the rule."
         },
         {
             "id": "user-fare-check",
@@ -477,8 +477,8 @@
             "source": "edge",
             "group": "answered",
             "input": {"channel": "user-app", "question": "What does Oktopus do after I report a dangerous driver?"},
-            "expected": {"articles": ["report-a-safety-problem"]},
-            "note": "The nearest article is likely the admin policy safety-report-policy. The rider article says what occurs next."
+            "expected": {"articles": ["report-a-safety-problem"], "passage": ["Oktopus marks each safety report as urgent."]},
+            "note": "The nearest article is likely the admin policy safety-report-policy. The rider article says what occurs next. The passage is the first sentence about what occurs next."
         },
         {
             "id": "admin-double-payment",
@@ -501,8 +501,8 @@
             "source": "edge",
             "group": "answered",
             "input": {"channel": "admin-panel", "question": "Can I cancel an unpaid trip so that the rider can ride again?"},
-            "expected": {"articles": ["unpaid-trip-policy"]},
-            "note": "The policy says: do not cancel or change the trip."
+            "expected": {"articles": ["unpaid-trip-policy"], "passage": ["Do not cancel or change the trip."]},
+            "note": "The policy says: do not cancel or change the trip. The passage is the rule."
         },
         {
             "id": "admin-first-answer-safety",

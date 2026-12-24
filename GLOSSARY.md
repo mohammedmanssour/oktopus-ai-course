@@ -324,6 +324,10 @@ _Avoid_: Splitter, text splitter, tokenizer
 The text that the end of one chunk and the start of the next chunk share. With an overlap, a sentence at the end of a chunk is whole in one of the two chunks.
 _Avoid_: Stride, window (alone), padding
 
+**Context header**:
+The title of a help article and the heading of a section, before the content of a chunk in the text that the embedding model gets: "Cancel a trip as a rider > The cost of a cancellation". It tells the vector which subject the chunk is about. It is not in the content of the chunk.
+_Avoid_: Prefix, breadcrumb, chunk title, metadata (for this text)
+
 **Retrieval**:
 The step that finds the text of the help articles for one question and gives it to the model with the question. Code does it before the prompt: it searches with the text of the user, with the access rule of the search, and it puts the best chunks in the prompt as a block of data. A search gives its results to a person. Retrieval gives them to the model.
 _Avoid_: Lookup, fetch, grounding (for this step)

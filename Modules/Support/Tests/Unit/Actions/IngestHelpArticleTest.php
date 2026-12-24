@@ -13,6 +13,7 @@ use Modules\Support\Enums\HelpArticleAudience;
 use Modules\Support\HelpArticles\Chunker;
 use Modules\Support\HelpArticles\FixedSizeChunker;
 use Modules\Support\HelpArticles\HelpArticleFile;
+use Modules\Support\HelpArticles\MarkdownChunker;
 use Modules\Support\Models\HelpArticle;
 use Modules\Support\Models\HelpArticleChunk;
 use PHPUnit\Framework\Attributes\Test;
@@ -20,7 +21,8 @@ use Tests\TestCase;
 
 /**
  * The test binds the chunker that counts characters: it has a size of 40 characters and an overlap of 10, so a body of three short sentences gives three chunks.
- * The vectors are fixed directions (FakeVectors): one for each text of a chunk.
+ * The vectors are fixed directions (FakeVectors): one for each embedded text, which is the title of the factory and
+ * then the chunk.
  */
 class IngestHelpArticleTest extends TestCase
 {
@@ -31,12 +33,15 @@ class IngestHelpArticleTest extends TestCase
     /** The chunks of BODY with the chunker of setUp(). */
     private const array CHUNKS = ["Open the trip in the app.\n\nSelect a card", "a card or cash.\n\nTap Pay to settle the", 'settle the trip.'];
 
+    /** The context header of each chunk: the chunker of setUp() reads no heading, so it is the title of the factory. */
+    private const string HEADER = "Pay for an unpaid trip\n\n";
+
     protected function setUp(): void
     {
         parent::setUp();
 
         $this->app->bind(Chunker::class, fn (): FixedSizeChunker => new FixedSizeChunker(40, 10));
-        FakeVectors::fake([self::CHUNKS[0] => [1, 0], self::CHUNKS[1] => [0, 1], self::CHUNKS[2] => [0, 0, 1]]);
+        FakeVectors::fake([self::HEADER.self::CHUNKS[0] => [1, 0], self::HEADER.self::CHUNKS[1] => [0, 1], self::HEADER.self::CHUNKS[2] => [0, 0, 1]]);
     }
 
     #[Test]
@@ -64,8 +69,26 @@ class IngestHelpArticleTest extends TestCase
     {
         IngestHelpArticle::make()->handle(HelpArticle::factory()->create(['body' => self::BODY]));
 
-        Embeddings::assertGenerated(fn (EmbeddingsPrompt $prompt): bool => $prompt->inputs === self::CHUNKS
+        Embeddings::assertGenerated(fn (EmbeddingsPrompt $prompt): bool => $prompt->inputs === array_map(fn (string $chunk): string => self::HEADER.$chunk, self::CHUNKS)
             && $prompt->providerOptions['input_type'] === 'document');
+    }
+
+    #[Test]
+    public function each_chunk_has_its_section_and_its_chunker_and_the_title_and_the_heading_are_only_in_the_embedded_text(): void
+    {
+        $this->app->bind(Chunker::class, fn (): MarkdownChunker => new MarkdownChunker(400));
+        FakeVectors::fake(["Cancel a trip\n\nYou can cancel it." => [1, 0], "Cancel a trip > The cost\n\n## The cost\n\nIt costs nothing." => [0, 1]]);
+        $article = HelpArticle::factory()->create(['title' => 'Cancel a trip', 'body' => "You can cancel it.\n\n## The cost\n\nIt costs nothing."]);
+
+        IngestHelpArticle::make()->handle($article);
+
+        $chunks = $article->chunks()->get();
+        $this->assertSame(['You can cancel it.', "## The cost\n\nIt costs nothing."], $chunks->pluck('content')->all());
+        $this->assertSame([null, 'The cost'], $chunks->pluck('heading')->all());
+        $this->assertSame([null, 'the-cost'], $chunks->pluck('anchor')->all());
+        $this->assertSame([0, 1], $chunks->pluck('section_position')->all());
+        $this->assertSame(['chunker=markdown max_tokens=400 min_tokens=0'], $chunks->pluck('chunker')->unique()->all());
+        $this->assertEqualsWithDelta(FakeVectors::vector([0, 1]), $chunks[1]->embedding, 1e-6);
     }
 
     #[Test]
@@ -96,7 +119,7 @@ class IngestHelpArticleTest extends TestCase
         $article = HelpArticle::factory()->create(['body' => self::BODY]);
         IngestHelpArticle::make()->handle($article);
 
-        FakeVectors::fake(['Open the trip, and tap Pay.' => [1, 1]]);
+        FakeVectors::fake([self::HEADER.'Open the trip, and tap Pay.' => [1, 1]]);
         $article->update(['body' => 'Open the trip, and tap Pay.', 'content_hash' => HelpArticleFile::hash($article->title, $article->audience, 'Open the trip, and tap Pay.')]);
         IngestHelpArticle::make()->handle($article);
 

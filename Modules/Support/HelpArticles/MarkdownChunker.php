@@ -2,6 +2,7 @@
 
 namespace Modules\Support\HelpArticles;
 
+use Illuminate\Support\Str;
 use InvalidArgumentException;
 use Modules\Ai\Context\ContextEstimate;
 use Modules\Ai\Context\ContextSizes;
@@ -20,52 +21,73 @@ use Modules\Support\Enums\MarkdownBlockType;
  * 4. A section above the maximum is divided between its blocks. A paragraph above the maximum is divided between
  *    two sentences, a list between two items, and code between two lines.
  * 5. No chunk holds a heading only. A heading at the end of the text goes into the chunk before it.
+ * 6. A chunk below the minimum joins the chunk after it, and the last chunk joins the chunk before it. The headings of
+ *    the two stay in the text. Two chunks that are above the maximum together stay apart, so the maximum is stronger
+ *    than the minimum (ADR 0039).
+ *
+ * Each chunk has the heading, the anchor, and the position of the section where it starts.
  *
  * The chunks have no overlap: each cut is at the end of a block, so the text on each side is complete.
  *
- * The maximum is in estimated tokens (ContextEstimate), the unit of the block in a prompt. Two texts can be above it:
+ * The two sizes are in estimated tokens (ContextEstimate), the unit of the block in a prompt. Two texts can be above it:
  * one row of a table with its header, and one word. The chunker does not cut them.
  */
 final readonly class MarkdownChunker implements Chunker
 {
     /**
      * @param  int  $maxTokens  the most estimated tokens of one chunk
+     * @param  int  $minTokens  a chunk with fewer estimated tokens joins the chunk next to it. 0: no chunk joins another
      *
-     * @throws InvalidArgumentException when the maximum is below 1
+     * @throws InvalidArgumentException when the maximum is below 1, or the minimum is below 0 or above the maximum
      */
-    public function __construct(public int $maxTokens)
+    public function __construct(public int $maxTokens, public int $minTokens = 0)
     {
         if ($maxTokens < 1) {
             throw new InvalidArgumentException("A maximum of {$maxTokens} tokens for one chunk is not valid: the maximum is 1 or more.");
+        }
+
+        if ($minTokens < 0 || $minTokens > $maxTokens) {
+            throw new InvalidArgumentException("A minimum of {$minTokens} tokens for one chunk is not valid: the minimum is from 0 to the maximum of {$maxTokens}.");
         }
     }
 
     public function chunk(string $text): array
     {
-        $contents = [];
+        $chunks = [];
 
-        foreach ($this->sections(MarkdownBlocks::of(trim($text))) as [$headings, $blocks]) {
-            if ($blocks === []) {
-                $last = array_key_last($contents);
-                $content = $this->join($headings);
-                $last === null ? $contents[] = $content : $contents[$last] .= "\n\n".$content;
+        foreach ($this->sections(MarkdownBlocks::of(trim($text))) as $section => [$headings, $blocks]) {
+            $last = array_last($chunks);
+
+            if ($blocks === [] && $last !== null) {
+                $last->content .= "\n\n".$this->join($headings);
 
                 continue;
             }
 
-            $contents = [...$contents, ...$this->chunksOf($headings, $blocks)];
+            $heading = $headings === [] ? null : self::plainText(array_last($headings)->text);
+
+            foreach ($blocks === [] ? [$this->join($headings)] : $this->chunksOf($headings, $blocks) as $content) {
+                $chunks[] = ChunkData::fromArray([
+                    'content' => $content,
+                    'heading' => $heading,
+                    'anchor' => $heading === null ? null : (Str::slug($heading) ?: null),
+                    'section_position' => $section,
+                ]);
+            }
         }
 
-        return array_map(
-            fn (int $position, string $content): ChunkData => ChunkData::fromArray(['position' => $position, 'content' => $content]),
-            array_keys($contents),
-            $contents,
-        );
+        $chunks = $this->joinSmallChunks($chunks);
+
+        foreach ($chunks as $position => $chunk) {
+            $chunk->position = $position;
+        }
+
+        return $chunks;
     }
 
     public function settings(): array
     {
-        return ['chunker' => 'markdown', 'max_tokens' => $this->maxTokens];
+        return ['chunker' => 'markdown', 'max_tokens' => $this->maxTokens, 'min_tokens' => $this->minTokens];
     }
 
     /**
@@ -74,6 +96,45 @@ final readonly class MarkdownChunker implements Chunker
     public static function tokens(string $text): int
     {
         return ContextEstimate::tokens(new ContextSizes(userMessages: mb_strlen($text)));
+    }
+
+    /**
+     * Rule 6: the joined chunk keeps the heading and the section of its first part.
+     *
+     * @param  list<ChunkData>  $chunks
+     * @return list<ChunkData>
+     */
+    private function joinSmallChunks(array $chunks): array
+    {
+        $joined = [];
+
+        foreach ($chunks as $index => $chunk) {
+            $before = array_last($joined);
+            $oneIsSmall = $before !== null && ($this->isSmall($before) || ($index === count($chunks) - 1 && $this->isSmall($chunk)));
+
+            if ($oneIsSmall && $this->tokensFit($before->content."\n\n".$chunk->content)) {
+                $before->content .= "\n\n".$chunk->content;
+
+                continue;
+            }
+
+            $joined[] = $chunk;
+        }
+
+        return $joined;
+    }
+
+    private function isSmall(ChunkData $chunk): bool
+    {
+        return self::tokens($chunk->content) < $this->minTokens;
+    }
+
+    /**
+     * The text of a heading with no Markdown mark: "## The **cost**" gives "The cost".
+     */
+    private static function plainText(string $heading): string
+    {
+        return Str::squish((string) preg_replace(['/^\s*#+\s*|\s+#+\s*$/u', '/\n\s*(=+|-+)\s*$/u', '/[*`]+/u'], '', $heading));
     }
 
     /**

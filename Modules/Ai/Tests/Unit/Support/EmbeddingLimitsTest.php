@@ -42,4 +42,15 @@ class EmbeddingLimitsTest extends TestCase
         $this->assertTrue($limits->fits(str_repeat('a', 900)));
         $this->assertFalse($limits->fits(str_repeat('a', 901)));
     }
+
+    #[Test]
+    public function the_texts_are_divided_into_requests_by_the_count_and_by_the_tokens(): void
+    {
+        $texts = ['a', 'b', 'c'];
+
+        $this->assertSame([], EmbeddingLimits::fromConfig()->requests([]));
+        $this->assertSame([$texts], EmbeddingLimits::fromConfig()->requests($texts));
+        $this->assertSame([['a', 'b'], ['c']], (new EmbeddingLimits(maxTextTokens: 1_000, maxRequestTexts: 2, maxRequestTokens: 5_000))->requests($texts));
+        $this->assertSame([['a', 'b'], ['c']], (new EmbeddingLimits(maxTextTokens: 1_000, maxRequestTexts: 10, maxRequestTokens: 202))->requests($texts));
+    }
 }

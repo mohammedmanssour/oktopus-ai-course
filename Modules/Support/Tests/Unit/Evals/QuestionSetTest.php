@@ -82,7 +82,7 @@ class QuestionSetTest extends TestCase
             $passage = RetrievalEval::passage($case);
 
             if ($passage === []) {
-                $this->assertNotSame('long', $case->group, "{$case->id} is in the group long and has no passage.");
+                $this->assertNotCount(1, RetrievalEval::accepted($case), "{$case->id} accepts one article and has no passage.");
 
                 continue;
             }
@@ -102,7 +102,7 @@ class QuestionSetTest extends TestCase
             );
         }
 
-        $this->assertGreaterThanOrEqual(26, $withPassage);
+        $this->assertGreaterThanOrEqual(62, $withPassage);
     }
 
     #[Test]
