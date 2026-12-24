@@ -7,28 +7,29 @@ use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
 use Modules\Ai\Context\ContextEstimate;
 use Modules\Ai\Context\ContextSizes;
+use Modules\Support\Data\FoundHelpArticleChunkData;
 use Modules\Support\Data\HelpArticleSearchData;
 use Modules\Support\Data\RetrievedHelpArticlesData;
 use Modules\Support\Enums\RetrievalStatus;
 use Modules\Support\Exceptions\HelpArticleSearchUnavailableException;
-use Modules\Support\Models\HelpArticle;
 use Modules\Support\Prompts\HelpArticlesBlock;
 use Modules\Users\Enums\Channel;
 
 /**
- * Retrieves the help articles for one question, before the prompt (ADR 0034): the best articles for the reader, in
- * a count and a size that the prompt can hold. The model does not decide to search, and it does not write the
- * query: code searches with the text of the user, for each question.
+ * Retrieves the text of the help articles for one question, before the prompt (ADR 0034): the best chunks for the
+ * reader, in a count and a size that the prompt can hold (ADR 0037). The model does not decide to search, and it does
+ * not write the query: code searches with the text of the user, for each question.
  *
- * - The search is SearchHelpArticles, with the channel of the request. So the access rule of the search is the
- *   access rule of the prompt: an admin policy never enters the prompt of a rider, also when it is the nearest text.
- * - The limit is `support.articles.context.limit`, not the limit of a search page. Each article in the prompt costs
- *   tokens in each step of the turn. With a limit of 0, the retrieval is off, and no request is made.
- * - The block has a maximum of estimated tokens, `support.articles.context.max_tokens`. The articles go in whole,
- *   the nearest first. An article that does not fit is left out and counted, and the next article gets its chance.
- *   An article is never cut: half of a list of steps is a wrong instruction.
+ * - The search is SearchHelpArticleChunks, with the channel of the request. So the access rule of the search is the
+ *   access rule of the prompt: a chunk of an admin policy never enters the prompt of a rider, also when it is the
+ *   nearest text.
+ * - The limit is `support.articles.context.limit` chunks. Each chunk in the prompt costs tokens in each step of the
+ *   turn. With a limit of 0, the retrieval is off, and no request is made.
+ * - The block has a maximum of estimated tokens, `support.articles.context.max_tokens`. The chunks go in whole, the
+ *   nearest first. A chunk that does not fit is left out and counted, and the next chunk gets its chance. A chunk is
+ *   never cut.
  * - A failed search does not stop the question. The assistant can still read trips and payments with its tools.
- *   The result has no article and the status Unavailable, and a warning is in the log.
+ *   The result has no chunk and the status Unavailable, and a warning is in the log.
  * - A text below the minimum length of a search, such as "ok", makes no request. The length is the length of the
  *   text as the search embeds it (SearchHelpArticles::normalize()), so a text of spaces that cannot be seen
  *   makes no request too.
@@ -56,7 +57,7 @@ class RetrieveHelpArticles
         }
 
         try {
-            $found = SearchHelpArticles::make()->handle($channel, HelpArticleSearchData::fromArray(['question' => $text, 'limit' => $limit]));
+            $found = SearchHelpArticleChunks::make()->handle($channel, HelpArticleSearchData::fromArray(['question' => $text, 'limit' => $limit]));
         } catch (HelpArticleSearchUnavailableException $exception) {
             Log::warning('The retrieval of help articles failed. The question continues with no articles.', [
                 'channel' => $channel->value,
@@ -66,25 +67,25 @@ class RetrieveHelpArticles
             return RetrievedHelpArticlesData::without(RetrievalStatus::Unavailable);
         }
 
-        $articles = [];
+        $chunks = [];
         $tokens = 0;
         $notFit = 0;
 
-        foreach ($found->articles as $article) {
-            $size = self::estimatedTokens($article->article);
+        foreach ($found->chunks as $chunk) {
+            $size = self::estimatedTokens([...$chunks, $chunk]);
 
-            if ($tokens + $size > self::maxTokens()) {
+            if ($size > self::maxTokens()) {
                 $notFit++;
 
                 continue;
             }
 
-            $articles[] = $article;
-            $tokens += $size;
+            $chunks[] = $chunk;
+            $tokens = $size;
         }
 
         return RetrievedHelpArticlesData::fromArray([
-            'articles' => $articles,
+            'chunks' => $chunks,
             'not_fit' => $notFit,
             'estimated_tokens' => $tokens,
             'status' => RetrievalStatus::Completed,
@@ -92,7 +93,7 @@ class RetrieveHelpArticles
     }
 
     /**
-     * The most articles of one block. 0: the retrieval is off.
+     * The most chunks of one block. 0: the retrieval is off.
      */
     public static function limit(): int
     {
@@ -100,7 +101,7 @@ class RetrieveHelpArticles
     }
 
     /**
-     * The most estimated tokens of the articles of one block.
+     * The most estimated tokens of the chunks of one block, with the tags of their articles.
      */
     public static function maxTokens(): int
     {
@@ -117,10 +118,13 @@ class RetrieveHelpArticles
     }
 
     /**
-     * The estimated tokens of one article in the block, with its tags.
+     * The estimated tokens of these chunks in the block, with the tags of their articles. Two chunks of one article
+     * share one pair of tags, so the size of a block is not the sum of the sizes of its chunks.
+     *
+     * @param  list<FoundHelpArticleChunkData>  $chunks
      */
-    public static function estimatedTokens(HelpArticle $article): int
+    public static function estimatedTokens(array $chunks): int
     {
-        return ContextEstimate::tokens(new ContextSizes(userMessages: mb_strlen(HelpArticlesBlock::article($article))));
+        return ContextEstimate::tokens(new ContextSizes(userMessages: mb_strlen(HelpArticlesBlock::articles($chunks))));
     }
 }

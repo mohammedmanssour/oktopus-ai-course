@@ -3,10 +3,10 @@
 namespace Modules\Support\database\factories;
 
 use Illuminate\Database\Eloquent\Factories\Factory;
-use Modules\Ai\Actions\EmbedTexts;
 use Modules\Support\Enums\HelpArticleAudience;
 use Modules\Support\HelpArticles\HelpArticleFile;
 use Modules\Support\Models\HelpArticle;
+use Modules\Support\Models\HelpArticleChunk;
 
 /**
  * Makes a help article for riders, with the content hash of its title, audience, and body.
@@ -41,18 +41,15 @@ class HelpArticleFactory extends Factory
     }
 
     /**
-     * A current embedding: the given vector, of the embedding model of the configuration, made from the current
-     * text of the article.
+     * A current chunk: the whole body of the article as one chunk, with the given vector, of the embedding model of
+     * the configuration. A search can find the article by it.
      *
      * @param  list<float>  $vector
      */
-    public function withEmbedding(array $vector): static
+    public function withChunk(array $vector): static
     {
-        return $this->state([
-            'embedding' => $vector,
-            'embedding_model' => EmbedTexts::model(),
-            'embedded_hash' => fn (array $attributes): string => $attributes['content_hash'],
-            'embedded_at' => now(),
-        ]);
+        return $this->afterCreating(function (HelpArticle $article) use ($vector): void {
+            HelpArticleChunk::factory()->for($article, 'article')->withVector($vector)->create();
+        });
     }
 }

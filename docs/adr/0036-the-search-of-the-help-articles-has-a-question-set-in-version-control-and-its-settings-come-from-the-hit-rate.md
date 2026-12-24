@@ -48,3 +48,7 @@ The selection: the minimum stays 0.30, the limit stays 3, and the maximum stays 
 ## Note (Module 11, Lesson 4)
 
 The set now has 94 questions in four groups: `answered` (66), `long` (14), `none` (9), and `off` (5). The minimum similarity was measured again with each group. An empty block for each question of the group `none` needs a minimum of 0.50. With 0.50, the hit rate at k of the group `answered` is 72.7%, and the hit rate at k of the group `long` is 28.6%. No minimum separates the groups, so the minimum stays 0.30. Module 13 gives the decision "this article answers the question" to the model, and it measures the decision with the group `none`.
+
+## Note (ADR 0037)
+
+Since Module 12, the fields `hit_at_1` and `hit_at_k` read the articles of the chunks of the block: a chunk of an accepted article is a hit. The version of a run also holds the name and the settings of the chunker. `support:articles:measure` has the column "Chunks", and its limit counts chunks. The scores of runs 80 to 91 are scores of whole articles.

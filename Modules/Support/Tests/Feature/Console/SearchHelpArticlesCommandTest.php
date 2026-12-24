@@ -24,9 +24,9 @@ class SearchHelpArticlesCommandTest extends TestCase
         config(['support.articles.search.min_similarity' => 0.5]);
         FakeVectors::fake(['how do i pay it?' => [1, 0]]);
 
-        HelpArticle::factory()->forAudience(HelpArticleAudience::Rider)->withEmbedding(FakeVectors::vector([1, 0.2]))->create(['slug' => 'pay-an-unpaid-trip']);
-        HelpArticle::factory()->forAudience(HelpArticleAudience::Admin)->withEmbedding(FakeVectors::vector([1, 0]))->create(['slug' => 'unpaid-trip-policy']);
-        HelpArticle::factory()->forAudience(HelpArticleAudience::Rider)->withEmbedding(FakeVectors::vector([1, 2]))->create(['slug' => 'request-a-trip']);
+        HelpArticle::factory()->forAudience(HelpArticleAudience::Rider)->withChunk(FakeVectors::vector([1, 0.2]))->create(['slug' => 'pay-an-unpaid-trip']);
+        HelpArticle::factory()->forAudience(HelpArticleAudience::Admin)->withChunk(FakeVectors::vector([1, 0]))->create(['slug' => 'unpaid-trip-policy']);
+        HelpArticle::factory()->forAudience(HelpArticleAudience::Rider)->withChunk(FakeVectors::vector([1, 2]))->create(['slug' => 'request-a-trip']);
     }
 
     #[Test]

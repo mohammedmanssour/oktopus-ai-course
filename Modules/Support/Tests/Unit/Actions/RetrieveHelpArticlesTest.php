@@ -11,9 +11,11 @@ use Modules\Ai\Exceptions\AiProviderTimeoutException;
 use Modules\Ai\Exceptions\AiProviderUnavailableException;
 use Modules\Ai\Tests\Support\FakeVectors;
 use Modules\Support\Actions\RetrieveHelpArticles;
+use Modules\Support\Data\FoundHelpArticleChunkData;
 use Modules\Support\Enums\HelpArticleAudience;
 use Modules\Support\Enums\RetrievalStatus;
 use Modules\Support\Models\HelpArticle;
+use Modules\Support\Models\HelpArticleChunk;
 use Modules\Users\Enums\Channel;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
@@ -21,10 +23,10 @@ use Tests\TestCase;
 use Throwable;
 
 /**
- * The vectors are fixed directions (FakeVectors), as in SearchHelpArticlesTest. The question has the direction
- * [1, 0], so an article with [1, 0.1] is nearer than an article with [1, 0.5]. The tests prove the retrieval step:
- * the limit, the maximum of the block, the channel, and the states with no article. SearchHelpArticlesTest proves
- * the query.
+ * The vectors are fixed directions (FakeVectors), as in SearchHelpArticleChunksTest. The question has the direction
+ * [1, 0], so a chunk with [1, 0.1] is nearer than a chunk with [1, 0.5]. Each article of a test has one chunk, when
+ * the test does not add more. The tests prove the retrieval step: the limit in chunks, the maximum of the block, the
+ * channel, and the states with no chunk. SearchHelpArticleChunksTest proves the query.
  */
 class RetrieveHelpArticlesTest extends TestCase
 {
@@ -37,7 +39,7 @@ class RetrieveHelpArticlesTest extends TestCase
         parent::setUp();
 
         config([
-            'support.articles.context.limit' => 3,
+            'support.articles.context.limit' => 5,
             'support.articles.context.max_tokens' => 2500,
             'support.articles.search.min_similarity' => 0.5,
         ]);
@@ -45,8 +47,9 @@ class RetrieveHelpArticlesTest extends TestCase
     }
 
     #[Test]
-    public function it_returns_the_nearest_articles_of_the_channel_up_to_the_limit_of_the_context(): void
+    public function it_returns_the_nearest_chunks_of_the_channel_up_to_the_limit_of_the_context(): void
     {
+        config(['support.articles.context.limit' => 3]);
         $this->article('payment-methods', [1, 0.3]);
         $this->article('pay-an-unpaid-trip', [1, 0.1]);
         $this->article('a-refused-payment', [1, 0.2]);
@@ -61,6 +64,22 @@ class RetrieveHelpArticlesTest extends TestCase
     }
 
     #[Test]
+    public function the_limit_counts_chunks_and_two_chunks_of_one_article_give_one_slug(): void
+    {
+        config(['support.articles.context.limit' => 3]);
+        $long = $this->article('refund-policy', [1, 0.1]);
+        HelpArticleChunk::factory()->for($long, 'article')->at(1, 'A second part.')->withVector(FakeVectors::vector([1, 0.3]))->create();
+        HelpArticleChunk::factory()->for($long, 'article')->at(2, 'A far part.')->withVector(FakeVectors::vector([1, 0.5]))->create();
+        $this->article('ask-for-a-refund', [1, 0.2]);
+
+        $retrieved = RetrieveHelpArticles::make()->handle(Channel::UserApp, self::QUESTION);
+
+        $this->assertSame([[$long->id, 0], [$long->id + 1, 0], [$long->id, 1]], array_map(fn (FoundHelpArticleChunkData $found): array => [$found->chunk->help_article_id, $found->chunk->position], $retrieved->chunks));
+        $this->assertSame(['refund-policy', 'ask-for-a-refund'], $retrieved->slugs());
+        $this->assertSame(RetrieveHelpArticles::estimatedTokens($retrieved->chunks), $retrieved->estimated_tokens);
+    }
+
+    #[Test]
     public function the_limit_of_the_context_is_not_the_limit_of_a_search_page(): void
     {
         config(['support.articles.context.limit' => 1, 'support.articles.search.default_limit' => 5]);
@@ -71,23 +90,23 @@ class RetrieveHelpArticlesTest extends TestCase
     }
 
     #[Test]
-    public function an_article_that_does_not_fit_the_maximum_is_left_out_whole_and_counted(): void
+    public function a_chunk_that_does_not_fit_the_maximum_is_left_out_whole_and_counted(): void
     {
-        $first = $this->article('pay-an-unpaid-trip', [1, 0.1], ['body' => str_repeat('Pay the trip. ', 20)]);
-        $long = $this->article('refund-policy-for-riders', [1, 0.2], ['body' => str_repeat('A long rule. ', 400)]);
-        $third = $this->article('payment-methods', [1, 0.3], ['body' => str_repeat('Add a card. ', 20)]);
-        config(['support.articles.context.max_tokens' => RetrieveHelpArticles::estimatedTokens($first) + RetrieveHelpArticles::estimatedTokens($third)]);
+        $this->article('pay-an-unpaid-trip', [1, 0.1], ['body' => str_repeat('Pay the trip. ', 20)]);
+        $this->article('refund-policy-for-riders', [1, 0.2], ['body' => str_repeat('A long rule. ', 400)]);
+        $this->article('payment-methods', [1, 0.3], ['body' => str_repeat('Add a card. ', 20)]);
+        config(['support.articles.context.max_tokens' => 400]);
 
         $retrieved = RetrieveHelpArticles::make()->handle(Channel::UserApp, self::QUESTION);
 
         $this->assertSame(['pay-an-unpaid-trip', 'payment-methods'], $retrieved->slugs());
         $this->assertSame(1, $retrieved->not_fit);
-        $this->assertSame(RetrieveHelpArticles::estimatedTokens($first) + RetrieveHelpArticles::estimatedTokens($third), $retrieved->estimated_tokens);
-        $this->assertGreaterThan(RetrieveHelpArticles::maxTokens(), RetrieveHelpArticles::estimatedTokens($long));
+        $this->assertSame(RetrieveHelpArticles::estimatedTokens($retrieved->chunks), $retrieved->estimated_tokens);
+        $this->assertLessThanOrEqual(400, $retrieved->estimated_tokens);
     }
 
     #[Test]
-    public function when_the_nearest_article_is_above_the_maximum_the_block_has_the_next_articles(): void
+    public function when_the_nearest_chunk_is_above_the_maximum_the_block_has_the_next_chunks(): void
     {
         $this->article('refund-policy-for-riders', [1, 0.1], ['body' => str_repeat('A long rule. ', 400)]);
         $this->article('pay-an-unpaid-trip', [1, 0.2]);
@@ -100,7 +119,22 @@ class RetrieveHelpArticlesTest extends TestCase
     }
 
     #[Test]
-    public function an_admin_policy_is_never_retrieved_for_a_rider_also_when_it_is_the_nearest_article(): void
+    public function two_chunks_of_one_article_share_the_tags_of_the_article_in_the_estimate(): void
+    {
+        $long = $this->article('refund-policy', [1, 0.1]);
+        HelpArticleChunk::factory()->for($long, 'article')->at(1)->withVector(FakeVectors::vector([1, 0.2]))->create();
+        $this->article('ask-for-a-refund', [1, 0.3]);
+
+        $chunks = RetrieveHelpArticles::make()->handle(Channel::UserApp, self::QUESTION)->chunks;
+
+        $this->assertLessThan(
+            RetrieveHelpArticles::estimatedTokens([$chunks[0]]) + RetrieveHelpArticles::estimatedTokens([$chunks[1]]),
+            RetrieveHelpArticles::estimatedTokens([$chunks[0], $chunks[1]]),
+        );
+    }
+
+    #[Test]
+    public function a_chunk_of_an_admin_policy_is_never_retrieved_for_a_rider_also_when_it_is_the_nearest_chunk(): void
     {
         $this->article('unpaid-trip-policy', [1, 0], audience: HelpArticleAudience::Admin);
         $this->article('pay-an-unpaid-trip', [1, 0.2]);
@@ -112,20 +146,20 @@ class RetrieveHelpArticlesTest extends TestCase
     }
 
     #[Test]
-    public function no_article_near_enough_is_a_completed_retrieval_with_no_article(): void
+    public function no_chunk_near_enough_is_a_completed_retrieval_with_no_chunk(): void
     {
         $this->article('request-a-trip', [0, 1]);
 
         $retrieved = RetrieveHelpArticles::make()->handle(Channel::UserApp, self::QUESTION);
 
         $this->assertSame(RetrievalStatus::Completed, $retrieved->status);
-        $this->assertSame([], $retrieved->articles);
+        $this->assertSame([], $retrieved->chunks);
         $this->assertNull($retrieved->firstSimilarity());
     }
 
     #[Test]
     #[DataProvider('providerErrors')]
-    public function a_failed_search_returns_no_article_and_writes_a_warning(Throwable $error): void
+    public function a_failed_search_returns_no_chunk_and_writes_a_warning(Throwable $error): void
     {
         $this->article('pay-an-unpaid-trip', [1, 0.1]);
         EmbedTexts::mock()->shouldReceive('handle')->andThrow($error);
@@ -137,7 +171,7 @@ class RetrieveHelpArticlesTest extends TestCase
         $retrieved = RetrieveHelpArticles::make()->handle(Channel::UserApp, self::QUESTION);
 
         $this->assertSame(RetrievalStatus::Unavailable, $retrieved->status);
-        $this->assertSame([], $retrieved->articles);
+        $this->assertSame([], $retrieved->chunks);
     }
 
     /**
@@ -161,7 +195,7 @@ class RetrieveHelpArticlesTest extends TestCase
         $retrieved = RetrieveHelpArticles::make()->handle(Channel::UserApp, $text);
 
         $this->assertSame(RetrievalStatus::Completed, $retrieved->status);
-        $this->assertSame([], $retrieved->articles);
+        $this->assertSame([], $retrieved->chunks);
         Embeddings::assertNothingGenerated();
     }
 
@@ -183,7 +217,7 @@ class RetrieveHelpArticlesTest extends TestCase
         $retrieved = RetrieveHelpArticles::make()->handle(Channel::UserApp, self::QUESTION);
 
         $this->assertSame(RetrievalStatus::Off, $retrieved->status);
-        $this->assertSame([], $retrieved->articles);
+        $this->assertSame([], $retrieved->chunks);
         Embeddings::assertNothingGenerated();
     }
 
@@ -203,6 +237,6 @@ class RetrieveHelpArticlesTest extends TestCase
      */
     private function article(string $slug, array $direction, array $attributes = [], HelpArticleAudience $audience = HelpArticleAudience::Rider): HelpArticle
     {
-        return HelpArticle::factory()->forAudience($audience)->withEmbedding(FakeVectors::vector($direction))->create(['slug' => $slug, ...$attributes]);
+        return HelpArticle::factory()->forAudience($audience)->withChunk(FakeVectors::vector($direction))->create(['slug' => $slug, ...$attributes]);
     }
 }

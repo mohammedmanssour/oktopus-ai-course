@@ -305,11 +305,27 @@ A number for how near two vectors are in direction: the cosine of the angle betw
 _Avoid_: Score (alone), relevance, distance (distance is 1 minus the similarity)
 
 **Minimum similarity**:
-The lowest similarity of a help article that a search returns. Below it, the search returns no article. It is measured from the scores of real questions for one embedding model and one set of articles, and it is measured again when one of them changes.
+The lowest similarity of a chunk of a help article that a search returns. Below it, the search returns no chunk, and so no article. It is measured from the scores of real questions for one embedding model and one set of articles, and it is measured again when one of them changes.
 _Avoid_: Threshold (alone), cutoff, confidence
 
+**Ingestion**:
+The path from a source document to the rows that a search can find. It has five stages: load, clean, chunk, embed, and store. In Oktopus, the document is a help article, and one queued job runs the five stages for one article.
+_Avoid_: Indexing (alone), import (the import writes the article row from its file), sync
+
+**Chunk**:
+A part of the text of a help article that has its own vector and goes into a prompt alone. The chunk is the unit of the search and of the prompt. The article stays the unit of the access rule and of the source of an answer.
+_Avoid_: Segment, fragment, snippet, document (for a part)
+
+**Chunker**:
+The code that divides the text of a document into chunks. It makes no request to an AI provider. Its name and its settings are a part of the version of a retrieval run.
+_Avoid_: Splitter, text splitter, tokenizer
+
+**Overlap**:
+The text that the end of one chunk and the start of the next chunk share. With an overlap, a sentence at the end of a chunk is whole in one of the two chunks.
+_Avoid_: Stride, window (alone), padding
+
 **Retrieval**:
-The step that finds the help articles for one question and gives them to the model with the question. Code does it before the prompt: it searches with the text of the user, with the access rule of the search, and it puts the articles in the prompt as a block of data. A search gives its results to a person. Retrieval gives them to the model.
+The step that finds the text of the help articles for one question and gives it to the model with the question. Code does it before the prompt: it searches with the text of the user, with the access rule of the search, and it puts the best chunks in the prompt as a block of data. A search gives its results to a person. Retrieval gives them to the model.
 _Avoid_: Lookup, fetch, grounding (for this step)
 
 **Source** (of an answer):
@@ -321,7 +337,7 @@ The eval dataset of the retrieval: questions in the words of a user, each in one
 _Avoid_: Golden set, test queries, benchmark
 
 **Hit rate**:
-The share of the questions of a question set whose block has an accepted article. The hit rate at 1 counts only the first article of the block. The hit rate at k counts each article of the block, where k is the most articles of the block. It is a score of the retrieval only, with no text model.
+The share of the questions of a question set whose block has a chunk of an accepted article. The hit rate at 1 counts only the nearest chunk of the block. The hit rate at k counts each chunk of the block, where k is the most chunks of the block. It is a score of the retrieval only, with no text model.
 _Avoid_: Accuracy, recall (for this meaning)
 
 **Token**:

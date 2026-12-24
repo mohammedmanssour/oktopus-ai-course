@@ -4,9 +4,9 @@ namespace Modules\Support\Models;
 
 use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Eloquent\Casts\AsVector;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 use Modules\Ai\Actions\EmbedTexts;
 use Modules\Support\database\factories\HelpArticleFactory;
@@ -17,16 +17,14 @@ use Modules\Users\Enums\Channel;
  * A help article: a text that states the rules of Oktopus for one audience. The file of the article in
  * `Modules/Support/resources/help-articles/` is the source, and ImportHelpArticles writes this row (ADR 0030).
  *
+ * The article has no vector. IngestHelpArticle divides its text into chunks, and each chunk has a vector (ADR 0037).
+ *
  * @property int $id
  * @property string $slug the name of the file, with no extension
  * @property string $title
  * @property HelpArticleAudience $audience the readers of the article
  * @property string $body the text of the article, in Markdown
  * @property string $content_hash the SHA-256 hash of the title, the audience, and the body
- * @property ?list<float> $embedding the vector of textToEmbed(), or null when the article has no current vector
- * @property ?string $embedding_model the embedding model that made the vector
- * @property ?string $embedded_hash the content hash of the article when its vector was made
- * @property ?Carbon $embedded_at
  * @property ?Carbon $created_at
  * @property ?Carbon $updated_at
  */
@@ -44,20 +42,6 @@ class HelpArticle extends Model
         'audience',
         'body',
         'content_hash',
-        'embedding',
-        'embedding_model',
-        'embedded_hash',
-        'embedded_at',
-    ];
-
-    /**
-     * The vector is 1,024 numbers. It is never in an API response or a log: it is large, and it can give back a
-     * part of its text.
-     *
-     * @var list<string>
-     */
-    protected $hidden = [
-        'embedding',
     ];
 
     /**
@@ -67,29 +51,17 @@ class HelpArticle extends Model
     {
         return [
             'audience' => HelpArticleAudience::class,
-            'embedding' => AsVector::class,
-            'embedded_at' => 'datetime',
         ];
     }
 
     /**
-     * The text that the embedding of the article is made from: the title and the body. The title holds the words
-     * of the subject, and the body holds the rules.
+     * The chunks of the article, in the sequence of its text.
+     *
+     * @return HasMany<HelpArticleChunk, $this>
      */
-    public function textToEmbed(): string
+    public function chunks(): HasMany
     {
-        return $this->title."\n\n".$this->body;
-    }
-
-    /**
-     * True when the article has a vector of the current embedding model, made from its current text. The scope
-     * searchable() is the same rule in SQL.
-     */
-    public function hasCurrentEmbedding(): bool
-    {
-        return $this->embedding !== null
-            && $this->embedding_model === EmbedTexts::model()
-            && $this->embedded_hash === $this->content_hash;
+        return $this->hasMany(HelpArticleChunk::class)->orderBy('position');
     }
 
     /**
@@ -105,34 +77,37 @@ class HelpArticle extends Model
     }
 
     /**
-     * Only the help articles that a search can find: a vector of the current embedding model, made from the
-     * current text. An article with no vector, an old vector, or a vector of a different model is not in it.
+     * Only the help articles with current chunks: the article has a chunk that came from its current text, with a
+     * vector of the current embedding model. IngestHelpArticle writes each chunk of an article with the hash of
+     * the text that it read, so one such chunk shows that the ingestion of this text ran.
      *
      * @param  Builder<self>  $query
      */
     #[Scope]
-    protected function searchable(Builder $query): void
+    protected function withCurrentChunks(Builder $query): void
     {
-        $query->whereNotNull('embedding')
-            ->where('embedding_model', EmbedTexts::model())
-            ->whereColumn('embedded_hash', 'content_hash');
+        $query->whereHas('chunks', self::currentChunks(...));
     }
 
     /**
-     * The help articles that need a new vector: each article that is not searchable(). Each condition handles a
-     * null, so a row with a null column is in the result.
+     * The help articles that need an ingestion: each article that is not in withCurrentChunks(). A new article, a
+     * changed article, and an article whose chunks have vectors of a different model are in it.
      *
      * @param  Builder<self>  $query
      */
     #[Scope]
-    protected function withoutCurrentEmbedding(Builder $query): void
+    protected function withoutCurrentChunks(Builder $query): void
     {
-        $query->where(fn (Builder $query) => $query
-            ->whereNull('embedding')
-            ->orWhereNull('embedding_model')
-            ->orWhere('embedding_model', '<>', EmbedTexts::model())
-            ->orWhereNull('embedded_hash')
-            ->orWhereColumn('embedded_hash', '<>', 'content_hash'));
+        $query->whereDoesntHave('chunks', self::currentChunks(...));
+    }
+
+    /**
+     * @param  Builder<HelpArticleChunk>  $chunks
+     */
+    private static function currentChunks(Builder $chunks): void
+    {
+        $chunks->where('embedding_model', EmbedTexts::model())
+            ->whereColumn('help_article_chunks.article_hash', 'help_articles.content_hash');
     }
 
     protected static function newFactory(): HelpArticleFactory

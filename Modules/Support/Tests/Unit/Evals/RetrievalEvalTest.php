@@ -15,9 +15,11 @@ use Modules\Ai\Exceptions\AiProviderTimeoutException;
 use Modules\Ai\Exceptions\DatasetNotValidException;
 use Modules\Ai\Tests\Support\FakeVectors;
 use Modules\Support\Actions\RetrieveHelpArticles;
+use Modules\Support\Data\FoundHelpArticleChunkData;
 use Modules\Support\Enums\HelpArticleAudience;
 use Modules\Support\Evals\RetrievalEval;
 use Modules\Support\Models\HelpArticle;
+use Modules\Support\Models\HelpArticleChunk;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
@@ -69,6 +71,26 @@ class RetrievalEvalTest extends TestCase
         $this->assertSame(['a-refused-payment'], $result->score('hit_at_1')->output);
         $this->assertTrue($result->score('hit_at_k')?->passed);
         $this->assertSame(['a-refused-payment', 'pay-an-unpaid-trip'], $result->score('hit_at_k')->output);
+    }
+
+    #[Test]
+    public function a_chunk_of_an_accepted_article_is_a_hit_and_the_result_has_each_chunk_of_the_block(): void
+    {
+        $long = $this->article('refund-policy', [1, 0.4]);
+        HelpArticleChunk::factory()->for($long, 'article')->at(3, 'The part about a refund in two parts.')->withVector(FakeVectors::vector([1, 0.1]))->create();
+        $this->article('ask-for-a-refund', [1, 0.2]);
+
+        $result = $this->runCase($this->case(['refund-policy']));
+
+        $this->assertTrue($result->passed());
+        $this->assertSame(['refund-policy'], $result->score('hit_at_1')?->output);
+        $this->assertSame(['refund-policy', 'ask-for-a-refund'], $result->score('hit_at_k')?->output);
+        $this->assertSame([
+            ['slug' => 'refund-policy', 'position' => 3, 'similarity' => 0.995],
+            ['slug' => 'ask-for-a-refund', 'position' => 0, 'similarity' => 0.981],
+            ['slug' => 'refund-policy', 'position' => 0, 'similarity' => 0.928],
+        ], $result->output->value['block'] ?? null);
+        $this->assertSame(['refund-policy', 'ask-for-a-refund'], array_column($result->output->value['ranking'] ?? [], 'slug'));
     }
 
     #[Test]
@@ -140,11 +162,11 @@ class RetrievalEvalTest extends TestCase
     }
 
     #[Test]
-    public function an_accepted_article_that_does_not_fit_the_maximum_of_the_block_is_a_miss(): void
+    public function a_chunk_of_an_accepted_article_that_does_not_fit_the_maximum_of_the_block_is_a_miss(): void
     {
         $first = $this->article('a-refused-payment', [1, 0.1]);
         $this->article('pay-an-unpaid-trip', [1, 0.2], attributes: ['body' => str_repeat('Open the trip, and pay. ', 100)]);
-        config(['support.articles.context.max_tokens' => RetrieveHelpArticles::estimatedTokens($first)]);
+        config(['support.articles.context.max_tokens' => $this->tokensOf($first)]);
 
         $result = $this->runCase($this->case(['pay-an-unpaid-trip']));
 
@@ -164,10 +186,10 @@ class RetrievalEvalTest extends TestCase
 
         $this->assertSame([
             'block' => [
-                ['slug' => 'pay-an-unpaid-trip', 'similarity' => 0.995],
-                ['slug' => 'a-refused-payment', 'similarity' => 0.958],
+                ['slug' => 'pay-an-unpaid-trip', 'position' => 0, 'similarity' => 0.995],
+                ['slug' => 'a-refused-payment', 'position' => 0, 'similarity' => 0.958],
             ],
-            'block_tokens' => RetrieveHelpArticles::estimatedTokens($first) + RetrieveHelpArticles::estimatedTokens($second),
+            'block_tokens' => $this->tokensOf($first, $second),
             'not_fit' => 0,
             'rank' => 1,
             'ranking' => [
@@ -221,7 +243,7 @@ class RetrievalEvalTest extends TestCase
     }
 
     #[Test]
-    public function the_version_changes_with_each_setting_and_with_the_text_of_a_searchable_article(): void
+    public function the_version_changes_with_each_setting_with_the_chunker_and_with_the_text_of_an_article_with_current_chunks(): void
     {
         $article = $this->article('pay-an-unpaid-trip', [1, 0.1]);
         $eval = new RetrievalEval;
@@ -233,11 +255,16 @@ class RetrievalEvalTest extends TestCase
         $versions[] = $eval->instructionsVersion();
         config(['support.articles.context.max_tokens' => 3000]);
         $versions[] = $eval->instructionsVersion();
-        $article->forceFill(['content_hash' => hash('sha256', 'changed'), 'embedded_hash' => hash('sha256', 'changed')])->save();
+        config(['support.articles.chunks.size' => 600]);
+        $versions[] = $eval->instructionsVersion();
+        config(['support.articles.chunks.overlap' => 100]);
+        $versions[] = $eval->instructionsVersion();
+        $article->forceFill(['content_hash' => hash('sha256', 'changed')])->save();
+        $article->chunks()->update(['article_hash' => hash('sha256', 'changed')]);
         $versions[] = $eval->instructionsVersion();
 
-        $this->assertCount(5, array_unique($versions));
-        $this->assertSame($versions[4], $eval->instructionsVersion(), 'The same settings give the same version.');
+        $this->assertCount(7, array_unique($versions));
+        $this->assertSame($versions[6], $eval->instructionsVersion(), 'The same settings give the same version.');
         $this->assertMatchesRegularExpression('/^[0-9a-f]{8}$/', $versions[0]);
     }
 
@@ -251,7 +278,7 @@ class RetrievalEvalTest extends TestCase
         $this->assertSame(EmbedTexts::model(), $eval->model(EmbedTexts::model()));
 
         $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('The help articles have vectors of voyage-4, so the retrieval eval measures voyage-4 only.');
+        $this->expectExceptionMessage('The chunks of the help articles have vectors of voyage-4, so the retrieval eval measures voyage-4 only.');
 
         $eval->model('voyage-4-lite');
     }
@@ -278,6 +305,17 @@ class RetrievalEvalTest extends TestCase
     }
 
     /**
+     * The estimated tokens of a block with the first chunk of each of these articles.
+     */
+    private function tokensOf(HelpArticle ...$articles): int
+    {
+        return RetrieveHelpArticles::estimatedTokens(array_values(array_map(fn (HelpArticle $article): FoundHelpArticleChunkData => FoundHelpArticleChunkData::fromArray([
+            'chunk' => $article->chunks()->with('article')->firstOrFail(),
+            'similarity' => 0.0,
+        ]), $articles)));
+    }
+
+    /**
      * @param  list<string>  $accepted
      */
     private function case(array $accepted, string $channel = 'user-app', string $group = 'answered'): EvalCase
@@ -291,6 +329,6 @@ class RetrievalEvalTest extends TestCase
      */
     private function article(string $slug, array $direction, HelpArticleAudience $audience = HelpArticleAudience::Rider, array $attributes = []): HelpArticle
     {
-        return HelpArticle::factory()->forAudience($audience)->withEmbedding(FakeVectors::vector($direction))->create(['slug' => $slug, ...$attributes]);
+        return HelpArticle::factory()->forAudience($audience)->withChunk(FakeVectors::vector($direction))->create(['slug' => $slug, ...$attributes]);
     }
 }

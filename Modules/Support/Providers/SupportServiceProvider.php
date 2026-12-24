@@ -10,9 +10,9 @@ use Laravel\Ai\Contracts\ConversationStore;
 use Modules\Ai\Evals\EvalRegistry;
 use Modules\Support\Console\ConversationCommand;
 use Modules\Support\Console\DraftSetCommand;
-use Modules\Support\Console\EmbedHelpArticlesCommand;
 use Modules\Support\Console\HelpArticlesStatusCommand;
 use Modules\Support\Console\ImportHelpArticlesCommand;
+use Modules\Support\Console\IngestHelpArticlesCommand;
 use Modules\Support\Console\MeasureRetrievalCommand;
 use Modules\Support\Console\PruneConversationsCommand;
 use Modules\Support\Console\SearchHelpArticlesCommand;
@@ -23,6 +23,9 @@ use Modules\Support\Evals\AssistantEval;
 use Modules\Support\Evals\ConversationEval;
 use Modules\Support\Evals\RetrievalEval;
 use Modules\Support\Evals\TriageEval;
+use Modules\Support\HelpArticles\Chunker;
+use Modules\Support\HelpArticles\FixedSizeChunker;
+use Modules\Support\Jobs\IngestHelpArticleJob;
 
 /**
  * The Support module holds the AI features of Oktopus (docs/adr/0011-ai-code-in-its-own-modules-behind-the-laravel-ai-sdk.md).
@@ -44,9 +47,10 @@ class SupportServiceProvider extends ServiceProvider
         $this->limitDrafts();
         $this->limitTriages();
         $this->limitArticleSearches();
+        $this->limitArticleIngestions();
 
         if ($this->app->runningInConsole()) {
-            $this->commands([ConversationCommand::class, DraftSetCommand::class, EmbedHelpArticlesCommand::class, HelpArticlesStatusCommand::class, ImportHelpArticlesCommand::class, MeasureRetrievalCommand::class, PruneConversationsCommand::class, SearchHelpArticlesCommand::class, TriageCommand::class]);
+            $this->commands([ConversationCommand::class, DraftSetCommand::class, HelpArticlesStatusCommand::class, ImportHelpArticlesCommand::class, IngestHelpArticlesCommand::class, MeasureRetrievalCommand::class, PruneConversationsCommand::class, SearchHelpArticlesCommand::class, TriageCommand::class]);
             $this->app->make(EvalRegistry::class)->register(TriageEval::class);
             $this->app->make(EvalRegistry::class)->register(AssistantEval::class);
             $this->app->make(EvalRegistry::class)->register(ConversationEval::class);
@@ -63,6 +67,12 @@ class SupportServiceProvider extends ServiceProvider
         // The SDK writes each turn through this store, and Oktopus reads the history with it (ADR 0026).
         $this->app->singleton(ConversationStore::class, fn (): SupportConversationStore => new SupportConversationStore(config('ai.conversations.connection')));
         $this->app->alias(ConversationStore::class, SupportConversationStore::class);
+
+        // The chunker of the help articles (ADR 0037). IngestHelpArticle and the retrieval eval get it from here.
+        $this->app->bind(Chunker::class, fn (): FixedSizeChunker => new FixedSizeChunker(
+            (int) config('support.articles.chunks.size'),
+            (int) config('support.articles.chunks.overlap'),
+        ));
     }
 
     /**
@@ -129,5 +139,17 @@ class SupportServiceProvider extends ServiceProvider
         RateLimiter::for('support-article-searches', fn (Request $request): Limit => Limit::perHour(
             (int) config('support.articles.search.rate_limit_per_hour'),
         )->by((string) $request->user()?->getAuthIdentifier()));
+    }
+
+    /**
+     * `support.articles.chunks.requests_per_minute` ingestion jobs start in one minute at most, on all workers
+     * together (IngestHelpArticleJob). The limit has no key of a user: the account of the embedding provider is
+     * one for Oktopus.
+     */
+    private function limitArticleIngestions(): void
+    {
+        RateLimiter::for(IngestHelpArticleJob::RateLimit, fn (): Limit => Limit::perMinute(
+            (int) config('support.articles.chunks.requests_per_minute'),
+        ));
     }
 }

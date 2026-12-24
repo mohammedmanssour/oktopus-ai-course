@@ -53,3 +53,7 @@ The first runs, on 2026-12-23, with `claude-sonnet-5-5`:
 - The answers are longer, and some copy the lists of an article: the format rules of the instructions were written before the articles. The eval `assistant` shows it with 6 more failed cases.
 - The limit of 3 and the maximum of 2,500 are first selections. Module 11, Lesson 3 measures them with a question set.
 - An article that gives orders is still an open risk. Module 30 handles it.
+
+## Note (ADR 0037)
+
+Since Module 12, the block holds chunks, not whole articles. `support.articles.context.limit` counts chunks, and its value is 5. The chunks of one article are between one pair of `<help_article>` tags, with a line `[...]` between two chunks. A chunk that does not fit the maximum is left out whole. The maximum of 2,500 estimated tokens and the context limit of 14,500 did not change.

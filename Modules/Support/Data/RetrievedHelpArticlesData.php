@@ -6,26 +6,27 @@ use Modules\Support\Enums\RetrievalStatus;
 use MohammedManssour\DTO\Concerns\AsDTO;
 
 /**
- * The help articles that Oktopus retrieved for one question, before the prompt (RetrieveHelpArticles, ADR 0034).
- * The prompt gets them as a block of data (HelpArticlesBlock), and the log line of the answer names them.
+ * The chunks of the help articles that Oktopus retrieved for one question, before the prompt (RetrieveHelpArticles,
+ * ADR 0034 and ADR 0037). The prompt gets them as a block of data (HelpArticlesBlock), and the log line of the
+ * answer names their articles.
  */
 class RetrievedHelpArticlesData
 {
     use AsDTO;
 
-    /** @var list<FoundHelpArticleData> the articles of the block, the nearest first */
-    public array $articles = [];
+    /** @var list<FoundHelpArticleChunkData> the chunks of the block, the nearest first */
+    public array $chunks = [];
 
-    /** The articles that the search found and that did not fit the maximum of the block. They are not in the prompt. */
+    /** The chunks that the search found and that did not fit the maximum of the block. They are not in the prompt. */
     public int $not_fit = 0;
 
-    /** The estimated tokens of the articles in the block. */
+    /** The estimated tokens of the block, with its tags. */
     public int $estimated_tokens = 0;
 
     public RetrievalStatus $status = RetrievalStatus::Completed;
 
     /**
-     * A result with no article and a status.
+     * A result with no chunk and a status.
      */
     public static function without(RetrievalStatus $status): static
     {
@@ -33,20 +34,20 @@ class RetrievedHelpArticlesData
     }
 
     /**
-     * The slugs of the articles in the block, the nearest first.
+     * The slugs of the articles of the chunks in the block, each one time, in the sequence of their best chunk.
      *
      * @return list<string>
      */
     public function slugs(): array
     {
-        return array_map(fn (FoundHelpArticleData $found): string => $found->article->slug, $this->articles);
+        return array_values(array_unique(array_map(fn (FoundHelpArticleChunkData $found): string => $found->chunk->article->slug, $this->chunks)));
     }
 
     /**
-     * The similarity of the nearest article in the block, with 3 decimals. Null when the block has no article.
+     * The similarity of the nearest chunk in the block, with 3 decimals. Null when the block has no chunk.
      */
     public function firstSimilarity(): ?float
     {
-        return $this->articles === [] ? null : round($this->articles[0]->similarity, 3);
+        return $this->chunks === [] ? null : round($this->chunks[0]->similarity, 3);
     }
 }

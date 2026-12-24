@@ -14,27 +14,28 @@ class HelpArticlesStatusCommandTest extends TestCase
     use RefreshDatabase;
 
     #[Test]
-    public function with_a_current_vector_for_each_article_it_succeeds(): void
+    public function with_current_chunks_for_each_article_it_succeeds(): void
     {
-        HelpArticle::factory()->withEmbedding(FakeVectors::vector([1, 0]))->count(2)->create();
+        HelpArticle::factory()->withChunk(FakeVectors::vector([1, 0]))->count(2)->create();
 
         $this->runStatus()
             ->expectsOutput('Embedding model: voyage-4.')
-            ->expectsOutput('Help articles: 2. With a current vector: 2. Without: 0.')
+            ->expectsOutput('Help articles: 2. With current chunks: 2. Without: 0. Chunks in the search: 2.')
             ->assertSuccessful();
     }
 
     #[Test]
-    public function it_names_each_article_that_is_not_in_the_search_and_fails(): void
+    public function it_names_each_article_without_current_chunks_and_fails(): void
     {
         $vector = FakeVectors::vector([1, 0]);
-        HelpArticle::factory()->withEmbedding($vector)->create(['slug' => 'current']);
+        HelpArticle::factory()->withChunk($vector)->create(['slug' => 'current']);
         HelpArticle::factory()->create(['slug' => 'new-article']);
-        HelpArticle::factory()->withEmbedding($vector)->create(['slug' => 'old-model', 'embedding_model' => 'voyage-3.5']);
+        HelpArticle::factory()->withChunk($vector)->create(['slug' => 'old-model'])->chunks()->update(['embedding_model' => 'voyage-3.5']);
+        HelpArticle::factory()->withChunk($vector)->create(['slug' => 'changed-text'])->update(['content_hash' => str_repeat('0', 64)]);
 
         $this->runStatus()
-            ->expectsOutput('Help articles: 3. With a current vector: 1. Without: 2.')
-            ->expectsOutput('Not in the search: new-article, old-model.')
+            ->expectsOutput('Help articles: 4. With current chunks: 1. Without: 3. Chunks in the search: 2.')
+            ->expectsOutput('Without current chunks: changed-text, new-article, old-model.')
             ->assertFailed();
     }
 

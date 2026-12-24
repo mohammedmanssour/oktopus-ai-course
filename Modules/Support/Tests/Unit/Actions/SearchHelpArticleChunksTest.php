@@ -1,0 +1,221 @@
+<?php
+
+namespace Modules\Support\Tests\Unit\Actions;
+
+use Exception;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Laravel\Ai\Embeddings;
+use Laravel\Ai\Prompts\EmbeddingsPrompt;
+use Modules\Ai\Actions\EmbedTexts;
+use Modules\Ai\Exceptions\AiProviderTimeoutException;
+use Modules\Ai\Exceptions\AiProviderUnavailableException;
+use Modules\Ai\Tests\Support\FakeVectors;
+use Modules\Support\Actions\SearchHelpArticleChunks;
+use Modules\Support\Data\FoundHelpArticleChunkData;
+use Modules\Support\Data\HelpArticleChunkSearchResultData;
+use Modules\Support\Data\HelpArticleSearchData;
+use Modules\Support\Enums\HelpArticleAudience;
+use Modules\Support\Exceptions\HelpArticleSearchUnavailableException;
+use Modules\Support\Models\HelpArticle;
+use Modules\Support\Models\HelpArticleChunk;
+use Modules\Users\Enums\Channel;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Test;
+use Tests\TestCase;
+use Throwable;
+
+/**
+ * The vectors are fixed directions (FakeVectors). The question "how do i pay it?" has the direction [1, 0]. The
+ * similarity of a chunk is then the cosine of its direction and [1, 0]: [1, 0.2] is 0.981, [1, 1] is 0.707, and
+ * [0, 1] is 0. The tests prove the query: the audience filter, the current model, the minimum, the limit, and the
+ * sequence. They do not prove that the embedding model is good.
+ */
+class SearchHelpArticleChunksTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private const string QUESTION = 'how do i pay it?';
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        config(['support.articles.search.min_similarity' => 0.5]);
+        FakeVectors::fake([self::QUESTION => [1, 0]]);
+    }
+
+    #[Test]
+    public function the_nearest_chunk_is_first_and_each_result_has_its_similarity_and_its_article(): void
+    {
+        $article = HelpArticle::factory()->create(['slug' => 'pay-an-unpaid-trip']);
+        $this->chunk($article, 0, [1, 1], 'A far part.');
+        $this->chunk($article, 1, [1, 0.2], 'A near part.');
+
+        $result = $this->search();
+
+        $this->assertSame(['A near part.', 'A far part.'], $this->contents($result));
+        $this->assertEqualsWithDelta(0.981, $result->chunks[0]->similarity, 0.001);
+        $this->assertEqualsWithDelta(0.707, $result->chunks[1]->similarity, 0.001);
+        $this->assertSame('pay-an-unpaid-trip', $result->chunks[0]->chunk->article->slug);
+        $this->assertSame(1, $result->chunks[0]->chunk->position);
+    }
+
+    #[Test]
+    public function a_chunk_below_the_minimum_similarity_is_not_in_the_result(): void
+    {
+        $article = HelpArticle::factory()->create();
+        $this->chunk($article, 0, [1, 0.2], 'near');
+        $this->chunk($article, 1, [1, 2], 'far');
+
+        $this->assertSame(['near'], $this->contents($this->search()));
+        $this->assertSame(['near', 'far'], $this->contents($this->search(minSimilarity: 0.0)));
+    }
+
+    #[Test]
+    public function no_chunk_near_enough_is_an_empty_result_and_not_an_error(): void
+    {
+        $this->chunk(HelpArticle::factory()->create(), 0, [0, 1]);
+
+        $result = $this->search();
+
+        $this->assertSame([], $result->chunks);
+        $this->assertSame(0.5, $result->min_similarity);
+    }
+
+    #[Test]
+    public function the_limit_is_the_given_limit_and_never_above_the_most_chunks_of_a_search(): void
+    {
+        config(['support.articles.search.max_chunks' => 4]);
+        $article = HelpArticle::factory()->create();
+
+        foreach (range(0, 5) as $position) {
+            $this->chunk($article, $position, [1, $position / 100], "chunk {$position}");
+        }
+
+        $this->assertSame(['chunk 0', 'chunk 1'], $this->contents($this->search(limit: 2)));
+        $this->assertSame(4, $this->search()->limit);
+        $this->assertCount(4, $this->search(limit: 50)->chunks);
+    }
+
+    #[Test]
+    public function a_chunk_with_a_vector_of_a_different_model_is_not_in_the_result(): void
+    {
+        $article = HelpArticle::factory()->create();
+        $this->chunk($article, 0, [1, 0], 'current');
+        $this->chunk($article, 1, [1, 0], 'other model', ['embedding_model' => 'voyage-3.5']);
+
+        $this->assertSame(['current'], $this->contents($this->search()));
+    }
+
+    /**
+     * The chunk of the admin policy is the nearest chunk in each case. The user app and the driver app must not get
+     * it.
+     *
+     * @param  list<string>  $expected
+     */
+    #[Test]
+    #[DataProvider('channels')]
+    public function each_channel_gets_only_its_audiences_also_when_a_chunk_of_an_admin_policy_is_the_nearest(Channel $channel, array $expected): void
+    {
+        $this->chunk(HelpArticle::factory()->forAudience(HelpArticleAudience::Admin)->create(), 0, [1, 0], 'admin');
+        $this->chunk(HelpArticle::factory()->forAudience(HelpArticleAudience::Rider)->create(), 0, [1, 0.1], 'rider');
+        $this->chunk(HelpArticle::factory()->forAudience(HelpArticleAudience::Driver)->create(), 0, [1, 0.2], 'driver');
+        $this->chunk(HelpArticle::factory()->forAudience(HelpArticleAudience::AllUsers)->create(), 0, [1, 0.3], 'all users');
+
+        $this->assertSame($expected, $this->contents($this->search(channel: $channel)));
+    }
+
+    /**
+     * @return array<string, array{Channel, list<string>}>
+     */
+    public static function channels(): array
+    {
+        return [
+            'the user app' => [Channel::UserApp, ['rider', 'all users']],
+            'the driver app' => [Channel::DriverApp, ['driver', 'all users']],
+            'the admin panel' => [Channel::AdminPanel, ['admin', 'rider', 'driver', 'all users']],
+        ];
+    }
+
+    #[Test]
+    public function the_filter_reads_the_audience_of_the_chunk(): void
+    {
+        $article = HelpArticle::factory()->forAudience(HelpArticleAudience::Rider)->create();
+        $this->chunk($article, 0, [1, 0], 'An old chunk of the time when the article was an admin policy.', ['audience' => HelpArticleAudience::Admin]);
+
+        $this->assertSame([], $this->search(channel: Channel::UserApp)->chunks);
+    }
+
+    #[Test]
+    public function the_question_is_normalized_and_embedded_one_time_as_a_query(): void
+    {
+        $this->chunk(HelpArticle::factory()->create(), 0, [1, 0]);
+
+        $result = $this->search('  How do I   PAY it?');
+
+        $this->assertSame(self::QUESTION, $result->question);
+        Embeddings::assertGenerated(fn (EmbeddingsPrompt $prompt): bool => $prompt->inputs === [self::QUESTION]
+            && $prompt->providerOptions['input_type'] === 'query');
+    }
+
+    #[Test]
+    public function a_result_has_no_vector(): void
+    {
+        $this->chunk(HelpArticle::factory()->create(), 0, [1, 0]);
+
+        $chunk = $this->search()->chunks[0]->chunk;
+
+        $this->assertArrayNotHasKey('embedding', $chunk->getAttributes());
+    }
+
+    #[Test]
+    #[DataProvider('providerErrors')]
+    public function an_error_of_the_ai_provider_becomes_the_exception_of_the_search(Throwable $error): void
+    {
+        EmbedTexts::mock()->shouldReceive('handle')->andThrow($error);
+
+        try {
+            $this->search();
+            $this->fail('The search did not fail.');
+        } catch (HelpArticleSearchUnavailableException $exception) {
+            $this->assertSame($error, $exception->getPrevious());
+        }
+    }
+
+    /**
+     * @return array<string, array{Throwable}>
+     */
+    public static function providerErrors(): array
+    {
+        return [
+            'a provider that fails' => [new AiProviderUnavailableException(new Exception('Rate limit exceeded.'))],
+            'a provider that is too slow' => [new AiProviderTimeoutException(new Exception('cURL error 28'))],
+        ];
+    }
+
+    /**
+     * @param  list<float|int>  $direction
+     * @param  array<string, mixed>  $attributes
+     */
+    private function chunk(HelpArticle $article, int $position, array $direction, ?string $content = null, array $attributes = []): void
+    {
+        HelpArticleChunk::factory()->for($article, 'article')->at($position, $content)->withVector(FakeVectors::vector($direction))->create($attributes);
+    }
+
+    private function search(string $question = self::QUESTION, Channel $channel = Channel::UserApp, ?int $limit = null, ?float $minSimilarity = null): HelpArticleChunkSearchResultData
+    {
+        return SearchHelpArticleChunks::make()->handle($channel, HelpArticleSearchData::fromArray([
+            'question' => $question,
+            'limit' => $limit,
+            'min_similarity' => $minSimilarity,
+        ]));
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function contents(HelpArticleChunkSearchResultData $result): array
+    {
+        return array_map(fn (FoundHelpArticleChunkData $found): string => $found->chunk->content, $result->chunks);
+    }
+}

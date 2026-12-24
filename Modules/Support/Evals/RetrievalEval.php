@@ -14,10 +14,12 @@ use Modules\Ai\Evals\Scorers\IncludesOneOf;
 use Modules\Ai\Exceptions\DatasetNotValidException;
 use Modules\Support\Actions\RetrieveHelpArticles;
 use Modules\Support\Actions\SearchHelpArticles;
+use Modules\Support\Data\FoundHelpArticleChunkData;
 use Modules\Support\Data\FoundHelpArticleData;
 use Modules\Support\Data\HelpArticleSearchData;
 use Modules\Support\Enums\RetrievalStatus;
 use Modules\Support\Exceptions\HelpArticleSearchUnavailableException;
+use Modules\Support\HelpArticles\Chunker;
 use Modules\Support\Models\HelpArticle;
 use Modules\Users\Enums\Channel;
 
@@ -31,24 +33,27 @@ use Modules\Users\Enums\Channel;
  * source of the questions of the eval `answers` (AnswersEval reads them by their id).
  *
  * A case runs the retrieval of the prompt (RetrieveHelpArticles), with the channel of the case and the settings of the
- * configuration: the minimum similarity, the limit, and the maximum tokens of the block. The fields:
+ * configuration: the minimum similarity, the limit, and the maximum tokens of the block. The block holds chunks (ADR
+ * 0037), and a label names an article. So a field reads the articles that the chunks of the block came from:
  *
- * - `hit_at_1`: the first article of the block is an accepted article.
- * - `hit_at_k`: the block has an accepted article. k is the limit of the block, `support.articles.context.limit`. The
- *   maximum tokens can keep an article out of the block, so the hit at k is a hit of the prompt, not of the search.
+ * - `hit_at_1`: the nearest chunk of the block is a chunk of an accepted article.
+ * - `hit_at_k`: the block has a chunk of an accepted article. k is the limit of the block in chunks,
+ *   `support.articles.context.limit`. The maximum tokens can keep a chunk out of the block, so the hit at k is a hit
+ *   of the prompt, not of the search. A hit says that the block has text of the correct article. It does not say
+ *   that the block has the part of the article that answers the question.
  * - `empty`: for a case that accepts no article, the block is empty. No article answers the question, so each
- *   article in the block is text that the model can use for a wrong answer, and tokens that the user pays for.
+ *   chunk in the block is text that the model can use for a wrong answer, and tokens that the user pays for.
  *
  * A case scores `hit_at_1` and `hit_at_k` when it accepts an article, and `empty` when it accepts none.
  *
- * The run stores the articles of the block with their similarity, the estimated tokens of the block, and the articles
- * that did not fit. It also stores a ranking: a search of the 10 best articles with no minimum, and the rank of the
- * first accepted article in it. So a miss shows how far the article was. The last keys of the stored answer are
- * the slugs that the scorers read.
+ * The run stores each chunk of the block with its slug, its position, and its similarity, the estimated tokens of the
+ * block, and the chunks that did not fit. It also stores a ranking: a search of the 10 best articles with no minimum,
+ * and the rank of the first accepted article in it. So a miss shows how far the article was. The last keys of the
+ * stored answer are the slugs that the scorers read.
  *
  * The version of a run (instructionsVersion) is the version of the settings: the embedding model, the dimensions, the
- * three settings of the block, and the hash of each article that the search can find. A score compares only with a
- * score of the same version.
+ * three settings of the block, the name and the settings of the chunker, and the hash of each article with current
+ * chunks. A score compares only with a score of the same version: a score of whole articles is not a score of chunks.
  *
  * Each case makes one embedding request at most: the ranking embeds the question, and the retrieval reads the vector
  * from the cache. A repeated run reads each question from the cache and costs nothing.
@@ -105,13 +110,14 @@ final class RetrievalEval implements AgentEval
             'min_similarity' => (float) config('support.articles.search.min_similarity'),
             'limit' => RetrieveHelpArticles::limit(),
             'max_tokens' => RetrieveHelpArticles::maxTokens(),
-            'articles' => HelpArticle::query()->searchable()->orderBy('slug')->pluck('content_hash', 'slug')->all(),
+            'chunker' => app(Chunker::class)->settings(),
+            'articles' => HelpArticle::query()->withCurrentChunks()->orderBy('slug')->pluck('content_hash', 'slug')->all(),
         ], JSON_THROW_ON_ERROR)), 0, 8);
     }
 
     /**
-     * The embedding model of the configuration. The vectors of the articles come from it, so a question with a vector
-     * of a different model finds nothing that compares. A different model needs new vectors for each article first.
+     * The embedding model of the configuration. The vectors of the chunks come from it, so a question with a vector
+     * of a different model finds nothing that compares. A different model needs new chunks for each article first.
      *
      * @throws InvalidArgumentException when the option names a different model
      */
@@ -121,7 +127,7 @@ final class RetrievalEval implements AgentEval
 
         if ($model !== null && $model !== $configured) {
             throw new InvalidArgumentException(sprintf(
-                'The help articles have vectors of %s, so the retrieval eval measures %s only. To measure %s, set it in config/ai.php and run support:articles:embed first.',
+                'The chunks of the help articles have vectors of %s, so the retrieval eval measures %s only. To measure %s, set it in config/ai.php and run support:articles:ingest --all first.',
                 $configured,
                 $configured,
                 $model,
@@ -174,7 +180,11 @@ final class RetrievalEval implements AgentEval
 
         return Output::of(
             [
-                'block' => self::articles($block->articles),
+                'block' => array_map(fn (FoundHelpArticleChunkData $found): array => [
+                    'slug' => $found->chunk->article->slug,
+                    'position' => $found->chunk->position,
+                    'similarity' => round($found->similarity, 3),
+                ], $block->chunks),
                 'block_tokens' => $block->estimated_tokens,
                 'not_fit' => $block->not_fit,
                 'rank' => $rank,

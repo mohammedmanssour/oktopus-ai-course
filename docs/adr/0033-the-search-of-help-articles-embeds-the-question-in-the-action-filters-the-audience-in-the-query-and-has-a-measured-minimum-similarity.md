@@ -46,3 +46,7 @@ The first runs, on 2026-12-22:
 - A provider failure is a 503 until Module 15 adds a keyword search.
 - The cache holds the vector of each question for 7 days. A vector can give back a part of its text.
 - Module 11 calls `SearchHelpArticles` for the assistant.
+
+## Note (ADR 0037)
+
+Since Module 12, the vector search reads chunks. `SearchHelpArticleChunks` has the SQL query of this record, with the same three conditions on the table `help_article_chunks`: the audience is a column of the chunk. `SearchHelpArticles` calls it and keeps the best chunk of each article, so the response of the search page has the same form. The minimum similarity is the similarity of a chunk, and it is 0.35 since the measurement of ADR 0037.
