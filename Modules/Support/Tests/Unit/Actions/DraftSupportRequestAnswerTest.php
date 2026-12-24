@@ -91,7 +91,7 @@ class DraftSupportRequestAnswerTest extends TestCase
     {
         $supportRequest = SupportRequest::factory()->create(['channel' => Channel::UserApp, 'body' => 'How do I pay my last trip?']);
         $this->withRetrievalFor($supportRequest->body);
-        HelpArticle::factory()->forAudience(HelpArticleAudience::Admin)->withEmbedding(FakeVectors::vector([1, 0]))->create(['slug' => 'unpaid-trip-policy']);
+        HelpArticle::factory()->forAudience(HelpArticleAudience::Admin)->withChunk(FakeVectors::vector([1, 0]))->create(['slug' => 'unpaid-trip-policy']);
         SupportAgent::fake([$this->textResponse('Open the trip in the app.', 5400, 180)]);
 
         DraftSupportRequestAnswer::make()->handle(User::factory()->create(), $supportRequest);

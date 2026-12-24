@@ -17,6 +17,7 @@ use Modules\Support\Data\HelpArticleSearchResultData;
 use Modules\Support\Enums\HelpArticleAudience;
 use Modules\Support\Exceptions\HelpArticleSearchUnavailableException;
 use Modules\Support\Models\HelpArticle;
+use Modules\Support\Models\HelpArticleChunk;
 use Modules\Users\Enums\Channel;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
@@ -26,8 +27,9 @@ use Throwable;
 /**
  * The vectors are fixed directions (FakeVectors). The question "how do i pay it?" has the direction [1, 0]. The
  * similarity of an article is then the cosine of its direction and [1, 0]: [1, 0.2] is 0.981, [1, 1] is 0.707, and
- * [0, 1] is 0. The tests prove the query: the filter, the minimum, the limit, and the sequence. They do not prove
- * that the embedding model is good.
+ * [0, 1] is 0. Each article of a test has one chunk with that direction, when the test does not add more. The tests
+ * prove the list of articles: the best chunk of each article, the limit, and the sequence. SearchHelpArticleChunksTest
+ * proves the query. No test proves that the embedding model is good.
  */
 class SearchHelpArticlesTest extends TestCase
 {
@@ -92,12 +94,42 @@ class SearchHelpArticlesTest extends TestCase
     }
 
     #[Test]
-    public function an_article_without_a_current_vector_is_not_in_the_result(): void
+    public function an_article_is_in_the_result_one_time_with_the_similarity_of_its_best_chunk(): void
+    {
+        $long = $this->article('refund-policy', HelpArticleAudience::Rider, [1, 1]);
+        $this->chunk($long, 1, [1, 0.1]);
+        $this->chunk($long, 2, [1, 0.3]);
+        $this->article('ask-for-a-refund', HelpArticleAudience::Rider, [1, 0.2]);
+
+        $result = $this->search();
+
+        $this->assertSame(['refund-policy', 'ask-for-a-refund'], $this->slugs($result));
+        $this->assertEqualsWithDelta(0.995, $result->articles[0]->similarity, 0.001);
+    }
+
+    #[Test]
+    public function an_article_with_many_near_chunks_does_not_fill_the_result_alone(): void
+    {
+        config(['support.articles.search.chunks_for_one_article' => 4]);
+        $long = $this->article('refund-policy', HelpArticleAudience::Rider, [1, 0]);
+
+        foreach (range(1, 5) as $position) {
+            $this->chunk($long, $position, [1, $position / 100]);
+        }
+
+        $this->article('ask-for-a-refund', HelpArticleAudience::Rider, [1, 0.5]);
+        $this->article('after-a-refund', HelpArticleAudience::Rider, [1, 0.6]);
+
+        $this->assertSame(['refund-policy', 'ask-for-a-refund', 'after-a-refund'], $this->slugs($this->search(limit: 3)));
+        $this->assertSame(['refund-policy'], $this->slugs($this->search(limit: 1)));
+    }
+
+    #[Test]
+    public function an_article_without_a_searchable_chunk_is_not_in_the_result(): void
     {
         $this->article('current', HelpArticleAudience::Rider, [1, 0]);
-        HelpArticle::factory()->forAudience(HelpArticleAudience::Rider)->create(['slug' => 'no-vector']);
-        $this->article('other-model', HelpArticleAudience::Rider, [1, 0], ['embedding_model' => 'voyage-3.5']);
-        $this->article('old-text', HelpArticleAudience::Rider, [1, 0], ['embedded_hash' => str_repeat('0', 64)]);
+        HelpArticle::factory()->forAudience(HelpArticleAudience::Rider)->create(['slug' => 'no-chunk']);
+        $this->article('other-model', HelpArticleAudience::Rider, [1, 0])->chunks()->update(['embedding_model' => 'voyage-3.5']);
 
         $this->assertSame(['current'], $this->slugs($this->search()));
     }
@@ -200,12 +232,21 @@ class SearchHelpArticlesTest extends TestCase
     }
 
     /**
+     * An article with one chunk at position 0.
+     *
      * @param  list<float|int>  $direction
-     * @param  array<string, mixed>  $attributes
      */
-    private function article(string $slug, HelpArticleAudience $audience, array $direction, array $attributes = []): void
+    private function article(string $slug, HelpArticleAudience $audience, array $direction): HelpArticle
     {
-        HelpArticle::factory()->forAudience($audience)->withEmbedding(FakeVectors::vector($direction))->create(['slug' => $slug, ...$attributes]);
+        return HelpArticle::factory()->forAudience($audience)->withChunk(FakeVectors::vector($direction))->create(['slug' => $slug]);
+    }
+
+    /**
+     * @param  list<float|int>  $direction
+     */
+    private function chunk(HelpArticle $article, int $position, array $direction): void
+    {
+        HelpArticleChunk::factory()->for($article, 'article')->at($position)->withVector(FakeVectors::vector($direction))->create();
     }
 
     private function search(string $question = self::QUESTION, Channel $channel = Channel::UserApp, ?int $limit = null, ?float $minSimilarity = null): HelpArticleSearchResultData

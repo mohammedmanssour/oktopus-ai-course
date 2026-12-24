@@ -9,7 +9,7 @@ use Modules\Ai\Tests\Support\FakeVectors;
 use Modules\Support\Actions\ImportHelpArticles;
 use Modules\Support\Data\ImportedHelpArticlesData;
 use Modules\Support\Exceptions\HelpArticleFileNotValidException;
-use Modules\Support\Jobs\EmbedHelpArticlesJob;
+use Modules\Support\Jobs\IngestHelpArticleJob;
 use Modules\Support\Models\HelpArticle;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
@@ -40,23 +40,43 @@ class ImportHelpArticlesCommandTest extends TestCase
     }
 
     #[Test]
-    public function it_dispatches_the_embedding_job_when_an_article_has_no_current_vector(): void
+    public function it_dispatches_one_ingestion_job_for_each_article_without_current_chunks(): void
     {
         $this->import()
-            ->expectsOutput('Help articles without a current vector: 36. The embedding job is on the AI queue.')
+            ->expectsOutput('Help articles without current chunks: 36. One ingestion job for each article is on the AI queue.')
             ->assertSuccessful();
 
-        Queue::assertPushed(EmbedHelpArticlesJob::class, 1);
+        Queue::assertPushed(IngestHelpArticleJob::class, 36);
+        Queue::assertPushed(fn (IngestHelpArticleJob $job): bool => $job->helpArticleId === HelpArticle::query()->where('slug', 'refund-policy')->value('id'));
     }
 
     #[Test]
-    public function it_dispatches_no_job_when_each_article_has_a_current_vector(): void
+    public function it_dispatches_a_job_for_a_new_and_for_a_changed_article_and_none_for_an_article_with_current_chunks(): void
     {
-        HelpArticle::factory()->withEmbedding(FakeVectors::vector([1, 0]))->create();
+        $same = HelpArticle::factory()->withChunk(FakeVectors::vector([1, 0]))->create(['slug' => 'the-same']);
+        $changed = HelpArticle::factory()->withChunk(FakeVectors::vector([1, 0]))->create(['slug' => 'changed']);
+        $changed->update(['content_hash' => str_repeat('0', 64)]);
+        $created = HelpArticle::factory()->create(['slug' => 'created']);
+        ImportHelpArticles::mock()->shouldReceive('handle')->andReturn(ImportedHelpArticlesData::fromArray(['created' => ['created'], 'changed' => ['changed'], 'unchanged' => ['the-same']]));
+
+        $this->import()
+            ->expectsOutput('Help articles without current chunks: 2. One ingestion job for each article is on the AI queue.')
+            ->assertSuccessful();
+
+        Queue::assertPushed(IngestHelpArticleJob::class, 2);
+        Queue::assertPushed(fn (IngestHelpArticleJob $job): bool => $job->helpArticleId === $changed->id);
+        Queue::assertPushed(fn (IngestHelpArticleJob $job): bool => $job->helpArticleId === $created->id);
+        Queue::assertNotPushed(fn (IngestHelpArticleJob $job): bool => $job->helpArticleId === $same->id);
+    }
+
+    #[Test]
+    public function it_dispatches_no_job_when_each_article_has_current_chunks(): void
+    {
+        HelpArticle::factory()->withChunk(FakeVectors::vector([1, 0]))->create();
         ImportHelpArticles::mock()->shouldReceive('handle')->andReturn(ImportedHelpArticlesData::fromArray(['unchanged' => ['pay-an-unpaid-trip']]));
 
         $this->import()
-            ->doesntExpectOutputToContain('without a current vector')
+            ->doesntExpectOutputToContain('without current chunks')
             ->assertSuccessful();
 
         Queue::assertNothingPushed();

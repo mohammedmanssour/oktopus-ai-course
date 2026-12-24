@@ -39,7 +39,7 @@ class MeasureRetrievalCommandTest extends TestCase
         foreach (File::glob(module_path('Support', HelpArticleFile::Directory.'/*.md')) as $index => $path) {
             $file = HelpArticleFile::fromPath($path);
             $slugs[$file->slug] = $direction = [...array_fill(0, $index, 0), 1];
-            HelpArticle::factory()->forAudience($file->audience)->withEmbedding(FakeVectors::vector($direction))->create(['slug' => $file->slug]);
+            HelpArticle::factory()->forAudience($file->audience)->withChunk(FakeVectors::vector($direction))->create(['slug' => $file->slug]);
         }
 
         $cases = (new RetrievalEval)->dataset()->cases;
@@ -64,7 +64,7 @@ class MeasureRetrievalCommandTest extends TestCase
 
         $this->measure(['--min' => '0.20,0.40', '--limit' => '1,3'])
             ->expectsOutputToContain(sprintf('Question set %s: %d cases. Embedding model: voyage-4.', (new RetrievalEval)->dataset()->version, $this->cases))
-            ->expectsOutputToContain(sprintf('%-14s  %5s  %10s  %-15s  %-15s  %-15s  %12s  %8s  %7s', 'Min similarity', 'Limit', 'Max tokens', 'hit_at_1', 'hit_at_k', 'empty', 'Block tokens', 'Articles', 'Not fit'))
+            ->expectsOutputToContain(sprintf('%-14s  %5s  %10s  %-15s  %-15s  %-15s  %12s  %6s  %8s  %7s', 'Min similarity', 'Limit', 'Max tokens', 'hit_at_1', 'hit_at_k', 'empty', 'Block tokens', 'Chunks', 'Articles', 'Not fit'))
             ->expectsOutputToContain(sprintf('%-14s  %5s  %10s  %-15s  %-15s  %-15s', '0.20', 1, '2,500', $all, $all, $empty))
             ->expectsOutputToContain(sprintf('%-14s  %5s  %10s  %-15s  %-15s  %-15s', '0.20', 3, '2,500', $all, $all, $empty))
             ->expectsOutputToContain(sprintf('%-14s  %5s  %10s  %-15s  %-15s  %-15s', '0.40', 1, '2,500', $all, $all, $empty))
@@ -74,13 +74,13 @@ class MeasureRetrievalCommandTest extends TestCase
     }
 
     #[Test]
-    public function a_maximum_that_holds_no_article_is_a_miss_for_each_case_and_counts_each_article_that_did_not_fit(): void
+    public function a_maximum_that_holds_no_chunk_is_a_miss_for_each_case_and_counts_each_chunk_that_did_not_fit(): void
     {
         $none = sprintf('0/%d (0.0%%)', $this->withArticles);
         $empty = sprintf('%1$d/%1$d (100.0%%)', $this->cases - $this->withArticles);
 
         $this->measure(['--min' => '0.30', '--limit' => '1', '--max-tokens' => '1'])
-            ->expectsOutputToContain(sprintf('%-14s  %5s  %10s  %-15s  %-15s  %-15s  %12s  %8s  %7s', '0.30', 1, '1', $none, $none, $empty, '0', '0.0', $this->withArticles))
+            ->expectsOutputToContain(sprintf('%-14s  %5s  %10s  %-15s  %-15s  %-15s  %12s  %6s  %8s  %7s', '0.30', 1, '1', $none, $none, $empty, '0', '0.0', '0.0', $this->withArticles))
             ->assertSuccessful();
     }
 
@@ -113,7 +113,7 @@ class MeasureRetrievalCommandTest extends TestCase
         $none = count((new RetrievalEval)->dataset()->inGroup('none'));
 
         $this->measure(['--min' => '0.30', '--limit' => '3', '--group' => 'none'])
-            ->expectsOutputToContain(sprintf('%-14s  %5s  %10s  %-15s  %-15s  %-15s  %12s  %8s  %7s', '0.30', 3, '2,500', '0/0 (-)', '0/0 (-)', "{$none}/{$none} (100.0%)", '0', '0.0', 0))
+            ->expectsOutputToContain(sprintf('%-14s  %5s  %10s  %-15s  %-15s  %-15s  %12s  %6s  %8s  %7s', '0.30', 3, '2,500', '0/0 (-)', '0/0 (-)', "{$none}/{$none} (100.0%)", '0', '0.0', '0.0', 0))
             ->assertSuccessful();
     }
 

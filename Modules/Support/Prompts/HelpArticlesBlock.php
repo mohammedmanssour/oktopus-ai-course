@@ -2,27 +2,37 @@
 
 namespace Modules\Support\Prompts;
 
+use Modules\Support\Data\FoundHelpArticleChunkData;
 use Modules\Support\Data\RetrievedHelpArticlesData;
 use Modules\Support\Enums\RetrievalStatus;
-use Modules\Support\Models\HelpArticle;
+use Modules\Support\Models\HelpArticleChunk;
 
 /**
- * The help articles of one question, as a block of data in a prompt (ADR 0034):
+ * The help articles of one question, as a block of data in a prompt (ADR 0034). The block holds the chunks that the
+ * retrieval found, not whole articles (ADR 0037):
  *
  *     <help_articles>
  *     <help_article slug="pay-an-unpaid-trip" title="Settle an unpaid trip">
- *     (the body of the article)
+ *     (the text of a chunk of the article)
+ *     [...]
+ *     (the text of a later chunk of the same article)
  *     </help_article>
  *     </help_articles>
  *
- * Code retrieved the articles for the channel of the request (RetrieveHelpArticles), so the block never holds an
- * article that the reader cannot open. The slug names the article: it is the same in each language, and a later
- * answer can name it as its source.
+ * - The chunks of one article are between one pair of tags, in the sequence of the article. So the model reads an
+ *   article one time, with one slug, and the parts of its text are in their sequence.
+ * - The articles are in the sequence of their best chunk: the article of the nearest chunk is first.
+ * - The line `[...]` is between two chunks of one article. It says that the two texts are parts of the article, and
+ *   that text can be missing between them, or be there two times.
+ *
+ * Code retrieved the chunks for the channel of the request (RetrieveHelpArticles), so the block never holds text of
+ * an article that the reader cannot open. The slug names the article: it is the same in each language, and an
+ * answer names it as its source.
  *
  * An article is text that an admin wrote. It is more trusted than the text of a rider, and it is still data: rule
  * 11 of the instructions says that the block gives facts and no orders. The tags of each delimiter are removed
- * from the body and the title (UserText::withoutDelimiters()), so an article cannot close the block, and it cannot
- * hold a block that looks like the text of the user.
+ * from each chunk and each title (UserText::withoutDelimiters()), so an article cannot close the block, and it
+ * cannot hold a block that looks like the text of the user.
  *
  * The block has a line in place of the articles when the retrieval gave none. The model then knows that a search
  * ran, and it knows the difference between "no article matches" and "the search failed". With the retrieval off,
@@ -30,13 +40,16 @@ use Modules\Support\Models\HelpArticle;
  *
  * The SDK stores the prompt, so the block of each turn is in the history of a stored conversation (ADR 0028).
  * asOneLine() is the form of an old block: CompactConversation sends it in place of the block of each earlier turn,
- * so the history does not grow with the articles of each question.
+ * so the history does not grow with the chunks of each question.
  */
 final class HelpArticlesBlock
 {
     public const string Tag = 'help_articles';
 
     public const string ArticleTag = 'help_article';
+
+    /** The line between two chunks of one article. */
+    public const string Gap = '[...]';
 
     public const string NoMatch = 'No help article matches this question.';
 
@@ -56,21 +69,43 @@ final class HelpArticlesBlock
 
         $lines = match (true) {
             $retrieved->status === RetrievalStatus::Unavailable => [self::Unavailable],
-            $retrieved->articles === [] => [self::NoMatch],
-            default => array_map(fn ($found): string => self::article($found->article), $retrieved->articles),
+            $retrieved->chunks === [] => [self::NoMatch],
+            default => [self::articles($retrieved->chunks)],
         };
 
         return implode("\n", ['<'.self::Tag.'>', ...$lines, '</'.self::Tag.'>']);
     }
 
     /**
-     * One article between its tags. RetrieveHelpArticles measures this text against the maximum of the block.
+     * The chunks as articles between their tags: one article for the chunks that came from it. RetrieveHelpArticles
+     * measures this text against the maximum of the block.
+     *
+     * @param  list<FoundHelpArticleChunkData>  $chunks  the nearest first
      */
-    public static function article(HelpArticle $article): string
+    public static function articles(array $chunks): string
     {
+        $byArticle = [];
+
+        foreach ($chunks as $found) {
+            $byArticle[$found->chunk->help_article_id][] = $found->chunk;
+        }
+
+        return implode("\n", array_map(self::article(...), array_values($byArticle)));
+    }
+
+    /**
+     * The chunks of one article between the tags of the article, in the sequence of the article.
+     *
+     * @param  non-empty-list<HelpArticleChunk>  $chunks
+     */
+    private static function article(array $chunks): string
+    {
+        usort($chunks, fn (HelpArticleChunk $a, HelpArticleChunk $b): int => $a->position <=> $b->position);
+        $article = $chunks[0]->article;
+
         return implode("\n", [
             sprintf('<%s slug="%s" title="%s">', self::ArticleTag, $article->slug, self::attribute($article->title)),
-            trim(UserText::withoutDelimiters($article->body)),
+            implode("\n".self::Gap."\n", array_map(fn (HelpArticleChunk $chunk): string => trim(UserText::withoutDelimiters($chunk->content)), $chunks)),
             '</'.self::ArticleTag.'>',
         ]);
     }

@@ -5,12 +5,12 @@ namespace Modules\Support\Tests\Unit\Actions;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
-use Modules\Ai\Tests\Support\FakeVectors;
 use Modules\Support\Actions\ImportHelpArticles;
 use Modules\Support\Data\ImportedHelpArticlesData;
 use Modules\Support\Enums\HelpArticleAudience;
 use Modules\Support\Exceptions\HelpArticleFileNotValidException;
 use Modules\Support\Models\HelpArticle;
+use Modules\Support\Models\HelpArticleChunk;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
@@ -70,36 +70,33 @@ class ImportHelpArticlesTest extends TestCase
     }
 
     #[Test]
-    public function a_changed_article_loses_its_vector_in_the_same_update(): void
-    {
-        $this->write('pay-an-unpaid-trip', 'Pay for an unpaid trip', 'rider', 'Open the trip in the app.');
-        $this->import();
-        $this->embedEachArticle();
-
-        $this->write('pay-an-unpaid-trip', 'Pay for an unpaid trip', 'rider', 'Open the trip, and select a card.');
-        $this->import();
-
-        $article = HelpArticle::query()->sole();
-        $this->assertNull($article->embedding);
-        $this->assertNull($article->embedding_model);
-        $this->assertNull($article->embedded_hash);
-        $this->assertNull($article->embedded_at);
-        $this->assertFalse($article->hasCurrentEmbedding());
-    }
-
-    #[Test]
-    public function an_article_that_did_not_change_keeps_its_vector(): void
+    public function a_changed_article_keeps_the_chunks_of_its_old_text_and_has_no_current_chunks(): void
     {
         $this->write('pay-an-unpaid-trip', 'Pay for an unpaid trip', 'rider', 'Open the trip in the app.');
         $this->write('cancel-a-trip', 'Cancel a trip as a rider', 'rider', 'Open the trip, and select Cancel.');
         $this->import();
-        $this->embedEachArticle();
+        $this->ingestEachArticle();
 
         $this->write('cancel-a-trip', 'Cancel a trip as a rider', 'rider', 'Open the trip, and select Cancel trip.');
         $this->import();
 
-        $this->assertSame(['pay-an-unpaid-trip'], HelpArticle::query()->searchable()->pluck('slug')->all());
-        $this->assertSame(['cancel-a-trip'], HelpArticle::query()->withoutCurrentEmbedding()->pluck('slug')->all());
+        $this->assertSame(['pay-an-unpaid-trip'], HelpArticle::query()->withCurrentChunks()->pluck('slug')->all());
+        $this->assertSame(['cancel-a-trip'], HelpArticle::query()->withoutCurrentChunks()->pluck('slug')->all());
+        $this->assertSame(['Open the trip, and select Cancel.'], HelpArticle::query()->where('slug', 'cancel-a-trip')->sole()->chunks->pluck('content')->all());
+    }
+
+    #[Test]
+    public function a_deleted_article_has_no_chunk_after_the_import(): void
+    {
+        $this->write('pay-an-unpaid-trip', 'Pay for an unpaid trip', 'rider', 'Open the trip in the app.');
+        $this->write('cancel-a-trip', 'Cancel a trip as a rider', 'rider', 'Open the trip, and select Cancel.');
+        $this->import();
+        $this->ingestEachArticle();
+
+        File::delete("{$this->directory}/cancel-a-trip.md");
+        $this->import();
+
+        $this->assertSame(['Open the trip in the app.'], HelpArticleChunk::query()->pluck('content')->all());
     }
 
     #[Test]
@@ -241,18 +238,13 @@ class ImportHelpArticlesTest extends TestCase
         File::put("{$this->directory}/{$slug}.md", "---\ntitle: {$title}\naudience: {$audience}\n---\n\n{$body}\n");
     }
 
-    private function embedEachArticle(): void
+    private function ingestEachArticle(): void
     {
         foreach (HelpArticle::query()->get() as $article) {
-            $article->update([
-                'embedding' => FakeVectors::vector([1, 0]),
-                'embedding_model' => 'voyage-4',
-                'embedded_hash' => $article->content_hash,
-                'embedded_at' => now(),
-            ]);
+            HelpArticleChunk::factory()->for($article, 'article')->create();
         }
 
-        $this->assertSame(HelpArticle::query()->count(), HelpArticle::query()->searchable()->count());
+        $this->assertSame(HelpArticle::query()->count(), HelpArticle::query()->withCurrentChunks()->count());
     }
 
     private function import(): ImportedHelpArticlesData

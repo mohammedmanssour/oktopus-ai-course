@@ -46,3 +46,7 @@ The first runs, on 2026-12-22 with `voyage-4`:
 - An article that is too long is absent from the search until its text is divided. The command and the job name it.
 - The index costs nothing useful at this size and is ready for growth.
 - Module 12 moves the vectors to the chunks of an article.
+
+## Note (ADR 0037)
+
+Since Module 12, a help article has no vector. The four columns of this record are gone from `help_articles`, and `EmbedHelpArticles`, `EmbedHelpArticlesJob`, and `support:articles:embed` are deleted. The vectors are in `help_article_chunks`: `IngestHelpArticle` divides each article into chunks and writes one vector for each chunk, with the model and the content hash of the article. The import does not change the chunks of a changed article: the chunks of the old text stay until the ingestion writes the new ones, and `support:articles:status` names the article. An article above the maximum input of the model is no longer out of the search, because each chunk is below it.

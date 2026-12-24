@@ -204,7 +204,7 @@ class HelpArticlesControllerTest extends TestCase
      */
     private function article(string $slug, string $title, HelpArticleAudience $audience, array $direction, string $body): void
     {
-        HelpArticle::factory()->forAudience($audience)->withEmbedding(FakeVectors::vector($direction))->create(['slug' => $slug, 'title' => $title, 'body' => $body]);
+        HelpArticle::factory()->forAudience($audience)->withChunk(FakeVectors::vector($direction))->create(['slug' => $slug, 'title' => $title, 'body' => $body]);
     }
 
     /**

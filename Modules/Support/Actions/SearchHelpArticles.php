@@ -5,29 +5,26 @@ namespace Modules\Support\Actions;
 use Illuminate\Support\Str;
 use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
-use Modules\Ai\Actions\EmbedTexts;
-use Modules\Ai\Enums\EmbeddingPurpose;
-use Modules\Ai\Exceptions\AiProviderTimeoutException;
-use Modules\Ai\Exceptions\AiProviderUnavailableException;
 use Modules\Support\Data\FoundHelpArticleData;
 use Modules\Support\Data\HelpArticleSearchData;
 use Modules\Support\Data\HelpArticleSearchResultData;
 use Modules\Support\Exceptions\HelpArticleSearchUnavailableException;
-use Modules\Support\Models\HelpArticle;
 use Modules\Users\Enums\Channel;
 
 /**
- * Finds the help articles that are nearest in meaning to a question, for a request of one channel (ADR 0033).
+ * Finds the help articles that are nearest in meaning to a question, for a request of one channel (ADR 0033). The
+ * result is a list of articles for a person: the search page of an app shows it.
+ *
+ * The vector search reads chunks, not articles (SearchHelpArticleChunks, ADR 0037). This action asks for some chunks
+ * for each article of its limit (`support.articles.search.chunks_for_one_article`), and it keeps the best chunk of
+ * each article. So an article has the place and the similarity of its best chunk, and it is in the result one time.
+ * The access rule, the current vector, and the minimum similarity are the conditions of the chunk search.
+ *
+ * When one article has most of the near chunks, the result can have fewer articles than the limit.
  *
  * - The question is normalized: lower case, and one space between words. So "How do I pay it?" and "how do i
  *   pay  it?" have one vector, and the second search reads it from the cache.
- * - EmbedTexts makes the vector of the question, with the purpose Query. The query builder gets the vector, never
- *   the text: with a text, it would make its own request to the provider, with no input type and no limits.
- * - One SQL query reads the articles: only the audiences of the channel (readableIn), only an article with a
- *   current vector (searchable), and only a similarity at or above the minimum. An admin policy is never in the
- *   result of the user app, also when it is the nearest article.
- * - The query does not read the vector column: a result has no vector.
- * - When no article is near enough, the result is an empty list. It is a result, not an error.
+ * - When no chunk is near enough, the result is an empty list. It is a result, not an error.
  */
 class SearchHelpArticles
 {
@@ -39,37 +36,30 @@ class SearchHelpArticles
      */
     public function handle(Channel $channel, HelpArticleSearchData $search): HelpArticleSearchResultData
     {
-        $question = self::normalize($search->question);
         $limit = min($search->limit ?? (int) config('support.articles.search.default_limit'), (int) config('support.articles.search.max_limit'));
-        $minSimilarity = $search->min_similarity ?? (float) config('support.articles.search.min_similarity');
 
-        try {
-            $embedded = EmbedTexts::make()->handle([$question], EmbeddingPurpose::Query);
-        } catch (AiProviderUnavailableException|AiProviderTimeoutException $exception) {
-            throw new HelpArticleSearchUnavailableException($exception);
+        $found = SearchHelpArticleChunks::make()->handle($channel, HelpArticleSearchData::fromArray([
+            'question' => $search->question,
+            'limit' => $limit * (int) config('support.articles.search.chunks_for_one_article'),
+            'min_similarity' => $search->min_similarity,
+        ]));
+
+        $articles = [];
+
+        foreach ($found->chunks as $chunk) {
+            $articles[$chunk->chunk->help_article_id] ??= FoundHelpArticleData::fromArray([
+                'article' => $chunk->chunk->article,
+                'similarity' => $chunk->similarity,
+            ]);
         }
 
-        $vector = $embedded->vectors[0];
-
-        $articles = HelpArticle::query()
-            ->readableIn($channel)
-            ->searchable()
-            ->select(['id', 'slug', 'title', 'audience', 'body', 'updated_at'])
-            ->selectVectorDistance('embedding', $vector, 'distance')
-            ->whereVectorSimilarTo('embedding', $vector, minSimilarity: $minSimilarity)
-            ->limit($limit)
-            ->get();
-
         return HelpArticleSearchResultData::fromArray([
-            'articles' => $articles->map(fn (HelpArticle $article): FoundHelpArticleData => FoundHelpArticleData::fromArray([
-                'article' => $article,
-                'similarity' => 1 - (float) $article->getAttribute('distance'),
-            ]))->values()->all(),
-            'question' => $question,
-            'min_similarity' => $minSimilarity,
+            'articles' => array_slice(array_values($articles), 0, $limit),
+            'question' => $found->question,
+            'min_similarity' => $found->min_similarity,
             'limit' => $limit,
-            'tokens' => $embedded->tokens,
-            'cost_usd' => $embedded->cost_usd,
+            'tokens' => $found->tokens,
+            'cost_usd' => $found->cost_usd,
         ]);
     }
 

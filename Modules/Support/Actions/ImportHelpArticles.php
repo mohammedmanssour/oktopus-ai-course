@@ -15,9 +15,9 @@ use Modules\Support\Models\HelpArticle;
  * row, a changed file updates its row, and a row with no file is deleted. A file that did not change writes
  * nothing, so a second run writes nothing.
  *
- * A changed article loses its vector in the same update (ADR 0032). It is not in the search until
- * EmbedHelpArticles writes a new vector: an article with an old vector would be in the search with a wrong rank,
- * and nothing would show it. The import makes no request to an AI provider.
+ * The import does not write chunks, and it makes no request to an AI provider. A new article has no chunk, and a
+ * changed article keeps the chunks of its old text, until IngestHelpArticle writes the chunks of the new text (ADR
+ * 0037). A deleted row deletes its chunks: the foreign key of `help_article_chunks` does it in this transaction.
  *
  * The action reads and checks each file before it writes. One file that is not valid stops the import, and the
  * table does not change. A folder with no file also stops it: an empty folder is an error of the deploy, not a
@@ -27,14 +27,6 @@ class ImportHelpArticles
 {
     use AsFake;
     use AsObject;
-
-    /** The columns of the vector of an article, with no vector. */
-    private const array NoEmbedding = [
-        'embedding' => null,
-        'embedding_model' => null,
-        'embedded_hash' => null,
-        'embedded_at' => null,
-    ];
 
     /**
      * @throws HelpArticleFileNotValidException when the folder has no file, or a file is not valid
@@ -54,7 +46,7 @@ class ImportHelpArticles
                     HelpArticle::query()->create($this->attributes($file));
                     $result->created[] = $file->slug;
                 } elseif ($row->content_hash !== $file->contentHash()) {
-                    $row->update([...$this->attributes($file), ...self::NoEmbedding]);
+                    $row->update($this->attributes($file));
                     $result->changed[] = $file->slug;
                 } else {
                     $result->unchanged[] = $file->slug;

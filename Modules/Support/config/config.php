@@ -152,7 +152,7 @@ return [
     'articles' => [
         'search' => [
             /*
-             * The lowest similarity of a help article that a search returns (SearchHelpArticles, ADR 0033). Below
+             * The lowest similarity of a chunk of a help article that a search returns (ADR 0033 and ADR 0037). Below
              * it, the search returns no article, and the client shows the way to send a support request.
              *
              * Measured on 2026-12-22 with voyage-4, 1,024 dimensions, and the 36 articles: the first result of 18
@@ -174,8 +174,16 @@ return [
              * group none needs 0.50. Then the hit at k of the group answered falls from 95.5% to 72.7%, and the hit at
              * k of the group long from 100.0% to 28.6%. No minimum separates the groups, so the value stays 0.30
              * (ADR 0036). Module 13 gives the decision "this article answers the question" to the model.
+             *
+             * Measured again on 2026-12-24 with chunks of 1,000 characters (ADR 0037, 94 questions, limit 5 chunks).
+             * The similarity is now the similarity of a chunk, and the chunk that answers a question is nearer to
+             * it than its whole article was. Hit at 1 / hit at k of the questions that an article answers (80): 88.8%
+             * / 98.8% at 0.30 and at 0.35, 83.8% / 92.5% at 0.40. Empty blocks of the groups none and off (14): 7 at
+             * 0.30, 9 at 0.35, 11 at 0.40. 0.35 loses no question, it gains 2 empty blocks, and the mean block falls
+             * from 1,480 to 1,328 estimated tokens. 0.40 loses 5 questions. So the value is 0.35. Measure again when
+             * the chunker or its settings change.
              */
-            'min_similarity' => (float) env('SUPPORT_ARTICLE_SEARCH_MIN_SIMILARITY', 0.30),
+            'min_similarity' => (float) env('SUPPORT_ARTICLE_SEARCH_MIN_SIMILARITY', 0.35),
 
             /*
              * The articles of one search when the client gives no limit, and the most that it can ask for. A
@@ -183,6 +191,18 @@ return [
              */
             'default_limit' => 5,
             'max_limit' => 10,
+
+            /*
+             * The most chunks that one search reads from the index (SearchHelpArticleChunks, ADR 0037). A search
+             * of articles reads `chunks_for_one_article` chunks for each article of its limit, and keeps the best
+             * chunk of each article. So a long article with many near chunks cannot fill the page alone. 40 is 4
+             * chunks for each of the 10 articles of the largest page.
+             *
+             * 40 is also the default of `hnsw.ef_search`, the candidates that pgvector keeps in one scan of the HNSW
+             * index. Read the plan of the query and that setting before you make this value larger.
+             */
+            'chunks_for_one_article' => 4,
+            'max_chunks' => 40,
 
             /*
              * The characters of a question. A search question is a sentence, not a document. The questions of the
@@ -200,24 +220,48 @@ return [
         ],
 
         /*
+         * The chunks of the help articles (IngestHelpArticle, ADR 0037).
+         */
+        'chunks' => [
+            /*
+             * The most characters of one chunk, and the characters that the end of a chunk and the start of the
+             * next chunk share (FixedSizeChunker). 1,000 and 200 are the usual values of a first example, and no
+             * measurement of Oktopus selected them. A chunk of 1,000 characters of the help articles has
+             * approximately 250 tokens. After a change, run support:articles:ingest --all: the chunks in the table
+             * came from the old values.
+             */
+            'size' => (int) env('SUPPORT_ARTICLE_CHUNK_SIZE', 1000),
+            'overlap' => (int) env('SUPPORT_ARTICLE_CHUNK_OVERLAP', 200),
+
+            /*
+             * The most ingestion jobs that start in one minute (IngestHelpArticleJob). Each job is one request to
+             * the embedding provider for a help article of Oktopus. Read on 2026-12-23 in the documentation of
+             * VoyageAI: an account with a payment method has 2,000 requests and 8 million tokens in one minute for
+             * voyage-4, and a request above the limit gets a 429. The searches of the users share that limit. So
+             * the ingestion takes 300 at most, and a large import cannot make the search of a user fail.
+             */
+            'requests_per_minute' => (int) env('SUPPORT_ARTICLE_INGESTIONS_PER_MINUTE', 300),
+        ],
+
+        /*
          * The help articles in the prompt of a question and of a draft answer (RetrieveHelpArticles, ADR 0034).
          */
         'context' => [
             /*
-             * The most articles of one prompt. A search page shows 5 to a person. Each article in a prompt costs
-             * tokens in each step of the turn, so the assistant starts with 3. 0 turns the retrieval off: no
-             * request to the embedding provider, and no block in the prompt.
+             * The most chunks of one prompt. Each chunk in a prompt costs tokens in each step of the turn. 0 turns
+             * the retrieval off: no request to the embedding provider, and no block in the prompt.
              *
-             * Measured on 2026-12-23 with the question set, version 1 (66 questions, support:articles:measure, minimum
-             * 0.30, maximum 2,500): hit at k 81.8% with 1, 95.5% with 3, 97.0% with 4 and with 5. One question is 1.5
-             * points, so 3, 4, and 5 do not differ by more than one question, and 4 makes the block 18% larger (1,509
-             * to 1,783 estimated tokens in the mean). 1 loses 9 questions. So the value is 3.
+             * The value was 3 whole articles until the articles were divided into chunks (ADR 0037). Measured on
+             * 2026-12-23 with the question set, version 1, and whole articles: hit at k 81.8% with 1, 95.5% with 3,
+             * 97.0% with 4 and with 5. 5 chunks of 1,000 characters are a start value: approximately the text of
+             * one long article, from the best parts of several. Measure the value again when the chunk size has
+             * its measured value.
              */
-            'limit' => (int) env('SUPPORT_ARTICLE_CONTEXT_LIMIT', 3),
+            'limit' => (int) env('SUPPORT_ARTICLE_CONTEXT_LIMIT', 5),
 
             /*
-             * The most estimated tokens of the articles of one prompt (ContextEstimate). An article that does not
-             * fit is left out whole. By the estimate, the median article that a rider or a driver can read has
+             * The most estimated tokens of the chunks of one prompt (ContextEstimate). A chunk that does not fit
+             * is left out whole. The value comes from the time of whole articles: by the estimate, the median article that a rider or a driver can read has
              * approximately 430 tokens in the block, and the longest has 1,565. So 2,500 holds three median articles,
              * or the longest article and two median ones. The context limit of a conversation holds this maximum:
              * change the two values together (`conversations.context_limit`).

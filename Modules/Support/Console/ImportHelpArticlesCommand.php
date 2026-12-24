@@ -8,14 +8,15 @@ use Illuminate\Console\Command;
 use Modules\Support\Actions\ImportHelpArticles;
 use Modules\Support\Exceptions\HelpArticleFileNotValidException;
 use Modules\Support\HelpArticles\HelpArticleFile;
-use Modules\Support\Jobs\EmbedHelpArticlesJob;
+use Modules\Support\Jobs\IngestHelpArticleJob;
 use Modules\Support\Models\HelpArticle;
 
 /**
  * Imports the help article files of the Support module into the table `help_articles` (ADR 0030). A deploy runs it
  * after the migrations, and `db:seed` runs the same import for a development database. It makes no request to an
- * AI provider: when an article has no current vector after the import, it dispatches EmbedHelpArticlesJob on the
- * AI queue (ADR 0032).
+ * AI provider: after the import, it dispatches one IngestHelpArticleJob on the AI queue for each article that has no
+ * current chunks (ADR 0037). That is each created article, each changed article, and each article whose earlier job
+ * failed.
  */
 #[Signature('support:articles:import')]
 #[Description('Make the help articles in the database agree with the help article files.')]
@@ -50,11 +51,11 @@ class ImportHelpArticlesCommand extends Command
             }
         }
 
-        $withoutVector = HelpArticle::query()->withoutCurrentEmbedding()->count();
+        $withoutChunks = HelpArticle::query()->withoutCurrentChunks()->orderBy('slug')->pluck('id');
 
-        if ($withoutVector > 0) {
-            EmbedHelpArticlesJob::dispatch();
-            $this->line("Help articles without a current vector: {$withoutVector}. The embedding job is on the AI queue.");
+        if ($withoutChunks->isNotEmpty()) {
+            $withoutChunks->each(fn (int $id) => IngestHelpArticleJob::dispatch($id));
+            $this->line(sprintf('Help articles without current chunks: %d. One ingestion job for each article is on the AI queue.', $withoutChunks->count()));
         }
 
         return self::SUCCESS;

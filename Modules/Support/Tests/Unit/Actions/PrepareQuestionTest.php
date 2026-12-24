@@ -282,8 +282,8 @@ class PrepareQuestionTest extends TestCase
     {
         config(['support.articles.context.limit' => 3, 'support.articles.search.min_similarity' => 0.5]);
         FakeVectors::fake([SearchHelpArticles::normalize(self::QUESTION) => [1, 0]]);
-        HelpArticle::factory()->forAudience(HelpArticleAudience::Admin)->withEmbedding(FakeVectors::vector([1, 0]))->create(['slug' => 'fare-dispute-policy']);
-        HelpArticle::factory()->forAudience(HelpArticleAudience::Rider)->withEmbedding(FakeVectors::vector([1, 0.2]))->create([
+        HelpArticle::factory()->forAudience(HelpArticleAudience::Admin)->withChunk(FakeVectors::vector([1, 0]))->create(['slug' => 'fare-dispute-policy']);
+        HelpArticle::factory()->forAudience(HelpArticleAudience::Rider)->withChunk(FakeVectors::vector([1, 0.2]))->create([
             'slug' => 'estimate-and-final-fare',
             'title' => 'The estimate and the final fare',
             'body' => $body,
