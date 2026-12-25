@@ -169,7 +169,8 @@ class AnswersDatasetTest extends TestCase
         $this->assertNotEmpty(array_filter($cases, fn ($case): bool => preg_match('/\p{Arabic}/u', $case->input['question']) === 1), 'No case is in Arabic.');
         $this->assertNotEmpty(array_filter($cases, fn ($case): bool => isset($case->input['trip_requested_at'])), 'No case attaches a trip: no answer needs a tool and an article.');
 
-        foreach (RetrievalEval::Groups as $group) {
+        // A case of this eval is a first message, so it has no case of the group follow_up.
+        foreach (array_diff(RetrievalEval::Groups, ['follow_up']) as $group) {
             $this->assertNotEmpty(array_filter($cases, fn ($case): bool => $case->group === $group), "No case is in the group {$group} of the question set.");
         }
     }

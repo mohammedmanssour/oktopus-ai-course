@@ -36,7 +36,8 @@ class QuestionSetTest extends TestCase
             $this->assertContains($case->source, ['demo', 'edge'], $case->id);
             $this->assertContains($case->group, RetrievalEval::Groups, "{$case->id} has a group that the eval does not know.");
             $this->assertNotNull(Channel::tryFrom((string) ($case->input['channel'] ?? '')), "{$case->id} has no app of Oktopus.");
-            $this->assertSame(['channel', 'question'], array_keys($case->input), $case->id);
+            $this->assertSame($case->group === 'follow_up' ? ['channel', 'question', 'history'] : ['channel', 'question'], array_keys($case->input), $case->id);
+            $this->assertSame($case->group === 'follow_up', RetrievalEval::history($case) !== [], "{$case->id}: only a case of the group follow_up has turns before it.");
             $this->assertNotSame('', RetrievalEval::question($case), $case->id);
             $this->assertSame($case->hasExpectedValueFor('passage') ? ['articles', 'passage'] : ['articles'], array_keys($case->expected), $case->id);
             $this->assertNotEmpty($case->note, "{$case->id} has no note: write the reason of the label.");
@@ -54,6 +55,13 @@ class QuestionSetTest extends TestCase
 
             if (in_array($case->group, RetrievalEval::GroupsWithNoArticle, true)) {
                 $this->assertSame([], $accepted, "{$case->id} is in the group {$case->group}, and a question of that group accepts no article.");
+
+                continue;
+            }
+
+            // A control of the group follow_up, such as "Thank you.", accepts no article.
+            if ($case->group === 'follow_up' && $accepted === []) {
+                $this->assertStringStartsWith('control-', $case->id);
 
                 continue;
             }

@@ -15,6 +15,7 @@ use Modules\Ai\Evals\Scorers\AtMost;
 use Modules\Ai\Evals\Scorers\ContainsAll;
 use Modules\Ai\Evals\Scorers\ContainsNone;
 use Modules\Ai\Evals\Scorers\Equals;
+use Modules\Ai\Evals\Scorers\IncludesOneOf;
 use Modules\Ai\Exceptions\DatasetNotValidException;
 use Modules\Ai\Support\Pricing;
 use Modules\Support\Actions\RunConversationScript;
@@ -34,7 +35,8 @@ use Modules\Support\Exceptions\ConversationScriptNotValidException;
  * - `reaches_turn`: the conversation ran this turn. A conversation that the context limit ends earlier fails.
  * - `max_step_input_tokens`: no step sent more input tokens than this number, by the count of the AI provider.
  * - `turns`: each check of each turn of the script passed. A turn of a script can have the checks `answer_has`,
- *   `answer_lacks`, and `tools`, as a case of the eval `assistant`. The actual value names each check that failed,
+ *   `answer_lacks`, and `tools`, as a case of the eval `assistant`, and the check `source`, as a case of the eval
+ *   `answers`: the app shows one of these help articles as a source. The actual value names each check that failed,
  *   with its turn: `turn 20: answer_has`. A turn that did not run has no check: `reaches_turn` scores it. The
  *   expected value is an empty list: no check of a turn failed.
  * - `max_removed_characters`: compaction removed no more characters than this number from the first steps of the
@@ -130,7 +132,8 @@ final class ConversationEval implements AgentEval
 
     /**
      * One scorer for each check that a turn of a script can have. Each scorer reads the `expected` of the turn
-     * in the script. The two scorers of the facts read the text of the answer of the turn.
+     * in the script. The two scorers of the facts read the text of the answer of the turn, and the scorer of the
+     * source reads the sources that the app shows for it.
      *
      * @return list<Scorer>
      */
@@ -140,6 +143,7 @@ final class ConversationEval implements AgentEval
             ContainsAll::field('answer_has')->in('text'),
             ContainsNone::field('answer_lacks')->in('text'),
             Equals::field('tools'),
+            IncludesOneOf::field('source')->in('sources'),
         ];
     }
 
@@ -185,7 +189,7 @@ final class ConversationEval implements AgentEval
      */
     private static function turnScores(array $expected, TurnResult $turn): array
     {
-        $output = ['text' => $turn->answer->text, 'tools' => $turn->tools()];
+        $output = ['text' => $turn->answer->text, 'tools' => $turn->tools(), 'sources' => $turn->answer->sourceSlugs()];
 
         return array_values(array_filter(array_map(
             fn (Scorer $scorer): ?Score => $scorer->score($output, $expected),
@@ -232,6 +236,10 @@ final class ConversationEval implements AgentEval
                 'context_share' => $turn->contextShare,
                 'is_complete' => $turn->answer->meta->is_complete,
                 'removed_characters' => $turn->removedCharacters,
+                'first_text_ms' => $turn->firstTextMs,
+                'tools' => $turn->tools(),
+                'sources' => $turn->answer->sourceSlugs(),
+                'no_answer' => $turn->answer->no_answer,
             ], $run->turns),
             'max_step_input_tokens' => $run->largestStepInputTokens(),
             'failed_turn_checks' => self::failedTurnChecks($script, $run),

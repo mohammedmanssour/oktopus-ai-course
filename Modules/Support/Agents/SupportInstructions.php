@@ -3,6 +3,7 @@
 namespace Modules\Support\Agents;
 
 use LogicException;
+use Modules\Support\Enums\SearchQuestionMode;
 use Modules\Support\Enums\SupportTask;
 use Modules\Users\Enums\Channel;
 
@@ -17,6 +18,7 @@ use Modules\Users\Enums\Channel;
  * |------------------------------|------------------|--------------------|-----------------|-------------------|
  * | role                         | yes              | yes                | yes             | yes               |
  * | rules                        | yes              | yes                | yes             | yes               |
+ * | rules-search-question (with a mode that is not `own`) | yes | yes         | -               | -                 |
  * | knowledge (`<oktopus_terms>`) | yes              | yes                | yes             | yes               |
  * | tools                        | yes              | yes                | yes             | yes               |
  * | tools-articles (with the search tool) | yes     | yes                | yes             | yes               |
@@ -37,6 +39,10 @@ use Modules\Users\Enums\Channel;
  * The part `tools-articles` has the lines of the search tool of the help articles (FindHelpArticles, ADR 0042). It
  * is in the instructions only when `support.articles.tool.enabled` is on, as the tool is in a tool set only then:
  * instructions that name a tool that the model does not have make the model call it.
+ *
+ * The part `rules-search-question` says that code searched with the subject of the conversation (ADR 0045). It is in the
+ * instructions of a direct answer when `support.conversations.search_question.mode` is `joined` or `written`. With `own`,
+ * code searches with the words of the message, as rule 11 says. A draft answers one support request, with no turn before.
  *
  * The tool parts follow the tool sets of ToolSet (ADR 0020). A new tool in a set needs its line in the tool part of
  * that set: SupportInstructionsTest holds it.
@@ -89,6 +95,7 @@ final class SupportInstructions
         return [
             'role',
             'rules',
+            ...($task === SupportTask::Answer && SearchQuestionMode::configured() !== SearchQuestionMode::Own ? ['rules-search-question'] : []),
             'knowledge',
             'tools',
             ...(config('support.articles.tool.enabled') ? ['tools-articles'] : []),

@@ -17,4 +17,7 @@ class PreparedQuestionData
 
     /** The help articles in the prompt, and how their retrieval ended. */
     public RetrievedHelpArticlesData $articles;
+
+    /** The text with which code searched these help articles (ADR 0045). The prompt has the words of the user. */
+    public SearchQuestionData $search;
 }

@@ -1,0 +1,9 @@
+{
+    "user": "yusuf@oktopus.test",
+    "channel": "user-app",
+    "starts_at": "2026-12-01T10:00:00+04:00",
+    "turns": [
+        {"after_minutes": 0, "text": "Why does my bank show a pending amount?", "expected": {"source": ["the-reserved-amount-on-your-card"]}},
+        {"after_minutes": 1, "text": "When do I get it back?", "expected": {"source": ["the-reserved-amount-on-your-card"]}}
+    ]
+}

@@ -41,7 +41,7 @@ class AskQuestion
             ->withTurn($turn)
             ->handle($prepared->prompt);
 
-        LogAnswer::make()->handle($user, $answer, $prepared->articles, $turn);
+        LogAnswer::make()->handle($user, $answer, $prepared->articles, $turn, $prepared->search);
 
         return AskedQuestionData::fromArray([
             'answer' => $answer,

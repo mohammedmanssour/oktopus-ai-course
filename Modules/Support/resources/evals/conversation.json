@@ -34,6 +34,38 @@
             "input": {"script": "omar-60"},
             "expected": {"reaches_turn": 60, "max_step_input_tokens": 20500, "turns": []},
             "note": "Omar asks 60 questions in one conversation in the user app: the 25 turns of omar-long, then more questions about single trips and lists. The conversation must reach its last turn below the context limit, so the record of the earlier turns must not grow with each turn. Turns 55 to 60 ask again for facts of turns 1 to 6."
+        },
+        {
+            "id": "rania-if-i-cancel",
+            "source": "demo",
+            "group": "follow_up",
+            "input": {"script": "rania-if-i-cancel"},
+            "expected": {"reaches_turn": 2, "turns": []},
+            "note": "Rania asks about a cancellation by the driver, and then \"And if I do it?\". The words of turn 2 name no subject. The article cancel-a-trip has the rule, and the answer of turn 2 must show it as a source."
+        },
+        {
+            "id": "sara-refund-time",
+            "source": "demo",
+            "group": "follow_up",
+            "input": {"script": "sara-refund-time"},
+            "expected": {"reaches_turn": 2, "turns": []},
+            "note": "Sara asks how to ask for a refund, and then \"How long does that take?\". A different article gives the time: after-a-refund."
+        },
+        {
+            "id": "yusuf-pending-amount",
+            "source": "demo",
+            "group": "follow_up",
+            "input": {"script": "yusuf-pending-amount"},
+            "expected": {"reaches_turn": 2, "turns": []},
+            "note": "Yusuf asks about a pending amount at his bank, and then \"When do I get it back?\". The article of turn 1 also answers turn 2, but its text is not in the context of turn 2 until a search finds it again."
+        },
+        {
+            "id": "hassan-cancel-cost",
+            "source": "demo",
+            "group": "follow_up",
+            "input": {"script": "hassan-cancel-cost"},
+            "expected": {"reaches_turn": 2, "turns": []},
+            "note": "Hassan asks in the driver app if he can cancel an accepted trip, and then \"Does it cost me something?\". The rule of the cost for a driver is in cancel-an-accepted-trip."
         }
     ]
 }

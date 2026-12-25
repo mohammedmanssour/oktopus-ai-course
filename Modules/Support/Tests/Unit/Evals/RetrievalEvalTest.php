@@ -15,6 +15,7 @@ use Modules\Ai\Exceptions\AiProviderTimeoutException;
 use Modules\Ai\Exceptions\DatasetNotValidException;
 use Modules\Ai\Tests\Support\FakeVectors;
 use Modules\Support\Actions\RetrieveHelpArticles;
+use Modules\Support\Agents\SearchQuestionAgent;
 use Modules\Support\Data\FoundHelpArticleChunkData;
 use Modules\Support\Enums\HelpArticleAudience;
 use Modules\Support\Evals\RetrievalEval;
@@ -314,9 +315,13 @@ class RetrievalEvalTest extends TestCase
         $article->forceFill(['content_hash' => hash('sha256', 'changed')])->save();
         $article->chunks()->update(['article_hash' => hash('sha256', 'changed'), 'chunker' => ChunkerVersion::current()]);
         $versions[] = $eval->instructionsVersion();
+        config(['support.conversations.search_question.mode' => 'written']);
+        $versions[] = $eval->instructionsVersion();
+        config(['support.conversations.search_question.earlier_turns' => 1]);
+        $versions[] = $eval->instructionsVersion();
 
-        $this->assertCount(7, array_unique($versions));
-        $this->assertSame($versions[6], $eval->instructionsVersion(), 'The same settings give the same version.');
+        $this->assertCount(9, array_unique($versions));
+        $this->assertSame($versions[8], $eval->instructionsVersion(), 'The same settings give the same version.');
         $this->assertMatchesRegularExpression('/^[0-9a-f]{8}$/', $versions[0]);
     }
 
@@ -354,6 +359,46 @@ class RetrievalEvalTest extends TestCase
     private function runCase(EvalCase $case): CaseResult
     {
         return $this->app->make(EvalRunner::class)->runCase(new RetrievalEval, $case, (new RetrievalEval)->model(null));
+    }
+
+    #[Test]
+    public function a_case_with_a_history_searches_with_the_search_question_and_stores_it(): void
+    {
+        config(['support.conversations.search_question.mode' => 'written']);
+        SearchQuestionAgent::fake([['question' => self::QUESTION, 'needs_help_articles' => true]])->preventStrayPrompts();
+        $this->article('pay-an-unpaid-trip', [1, 0.1]);
+
+        $result = $this->runCase($this->followUp('And how?', ['pay-an-unpaid-trip']));
+
+        $this->assertTrue($result->passed());
+        $this->assertSame([self::QUESTION, 'written', true], array_slice(array_values($result->output->value['search_question'] ?? []), 0, 3));
+    }
+
+    #[Test]
+    public function a_message_that_needs_no_article_passes_a_control_and_fails_a_case_that_accepts_an_article(): void
+    {
+        config(['support.conversations.search_question.mode' => 'written']);
+        SearchQuestionAgent::fake(fn (): array => ['question' => self::QUESTION, 'needs_help_articles' => false]);
+        $this->article('pay-an-unpaid-trip', [1, 0.1]);
+
+        $this->assertTrue($this->runCase($this->followUp('Thank you.', []))->passed());
+        $this->assertFalse($this->runCase($this->followUp('And how?', ['pay-an-unpaid-trip']))->passed());
+    }
+
+    #[Test]
+    public function a_history_with_a_turn_that_has_no_answer_is_not_valid(): void
+    {
+        $this->expectException(DatasetNotValidException::class);
+
+        RetrievalEval::history(new EvalCase('no-answer', 'edge', ['channel' => 'user-app', 'question' => 'And how?', 'history' => [['question' => 'Why?']]], ['articles' => []]));
+    }
+
+    /**
+     * @param  list<string>  $accepted
+     */
+    private function followUp(string $question, array $accepted): EvalCase
+    {
+        return new EvalCase('follow-up', 'edge', ['channel' => 'user-app', 'question' => $question, 'history' => [['question' => 'Is my trip unpaid?', 'answer' => 'Yes.']]], ['articles' => $accepted], 'A note.', 'follow_up');
     }
 
     /**

@@ -7,9 +7,11 @@ use Illuminate\Support\Facades\Log;
 use Mockery;
 use Modules\Support\Actions\LogAnswer;
 use Modules\Support\Data\RetrievedHelpArticlesData;
+use Modules\Support\Data\SearchQuestionData;
 use Modules\Support\Data\SourceData;
 use Modules\Support\Data\ToolCallData;
 use Modules\Support\Enums\RetrievalStatus;
+use Modules\Support\Enums\SearchQuestionOrigin;
 use Modules\Support\HelpArticles\TurnChunks;
 use Modules\Support\Tests\Support\MakesAnswers;
 use Modules\Support\Tests\Support\MakesHelpArticles;
@@ -231,5 +233,19 @@ class LogAnswerTest extends TestCase
         Log::shouldReceive('info')->once()->with('The model called a tool.', ['user_id' => $user->id, 'name' => 'ListTrips', 'arguments' => ['status' => 'cancelled', 'limit' => 20]]);
 
         LogAnswer::make()->handle($user, $answer);
+    }
+
+    #[Test]
+    public function with_the_search_question_the_line_has_its_origin_and_not_its_text(): void
+    {
+        $user = User::factory()->create();
+        Log::shouldReceive('info')->once()->with('The model answered a question.', Mockery::on(function (array $context): bool {
+            $this->assertSame('failed', $context['help_articles_search_question']);
+            $this->assertStringNotContainsString('And if I do it?', (string) json_encode($context));
+
+            return true;
+        }));
+
+        LogAnswer::make()->handle($user, $this->answer(65, 596), $this->retrieved(), search: SearchQuestionData::own('And if I do it?', SearchQuestionOrigin::Failed));
     }
 }

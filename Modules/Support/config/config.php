@@ -99,6 +99,34 @@ return [
         'max_notes' => (int) env('SUPPORT_CONVERSATION_MAX_NOTES', 15),
 
         /*
+         * The search question of a message (WriteSearchQuestion, ADR 0045): the text with which code searches the help
+         * articles before the prompt. The prompt keeps the words of the user in each mode.
+         */
+        'search_question' => [
+            /*
+             * `own` (the words of the user), `joined` (the question of the turn before and the words of the user), or
+             * `written` (a small model writes one complete question). Measured on the eval conversation, group
+             * follow_up, with the search tool on, 12 follow-up questions for each mode: the answer had the expected
+             * source in 12 of 12 with `own` and in 12 of 12 with `written`. The cost was equal, approximately $0.010
+             * for each question. `written` had fewer steps (1.17 in place of 2.00), and one more model that can fail.
+             * With the search tool off, `own` had the source in 0 of 12, and the two other modes in 12 of 12.
+             */
+            'mode' => env('SUPPORT_SEARCH_QUESTION_MODE', 'own'),
+
+            /*
+             * The model that writes the question in the mode `written` (SearchQuestionAgent). The user waits for it
+             * before the first text of the answer, so it is the small model of the conversation summary.
+             */
+            'model' => env('SUPPORT_SEARCH_QUESTION_MODEL', 'claude-haiku-5-5'),
+
+            /*
+             * The most turns before the message that the small model reads. "And if it fails again?" can point to a
+             * subject that is two turns back. Each turn is a question and an answer, with no tool result.
+             */
+            'earlier_turns' => (int) env('SUPPORT_SEARCH_QUESTION_EARLIER_TURNS', 2),
+        ],
+
+        /*
          * The days that a stored conversation stays after its last turn (ADR 0027). Each day,
          * support:conversations:prune deletes the older conversations with their messages, summaries, and notes.
          *

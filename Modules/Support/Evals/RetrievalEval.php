@@ -3,6 +3,9 @@
 namespace Modules\Support\Evals;
 
 use InvalidArgumentException;
+use Laravel\Ai\Messages\AssistantMessage;
+use Laravel\Ai\Messages\Message;
+use Laravel\Ai\Messages\UserMessage;
 use Modules\Ai\Actions\EmbedTexts;
 use Modules\Ai\Enums\ModelKind;
 use Modules\Ai\Evals\AgentEval;
@@ -14,10 +17,13 @@ use Modules\Ai\Evals\Scorers\IncludesOneOf;
 use Modules\Ai\Exceptions\DatasetNotValidException;
 use Modules\Support\Actions\RetrieveHelpArticles;
 use Modules\Support\Actions\SearchHelpArticles;
+use Modules\Support\Actions\WriteSearchQuestion;
+use Modules\Support\Agents\SearchQuestionAgent;
 use Modules\Support\Data\FoundHelpArticleChunkData;
 use Modules\Support\Data\FoundHelpArticleData;
 use Modules\Support\Data\HelpArticleSearchData;
 use Modules\Support\Enums\RetrievalStatus;
+use Modules\Support\Enums\SearchQuestionMode;
 use Modules\Support\Exceptions\HelpArticleSearchUnavailableException;
 use Modules\Support\HelpArticles\Chunker;
 use Modules\Support\Models\HelpArticle;
@@ -60,6 +66,10 @@ use Modules\Users\Enums\Channel;
  * three settings of the block, the name and the settings of the chunker, and the hash of each article with current
  * chunks. A score compares only with a score of the same version: a score of whole articles is not a score of chunks.
  *
+ * A case of the group `follow_up` has turns before its question (`input.history`, ADR 0045). The run makes the search
+ * question of the message as the chat does (WriteSearchQuestion), and stores it. With the mode `written`, each such case
+ * makes one request to the small model too. The cost of the run does not count it, and the stored case has its tokens.
+ *
  * Each case makes one embedding request at most: the ranking embeds the question, and the retrieval reads the vector
  * from the cache. A repeated run reads each question from the cache and costs nothing.
  */
@@ -75,10 +85,12 @@ final class RetrievalEval implements AgentEval
      * - `long`: a question about one part of a long article, such as one row of a table.
      * - `none`: a question about Oktopus that no article answers. It accepts no article.
      * - `off`: a question that is not about Oktopus. It accepts no article.
+     * - `follow_up`: a message with one turn or more before it. Most of them do not name their subject. Some are controls:
+     *   a message that names its subject, and a message that needs no article and accepts none.
      *
      * @var list<string>
      */
-    public const array Groups = ['answered', 'long', 'none', 'off'];
+    public const array Groups = ['answered', 'long', 'none', 'off', 'follow_up'];
 
     /**
      * The groups whose cases accept no article.
@@ -116,6 +128,7 @@ final class RetrievalEval implements AgentEval
             'limit' => RetrieveHelpArticles::limit(),
             'max_tokens' => RetrieveHelpArticles::maxTokens(),
             'chunker' => app(Chunker::class)->settings(),
+            ...self::searchQuestionSettings(),
             'articles' => HelpArticle::query()->withCurrentChunks()->orderBy('slug')->pluck('content_hash', 'slug')->all(),
         ], JSON_THROW_ON_ERROR)), 0, 8);
     }
@@ -150,14 +163,17 @@ final class RetrievalEval implements AgentEval
         $channel = self::channel($case);
         $question = self::question($case);
         $accepted = self::accepted($case);
+        $history = self::history($case);
 
         if (RetrieveHelpArticles::limit() === 0) {
             return Output::error('The retrieval is off: support.articles.context.limit is 0.');
         }
 
+        $search = WriteSearchQuestion::make()->handle($question, $history);
+
         try {
             $ranking = SearchHelpArticles::make()->handle($channel, HelpArticleSearchData::fromArray([
-                'question' => $question,
+                'question' => $search->text,
                 'limit' => (int) config('support.articles.search.max_limit'),
                 'min_similarity' => 0.0,
             ]));
@@ -165,9 +181,9 @@ final class RetrievalEval implements AgentEval
             return Output::error(sprintf('The search is unavailable (%s).', class_basename($exception->getPrevious() ?? $exception)));
         }
 
-        $block = RetrieveHelpArticles::make()->handle($channel, $question);
+        $block = RetrieveHelpArticles::make()->forQuestion($channel, $search);
 
-        if ($block->status !== RetrievalStatus::Completed) {
+        if (! in_array($block->status, [RetrievalStatus::Completed, RetrievalStatus::NotNeeded], true)) {
             return Output::error(sprintf('The retrieval did not complete: %s.', $block->status->value));
         }
 
@@ -194,6 +210,13 @@ final class RetrievalEval implements AgentEval
                 'not_fit' => $block->not_fit,
                 'rank' => $rank,
                 'ranking' => self::articles($ranking->articles),
+                ...($history === [] ? [] : ['search_question' => [
+                    'text' => $search->text,
+                    'origin' => $search->origin->value,
+                    'needs_help_articles' => $search->needs_help_articles,
+                    'input_tokens' => $search->input_tokens,
+                    'output_tokens' => $search->output_tokens,
+                ]]),
                 ...($accepted === [] ? ['empty' => $slugs] : [
                     'hit_at_1' => array_slice($slugs, 0, 1),
                     'hit_at_k' => $slugs,
@@ -246,6 +269,51 @@ final class RetrievalEval implements AgentEval
         }
 
         return $question;
+    }
+
+    /**
+     * The messages of the turns before the question of the case, from `input.history`. A first message has none. A turn of
+     * a case has the two texts that the search question can read: the question and the answer.
+     *
+     * @return list<Message>
+     *
+     * @throws DatasetNotValidException when the history is not a list of turns with a question and an answer
+     */
+    public static function history(EvalCase $case): array
+    {
+        $turns = $case->input['history'] ?? [];
+
+        if (! is_array($turns) || ! array_is_list($turns)) {
+            throw new DatasetNotValidException("The case {$case->id} has an input.history that is not a list of turns.");
+        }
+
+        $messages = [];
+
+        foreach ($turns as $turn) {
+            if (! is_array($turn) || ! is_string($turn['question'] ?? null) || ! is_string($turn['answer'] ?? null)) {
+                throw new DatasetNotValidException("The case {$case->id} has a turn in input.history with no question or no answer.");
+            }
+
+            array_push($messages, new UserMessage($turn['question']), new AssistantMessage($turn['answer']));
+        }
+
+        return $messages;
+    }
+
+    /**
+     * The settings of the search question: its mode, and what writes it in the mode `written`.
+     *
+     * @return array<string, int|string>
+     */
+    private static function searchQuestionSettings(): array
+    {
+        $mode = SearchQuestionMode::configured();
+
+        return ['search_question' => $mode->value, ...($mode === SearchQuestionMode::Written ? [
+            'search_question_model' => (string) config('support.conversations.search_question.model'),
+            'search_question_instructions' => (new SearchQuestionAgent)->instructionsVersion(),
+            'earlier_turns' => WriteSearchQuestion::earlierTurns(),
+        ] : [])];
     }
 
     /**

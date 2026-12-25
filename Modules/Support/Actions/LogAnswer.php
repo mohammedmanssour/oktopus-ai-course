@@ -7,6 +7,7 @@ use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
 use Modules\Support\Data\AnswerData;
 use Modules\Support\Data\RetrievedHelpArticlesData;
+use Modules\Support\Data\SearchQuestionData;
 use Modules\Support\HelpArticles\TurnChunks;
 use Modules\Users\Models\User;
 
@@ -39,13 +40,16 @@ use Modules\Users\Models\User;
  * `help_article_tokens` is the estimate of the chunks of the turn, `help_article_chunks_repeated` counts the chunks
  * that a search found again, and `help_article_chunks_left_out` counts the chunks above the budget of the turn (ADR
  * 0043). A count of the last one that grows shows a budget that is too small.
+ *
+ * `help_articles_search_question` names where the search question came from (SearchQuestionOrigin, ADR 0045), and not its
+ * text. A count of `failed` shows a small model that is slow or not available.
  */
 class LogAnswer
 {
     use AsFake,
         AsObject;
 
-    public function handle(User $user, AnswerData $answer, ?RetrievedHelpArticlesData $articles = null, ?TurnChunks $turn = null): void
+    public function handle(User $user, AnswerData $answer, ?RetrievedHelpArticlesData $articles = null, ?TurnChunks $turn = null, ?SearchQuestionData $search = null): void
     {
         Log::info('The model answered a question.', [
             'user_id' => $user->id,
@@ -56,6 +60,7 @@ class LogAnswer
                 'help_articles_not_fit' => $articles->not_fit,
                 'help_articles_retrieval' => $articles->status->value,
             ]),
+            ...($search === null ? [] : ['help_articles_search_question' => $search->origin->value]),
             ...($turn === null ? [] : [
                 'help_article_searches' => $turn->searches(),
                 'help_articles_found' => $turn->foundSlugs(),

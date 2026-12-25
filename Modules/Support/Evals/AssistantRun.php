@@ -13,6 +13,7 @@ use Modules\Support\Actions\AnswerQuestion;
 use Modules\Support\Actions\ReadUserState;
 use Modules\Support\Actions\RetrieveHelpArticles;
 use Modules\Support\Actions\StreamAnswer;
+use Modules\Support\Actions\WriteSearchQuestion;
 use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Data\AnswerData;
 use Modules\Support\Data\RetrievedHelpArticlesData;
@@ -24,9 +25,10 @@ use Modules\Users\Models\User;
 use Throwable;
 
 /**
- * One question of an eval case through the path of the chat: the state of the user (ReadUserState), the help articles
- * of the question (RetrieveHelpArticles), the prompt (QuestionPrompt), and the answer as a stream (StreamAnswer). The
- * evals `assistant` and `answers` both run their cases with it, so they measure the same prompt as the chat route.
+ * One question of an eval case through the path of the chat: the state of the user (ReadUserState), the search question
+ * (WriteSearchQuestion, with no turn before it), the help articles of the question (RetrieveHelpArticles), the prompt
+ * (QuestionPrompt), and the answer as a stream (StreamAnswer). The evals `assistant` and `answers` both run their cases
+ * with it, so they measure the same prompt as the chat route.
  *
  * It does not call PrepareQuestion or StreamQuestion: it records no token usage for the user, and the daily budget
  * does not stop a run. Each question makes one request to the embedding provider, and a repeated run reads the cache.
@@ -57,7 +59,7 @@ final readonly class AssistantRun
         $firstTextMs = null;
 
         try {
-            $articles = RetrieveHelpArticles::make()->handle($channel, $question);
+            $articles = RetrieveHelpArticles::make()->forQuestion($channel, WriteSearchQuestion::make()->handle($question));
             $turn = TurnChunks::ofRetrieved($articles);
             $stream = StreamAnswer::make()
                 ->usingModel($model)

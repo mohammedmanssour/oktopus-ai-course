@@ -121,7 +121,7 @@ class StreamQuestion
 
                     $answer = AnswerData::fromAgentResponse($response, SupportAgent::MaxSteps, $channel, $turn->articles());
 
-                    LogAnswer::make()->handle($user, $answer, $prepared->articles, $turn);
+                    LogAnswer::make()->handle($user, $answer, $prepared->articles, $turn, $prepared->search);
 
                     $contextShare = ContextLimit::shareAfter($response);
 

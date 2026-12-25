@@ -71,6 +71,7 @@ class RunConversationScriptTest extends TestCase
         $this->assertSame([['LookupTrip'], [], []], array_map(fn (TurnResult $turn): array => $turn->tools(), $run->turns));
         $this->assertSame([0, 6100, 6400], array_map(fn (TurnResult $turn): int => $turn->firstStepInputTokens, $run->turns));
         $this->assertSame(round((6400 + 20) / ContextLimit::tokens(), 2), $run->turns[2]->contextShare);
+        $this->assertContainsOnlyInt(array_map(fn (TurnResult $turn): ?int => $turn->firstTextMs, $run->turns));
     }
 
     #[Test]

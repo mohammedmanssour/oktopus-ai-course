@@ -1,0 +1,9 @@
+{
+    "user": "sara@oktopus.test",
+    "channel": "user-app",
+    "starts_at": "2026-12-01T10:00:00+04:00",
+    "turns": [
+        {"after_minutes": 0, "text": "How do I ask for a refund?", "expected": {"source": ["ask-for-a-refund"]}},
+        {"after_minutes": 1, "text": "How long does that take?", "expected": {"source": ["after-a-refund"]}}
+    ]
+}
