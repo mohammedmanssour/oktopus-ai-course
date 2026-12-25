@@ -34,7 +34,7 @@ class StreamAnswerTest extends TestCase
         $this->assertCount(1, $results);
         $this->assertStringStartsWith("Trip {$trip->id}. Status: ", (string) $results[0]->toolResult->result);
         $this->assertSame(0, QuestionTokenUsage::query()->count());
-        SupportAgent::assertPrompted(fn (AgentPrompt $prompt): bool => $prompt->agent instanceof HasTools && count([...$prompt->agent->tools()]) === 3);
+        SupportAgent::assertPrompted(fn (AgentPrompt $prompt): bool => $prompt->agent instanceof HasTools && count([...$prompt->agent->tools()]) === 4);
     }
 
     #[Test]

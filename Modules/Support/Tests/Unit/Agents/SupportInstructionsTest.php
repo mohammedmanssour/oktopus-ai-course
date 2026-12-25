@@ -27,10 +27,10 @@ class SupportInstructionsTest extends TestCase
     public static function combinations(): array
     {
         return [
-            'user app, answer' => [Channel::UserApp, SupportTask::Answer, ['role', 'rules', 'knowledge', 'tools', 'tools-user-app', 'rules-answer', 'examples-answer', 'format-answer']],
-            'driver app, answer' => [Channel::DriverApp, SupportTask::Answer, ['role', 'rules', 'knowledge', 'tools', 'tools-driver-app', 'rules-answer', 'examples-answer', 'format-answer']],
-            'user app, draft' => [Channel::UserApp, SupportTask::Draft, ['role', 'rules', 'knowledge', 'tools', 'tools-user-app', 'tools-draft-user-app', 'rules-draft', 'examples-draft', 'format-draft']],
-            'driver app, draft' => [Channel::DriverApp, SupportTask::Draft, ['role', 'rules', 'knowledge', 'tools', 'tools-driver-app', 'tools-draft-driver-app', 'rules-draft', 'examples-draft', 'format-draft']],
+            'user app, answer' => [Channel::UserApp, SupportTask::Answer, ['role', 'rules', 'knowledge', 'tools', 'tools-articles', 'tools-user-app', 'rules-answer', 'examples-answer', 'format-answer']],
+            'driver app, answer' => [Channel::DriverApp, SupportTask::Answer, ['role', 'rules', 'knowledge', 'tools', 'tools-articles', 'tools-driver-app', 'rules-answer', 'examples-answer', 'format-answer']],
+            'user app, draft' => [Channel::UserApp, SupportTask::Draft, ['role', 'rules', 'knowledge', 'tools', 'tools-articles', 'tools-user-app', 'tools-draft-user-app', 'rules-draft', 'examples-draft', 'format-draft']],
+            'driver app, draft' => [Channel::DriverApp, SupportTask::Draft, ['role', 'rules', 'knowledge', 'tools', 'tools-articles', 'tools-driver-app', 'tools-draft-driver-app', 'rules-draft', 'examples-draft', 'format-draft']],
         ];
     }
 
@@ -78,7 +78,7 @@ class SupportInstructionsTest extends TestCase
 
         $this->assertSame(1, substr_count($text, "\n<oktopus_terms>\n"));
         $this->assertSame(1, substr_count($text, "\n</oktopus_terms>"));
-        $this->assertStringContainsString('State a rule of Oktopus only if a help article in the block `<help_articles>` of the newest message gives it, or the block `<oktopus_terms>` gives it.', $text);
+        $this->assertStringContainsString('State a rule of Oktopus only if a help article in a block `<help_articles>` of the newest message gives it, or the block `<oktopus_terms>` gives it.', $text);
         $this->assertStringContainsString('`<support_request>`', $text);
         $this->assertStringContainsString('`<request_context>`', $text);
     }
@@ -113,7 +113,7 @@ class SupportInstructionsTest extends TestCase
         $text = SupportInstructions::for($channel, $task)->text;
 
         $this->assertStringContainsString('end the answer with one line for each article that gives it: `[SOURCE: slug]`', $text);
-        $this->assertStringContainsString('Write a slug only from the block of the newest message.', $text);
+        $this->assertStringContainsString('Write a slug only from a block of the newest message: the block that the message holds, or the result of a search that you made for it.', $text);
         $this->assertMatchesRegularExpression('/<help_article slug="([a-z0-9-]+)"[^>]*>.*?\n\[SOURCE: \1\]\n<\/'.($task === SupportTask::Draft ? 'draft_answer' : 'answer').'>/s', $text);
     }
 
@@ -143,6 +143,64 @@ class SupportInstructionsTest extends TestCase
 
         $this->assertStringContainsString('Each message of the user has its own block `<request_context>`. Only the block of the newest message is current.', $text);
         $this->assertStringContainsString('the block `<request_context>` names the trip and gives its state. Answer from the block.', $text);
+    }
+
+    /**
+     * The search tool is in each tool set of a user, so each combination has its lines (ADR 0042): when to search,
+     * when not, and how to write the query. The lines name no tool of one app, because the two apps get them.
+     */
+    #[Test]
+    #[DataProvider('channelsAndTasks')]
+    public function each_combination_has_the_lines_of_the_search_tool(Channel $channel, SupportTask $task): void
+    {
+        $text = SupportInstructions::for($channel, $task)->text;
+        $part = trim((string) file_get_contents(SupportInstructions::path('tools-articles')));
+
+        $this->assertStringContainsString($part, $text);
+        $this->assertStringContainsString('Call FindHelpArticles when a tool result gave you the subject of the message, and the block does not give the rule for that subject.', $part);
+        $this->assertStringContainsString('When the block gives the rule that the message asks for, answer from it and do not search.', $part);
+        $this->assertStringContainsString('Write no id, no name, no date, and no amount in the query.', $part);
+        $this->assertStringContainsString('A result of a search that you made for the newest message is a block of the same form.', $text);
+        $this->assertStringContainsString('A line "Help articles of that turn:" or "Help articles of that search:" in an earlier message', $text);
+
+        foreach (['LookupTrip', 'ListTrips', 'LookupPayments', 'LookupDrivenTrip', 'ListDrivenTrips', 'LookupDriverStatus'] as $tool) {
+            $this->assertStringNotContainsString($tool, $part);
+        }
+    }
+
+    /**
+     * Instructions that name a tool that the model does not have make the model call it. So the switch of the tool
+     * removes its part too, and the version of each combination changes.
+     */
+    #[Test]
+    #[DataProvider('channelsAndTasks')]
+    public function with_the_search_tool_off_no_combination_has_its_lines_and_the_version_changes(Channel $channel, SupportTask $task): void
+    {
+        $with = SupportInstructions::for($channel, $task);
+
+        config(['support.articles.tool.enabled' => false]);
+        $without = SupportInstructions::for($channel, $task);
+
+        $this->assertNotContains('tools-articles', $without->parts);
+        $this->assertStringNotContainsString('- FindHelpArticles ', $without->text);
+        $this->assertNotSame($with->version(), $without->version());
+
+        foreach (ToolSet::for(User::factory()->make(), $channel, $task) as $tool) {
+            $this->assertStringContainsString('- '.ToolNameResolver::resolve($tool).' ', $without->text);
+        }
+    }
+
+    /**
+     * A search that failed is not a question that the help articles do not answer. So its answer has no marker of a
+     * refusal, and the log of the refusals does not count it.
+     */
+    #[Test]
+    public function a_direct_answer_after_a_failed_search_is_not_a_refusal(): void
+    {
+        $text = SupportInstructions::for(Channel::UserApp, SupportTask::Answer)->text;
+
+        $this->assertStringContainsString('An answer after a search of the help articles that failed is not a refusal: say that you cannot read the help articles now.', $text);
+        $this->assertStringContainsString('When the result says that the search failed, do not search again.', $text);
     }
 
     #[Test]

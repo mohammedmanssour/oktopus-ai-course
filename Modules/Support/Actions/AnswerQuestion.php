@@ -12,9 +12,8 @@ use Modules\Ai\Exceptions\AiProviderUnavailableException;
 use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Conversations\Conversation;
 use Modules\Support\Data\AnswerData;
-use Modules\Support\Data\RetrievedHelpArticlesData;
 use Modules\Support\Enums\SupportTask;
-use Modules\Support\HelpArticles\TurnArticles;
+use Modules\Support\HelpArticles\TurnChunks;
 use Modules\Users\Enums\Channel;
 use Modules\Users\Models\User;
 use Throwable;
@@ -33,8 +32,10 @@ use Throwable;
  * earlier call. With a conversation, the model gets its history before the prompt.
  * Without a model, the call uses the default model of config/ai.php. A model changes it for this call only.
  * A direct answer gives its sources for the reader of the channel, and its text has no marker (ADR 0035). A source
- * is shown only when the help articles of the prompt have it (ADR 0041), so the caller gives the articles that it
- * put in the prompt. A draft answer keeps its markers in the text, for the admin.
+ * is shown only when the turn retrieved it (ADR 0041), so the caller gives the chunks of the turn (TurnChunks): the
+ * chunks that it put in the prompt. The search tool adds the chunks of each search of the model to the same object
+ * (ADR 0042), and the sources are read from the two. The caller can read the count of the searches from it after
+ * the run. A draft answer keeps its markers in the text, for the admin.
  * An error of the AI provider becomes an exception of the app, with the error of the provider behind it.
  */
 class AnswerQuestion
@@ -50,9 +51,10 @@ class AnswerQuestion
         Channel $channel = Channel::UserApp,
         SupportTask $task = SupportTask::Answer,
         ?Conversation $conversation = null,
-        ?RetrievedHelpArticlesData $articles = null,
+        ?TurnChunks $turn = null,
     ): AnswerData {
-        $agent = new SupportAgent($user, $channel, $task);
+        $turn ??= TurnChunks::none();
+        $agent = new SupportAgent($user, $channel, $task, $turn);
 
         if ($conversation !== null) {
             $agent->continues($conversation);
@@ -68,7 +70,7 @@ class AnswerQuestion
             throw self::providerError($exception);
         }
 
-        return AnswerData::fromAgentResponse($response, SupportAgent::MaxSteps, $task === SupportTask::Answer ? $channel : null, $articles === null ? null : TurnArticles::ofRetrieved($articles));
+        return AnswerData::fromAgentResponse($response, SupportAgent::MaxSteps, $task === SupportTask::Answer ? $channel : null, $turn->articles());
     }
 
     /**

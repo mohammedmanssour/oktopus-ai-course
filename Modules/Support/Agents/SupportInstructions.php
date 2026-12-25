@@ -19,6 +19,7 @@ use Modules\Users\Enums\Channel;
  * | rules                        | yes              | yes                | yes             | yes               |
  * | knowledge (`<oktopus_terms>`) | yes              | yes                | yes             | yes               |
  * | tools                        | yes              | yes                | yes             | yes               |
+ * | tools-articles (with the search tool) | yes     | yes                | yes             | yes               |
  * | tools of the channel         | tools-user-app   | tools-driver-app   | tools-user-app  | tools-driver-app  |
  * | tools of a draft             | -                | -                  | user app        | driver app        |
  * | rules of the task            | rules-answer     | rules-answer       | rules-draft     | rules-draft       |
@@ -32,6 +33,10 @@ use Modules\Users\Enums\Channel;
  *   keeps a start of the instructions that does not change.
  * - A rule is in one file. A change of a rule is one diff with one review, and it changes the version of each
  *   combination that uses the file.
+ *
+ * The part `tools-articles` has the lines of the search tool of the help articles (FindHelpArticles, ADR 0042). It
+ * is in the instructions only when `support.articles.tool.enabled` is on, as the tool is in a tool set only then:
+ * instructions that name a tool that the model does not have make the model call it.
  *
  * The tool parts follow the tool sets of ToolSet (ADR 0020). A new tool in a set needs its line in the tool part of
  * that set: SupportInstructionsTest holds it.
@@ -86,6 +91,7 @@ final class SupportInstructions
             'rules',
             'knowledge',
             'tools',
+            ...(config('support.articles.tool.enabled') ? ['tools-articles'] : []),
             "tools-{$channel->value}",
             ...($task === SupportTask::Draft ? ["tools-draft-{$channel->value}"] : []),
             "rules-{$task->value}",

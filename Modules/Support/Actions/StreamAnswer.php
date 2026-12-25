@@ -8,6 +8,7 @@ use Lorisleiva\Actions\Concerns\AsObject;
 use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Conversations\Conversation;
 use Modules\Support\Enums\SupportTask;
+use Modules\Support\HelpArticles\TurnChunks;
 use Modules\Users\Enums\Channel;
 use Modules\Users\Models\User;
 
@@ -26,6 +27,9 @@ use Modules\Users\Models\User;
  *
  * With a conversation, the model gets the history of the conversation before the prompt, and the SDK stores the
  * turn in the conversation after the stream ends (SupportAgent::continues(), ADR 0026).
+ *
+ * With the chunks of the turn (TurnChunks, ADR 0042), the search tool of the agent adds the chunks of each search to
+ * them while the stream is read. The caller reads the articles of the turn from the same object after the stream.
  */
 class StreamAnswer
 {
@@ -39,8 +43,9 @@ class StreamAnswer
         ?User $tokenUser = null,
         Channel $channel = Channel::UserApp,
         ?Conversation $conversation = null,
+        ?TurnChunks $turn = null,
     ): StreamableAgentResponse {
-        $agent = new SupportAgent($user, $channel, SupportTask::Answer);
+        $agent = new SupportAgent($user, $channel, SupportTask::Answer, $turn);
 
         if ($conversation !== null) {
             $agent->continues($conversation);

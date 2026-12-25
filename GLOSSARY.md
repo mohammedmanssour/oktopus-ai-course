@@ -333,11 +333,19 @@ The title of a help article and the heading of a section, before the content of 
 _Avoid_: Prefix, breadcrumb, chunk title, metadata (for this text)
 
 **Retrieval**:
-The step that finds the text of the help articles for one question and gives it to the model with the question. Code does it before the prompt: it searches with the text of the user, with the access rule of the search, and it puts the best chunks in the prompt as a block of data. A search gives its results to a person. Retrieval gives them to the model.
+The step that finds the text of the help articles for one question and gives it to the model with the question. Code does it before the prompt: it searches with the text of the user, with the access rule of the search, and it puts the best chunks in the prompt as a block of data. The model can do it a second time in the run, with the search tool. A search gives its results to a person. Retrieval gives them to the model.
 _Avoid_: Lookup, fetch, grounding (for this step)
 
+**Search tool** (of the help articles):
+The tool `FindHelpArticles`, with which the model searches the help articles in a run. The model writes the query, after a tool result gave it the subject of the question, such as a trip that the driver cancelled. The tool reads the same chunk search as the block, with the audience of the channel of the run, and its result has the form of the block. The channel is not an argument: the model cannot select the audience. A run has a maximum of searches.
+_Avoid_: Agentic RAG, retrieval tool, knowledge tool, file search
+
+**Chunks of a turn**:
+Each chunk that the model got in one turn: the chunks of the block of its prompt, and the chunks of each result of the search tool. A source of an answer is shown only when its article has a chunk among them.
+_Avoid_: Context documents, retrieved set
+
 **Source** (of an answer):
-The help article that gives a rule of an answer. The model names it with a marker on the last line of the answer, `[SOURCE: slug]`. Code removes the marker, and it shows the article only when the reader can open it in the app of the request and the turn retrieved a chunk of it. A source of a new answer has the section of the nearest chunk of its article in the turn. A source proves that the model got the article for this answer. It does not prove that the answer agrees with the article.
+The help article that gives a rule of an answer. The model names it with a marker on the last line of the answer, `[SOURCE: slug]`. Code removes the marker, and it shows the article only when the reader can open it in the app of the request and the article has a chunk among the chunks of the turn. A source of a new answer has the section of the nearest chunk of its article in the turn. A source proves that the model got the article for this answer. It does not prove that the answer agrees with the article.
 _Avoid_: Citation, reference, link (for this meaning)
 
 **Grounded answer**:

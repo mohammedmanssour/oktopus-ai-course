@@ -5,6 +5,7 @@ namespace Modules\Support\Tools;
 use Laravel\Ai\Contracts\Tool;
 use Laravel\Ai\Providers\Tools\ToolSearch;
 use Modules\Support\Enums\SupportTask;
+use Modules\Support\HelpArticles\TurnChunks;
 use Modules\Users\Enums\Channel;
 use Modules\Users\Models\User;
 
@@ -18,8 +19,8 @@ use Modules\Users\Models\User;
  *
  * | Channel    | Task   | Tools                                                                     |
  * |------------|--------|---------------------------------------------------------------------------|
- * | user app   | answer | LookupTrip, ListTrips, LookupPayments                                     |
- * | driver app | answer | LookupDrivenTrip, ListDrivenTrips, LookupDriverStatus                     |
+ * | user app   | answer | LookupTrip, ListTrips, LookupPayments, FindHelpArticles                   |
+ * | driver app | answer | LookupDrivenTrip, ListDrivenTrips, LookupDriverStatus, FindHelpArticles   |
  * | user app   | draft  | the tools of the rider, LookupRefunds, ListSupportRequests                |
  * | driver app | draft  | the tools of the driver, ListSupportRequests                              |
  *
@@ -29,8 +30,11 @@ use Modules\Users\Models\User;
  *   support requests. An admin reads a draft before the writer gets it. A direct answer never has them.
  * - The admin panel has no chat, and a draft runs for its writer in the channel of the writer (ADR 0014). So the
  *   admin panel gets no tool, and a run without a user gets no tool.
+ * - FindHelpArticles searches the help articles (ADR 0042). It is in each set of a user, after the tools of the role,
+ *   when `support.articles.tool.enabled` is on. It reads no data of a user: it is built for the channel, and the
+ *   channel is its access rule. It gets the TurnChunks of the run, which count its searches and hold their chunks.
  *
- * Each tool is built for the user (ADR 0014). With `support.tools.deferred_loading`, the two tools of a draft are in
+ * Each other tool is built for the user (ADR 0014). With `support.tools.deferred_loading`, the two tools of a draft are in
  * one ToolSearch: the model gets a search tool in place of their definitions, and loads a definition when it needs
  * it. The configuration comment has the numbers of the measurement.
  */
@@ -39,20 +43,23 @@ final class ToolSet
     /**
      * @return list<Tool|ToolSearch>
      */
-    public static function for(?User $user, Channel $channel, SupportTask $task): array
+    public static function for(?User $user, Channel $channel, SupportTask $task, ?TurnChunks $turn = null): array
     {
-        if ($user === null) {
+        if ($user === null || $channel === Channel::AdminPanel) {
             return [];
         }
 
         $role = match ($channel) {
             Channel::UserApp => [new LookupTrip($user), new ListTrips($user), new LookupPayments($user)],
             Channel::DriverApp => [new LookupDrivenTrip($user), new ListDrivenTrips($user), new LookupDriverStatus($user)],
-            Channel::AdminPanel => [],
         };
 
+        if (config('support.articles.tool.enabled')) {
+            $role[] = new FindHelpArticles($channel, $turn ?? TurnChunks::none());
+        }
+
         $admin = match (true) {
-            $task === SupportTask::Answer, $channel === Channel::AdminPanel => [],
+            $task === SupportTask::Answer => [],
             $channel === Channel::UserApp => [new LookupRefunds($user), new ListSupportRequests($user)],
             $channel === Channel::DriverApp => [new ListSupportRequests($user)],
         };

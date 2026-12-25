@@ -5,7 +5,8 @@ namespace Tests\Unit\Architecture;
 use Laravel\Ai\Contracts\Tool;
 
 /**
- * Lists the tool classes an architecture test checks: each class in a directory that implements Tool.
+ * Lists the tool classes an architecture test checks: each class in a directory that implements Tool. A class that
+ * extends a tool of the SDK, such as SimilaritySearch, implements Tool too.
  */
 trait FindsTools
 {
@@ -26,7 +27,8 @@ trait FindsTools
     }
 
     /**
-     * The name of the class a file declares, when the file names the Tool contract. Other files are not loaded.
+     * The name of the class a file declares, when the file names the Tool contract or a tool of the SDK. Other files
+     * are not loaded.
      *
      * @return class-string|null
      */
@@ -34,7 +36,7 @@ trait FindsTools
     {
         $code = (string) file_get_contents($path);
 
-        if (! str_contains($code, Tool::class)
+        if ((! str_contains($code, Tool::class) && ! str_contains($code, 'Laravel\\Ai\\Tools\\'))
             || preg_match('/^namespace\s+([^;]+);/m', $code, $namespace) !== 1
             || preg_match('/^(?:final\s+|abstract\s+)?class\s+(\w+)/m', $code, $class) !== 1) {
             return null;

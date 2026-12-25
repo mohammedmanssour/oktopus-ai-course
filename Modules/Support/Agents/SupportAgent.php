@@ -28,8 +28,10 @@ use Modules\Ai\Middleware\LimitContext;
 use Modules\Support\Conversations\ContextLimit;
 use Modules\Support\Conversations\Conversation;
 use Modules\Support\Enums\SupportTask;
+use Modules\Support\HelpArticles\TurnChunks;
 use Modules\Support\Models\ConversationSummary;
 use Modules\Support\Prompts\HelpArticlesBlock;
+use Modules\Support\Tools\FindHelpArticles;
 use Modules\Support\Tools\ToolSet;
 use Modules\Users\Enums\Channel;
 use Modules\Users\Models\User;
@@ -44,6 +46,11 @@ use Modules\Users\Models\User;
  * user or the tools: it writes the arguments of a tool call, and an argument is not a credential. In the chat and
  * the questions route, the user and the channel come from the credential of the request. In the draft flow they are
  * the writer of the support request and its channel, not the admin who asked.
+ *
+ * The agent can search the help articles with the tool FindHelpArticles (ADR 0042). The action that builds the agent
+ * gives it the chunks of the run (TurnChunks): the chunks of the block of the prompt. The tool adds the chunks of each
+ * search and counts the searches, and the action reads the object after the run, for the check of each source. An
+ * agent that gets no TurnChunks makes its own, with no block.
  *
  * The instructions are files, so a change of them is a change in version control with its own review. The channel
  * and the task select their parts, as they select the tools (SupportInstructions, ADR 0021): a rider who asks one
@@ -139,12 +146,23 @@ class SupportAgent implements Agent, Conversational, HasMiddleware, HasProviderO
      * @param  ?User  $user  the user whose data the tools read: the user of the request, or the writer of a support request
      * @param  Channel  $channel  the app of that user: from the credential, or the channel of the support request
      * @param  SupportTask  $task  a direct answer to the user, or a draft answer for an admin
+     * @param  ?TurnChunks  $turn  the chunks of the help articles of this run; null for a run with no block
      */
     public function __construct(
         private readonly ?User $user = null,
         private readonly Channel $channel = Channel::UserApp,
         private readonly SupportTask $task = SupportTask::Answer,
+        private ?TurnChunks $turn = null,
     ) {}
+
+    /**
+     * The chunks of the help articles of this run: the block of the prompt, and the result of each search of the
+     * model. One object for the run, also when the SDK builds the tools more than one time.
+     */
+    public function turn(): TurnChunks
+    {
+        return $this->turn ??= TurnChunks::none();
+    }
 
     /**
      * Each step of the run counts in the daily token budget of this user, when the step ends.
@@ -205,14 +223,14 @@ class SupportAgent implements Agent, Conversational, HasMiddleware, HasProviderO
     }
 
     /**
-     * The tool set of the channel and the task, each tool built for the user (ToolSet, ADR 0020). An agent without a
-     * user has no tools.
+     * The tool set of the channel and the task, each tool built for the user (ToolSet, ADR 0020). The search tool of
+     * the help articles gets the chunks of this run. An agent without a user has no tools.
      *
      * @return list<Tool|ToolSearch>
      */
     public function tools(): iterable
     {
-        return ToolSet::for($this->user, $this->channel, $this->task);
+        return ToolSet::for($this->user, $this->channel, $this->task, $this->turn());
     }
 
     /**
@@ -221,6 +239,7 @@ class SupportAgent implements Agent, Conversational, HasMiddleware, HasProviderO
      * the context limit before the stream measures the messages that it gives, so the check and the first step
      * agree. The help articles of each earlier turn become one line with their slugs (HelpArticlesBlock, ADR 0034):
      * the stored prompt of a turn holds its articles, and the history must not send them again in each later turn.
+     * The result of each search of an earlier turn becomes one line too (ADR 0042).
      */
     public function compaction(): CompactConversation
     {
@@ -235,6 +254,7 @@ class SupportAgent implements Agent, Conversational, HasMiddleware, HasProviderO
             (int) config('support.conversations.max_kept_result_characters'),
             $this->conversation === null ? 1 : $this->conversation->firstTurn,
             HelpArticlesBlock::asOneLine(...),
+            fn (string $tool, string $result): string => $tool === class_basename(FindHelpArticles::class) ? HelpArticlesBlock::searchAsOneLine($result) : $result,
         );
     }
 

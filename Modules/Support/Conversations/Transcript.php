@@ -8,6 +8,7 @@ use Modules\Support\Data\SourceData;
 use Modules\Support\HelpArticles\AnswerSources;
 use Modules\Support\HelpArticles\TurnArticles;
 use Modules\Support\Prompts\QuestionPrompt;
+use Modules\Support\Tools\FindHelpArticles;
 use Modules\Users\Enums\Channel;
 
 /**
@@ -30,8 +31,9 @@ use Modules\Users\Enums\Channel;
  * the model wrote them. The transcript removes them from each text part, and a text part that had only a marker is
  * not in the parts. It reads the sources for the reader of the channel of the conversation, with one query for the
  * page: a slug that the reader cannot open is not a source. And it reads the help articles of each turn from the
- * stored prompt of the turn (TurnArticles::ofPrompt()): a slug that the turn did not retrieve is not a source. A
- * source of a stored turn has no section: the stored prompt does not have the rank of its chunks.
+ * stored prompt of the turn and from the stored results of its searches (TurnArticles::ofStored(), ADR 0042): a slug
+ * that the turn did not retrieve is not a source. A source of a stored turn has no section: the stored prompt does
+ * not have the rank of its chunks.
  *
  * @phpstan-type StoredRow object{id: string, role: string, content: string, steps: string, status: string, created_at: string}
  */
@@ -51,7 +53,7 @@ final class Transcript
         $sources = AnswerSources::readAll(
             array_map(fn (array $steps): string => implode("\n", array_column($steps, 'content')), $steps),
             $channel,
-            array_map(fn (int $index): TurnArticles => self::turnOf($rows, $index), array_keys($rows)),
+            array_map(fn (int $index): TurnArticles => self::turnOf($rows, $steps, $index), array_keys($rows)),
         );
 
         $messages = [];
@@ -84,18 +86,32 @@ final class Transcript
 
     /**
      * The help articles of the turn of an answer row: the articles in the block of its question, which is the row
-     * before it. A page of the transcript has an even number of rows, so it never has an answer without its question
-     * (SupportConversationStore::transcriptPage()). A row with no question before it has no article.
+     * before it, and the articles in the result of each search of its steps (FindHelpArticles). A page of the
+     * transcript has an even number of rows, so it never has an answer without its question
+     * (SupportConversationStore::transcriptPage()). A row with no question before it has only the articles of its
+     * searches.
      *
      * @param  list<StoredRow>  $rows
+     * @param  list<list<array<string, mixed>>>  $steps  the stored steps of each row
      */
-    private static function turnOf(array $rows, int $index): TurnArticles
+    private static function turnOf(array $rows, array $steps, int $index): TurnArticles
     {
-        $question = $rows[$index - 1] ?? null;
+        if ($rows[$index]->role === 'user') {
+            return TurnArticles::none();
+        }
 
-        return $rows[$index]->role === 'user' || $question?->role !== 'user'
-            ? TurnArticles::none()
-            : TurnArticles::ofPrompt((string) $question->content);
+        $question = $rows[$index - 1] ?? null;
+        $searchResults = [];
+
+        foreach ($steps[$index] as $step) {
+            foreach ($step['tool_calls'] ?? [] as $call) {
+                if (($call['name'] ?? null) === class_basename(FindHelpArticles::class) && is_string($call['result'] ?? null)) {
+                    $searchResults[] = $call['result'];
+                }
+            }
+        }
+
+        return TurnArticles::ofStored($question?->role === 'user' ? (string) $question->content : '', $searchResults);
     }
 
     /**

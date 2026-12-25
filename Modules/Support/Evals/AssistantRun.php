@@ -16,7 +16,7 @@ use Modules\Support\Actions\StreamAnswer;
 use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Data\AnswerData;
 use Modules\Support\Data\RetrievedHelpArticlesData;
-use Modules\Support\HelpArticles\TurnArticles;
+use Modules\Support\HelpArticles\TurnChunks;
 use Modules\Support\Prompts\QuestionPrompt;
 use Modules\Trips\Models\Trip;
 use Modules\Users\Enums\Channel;
@@ -33,13 +33,15 @@ use Throwable;
  * The cost of a run does not count these requests: one costs less than $0.000001.
  *
  * The answer has the sources for the reader of the channel (ADR 0035), from the help articles of its prompt (ADR
- * 0041): its text has no marker, as the user sees it. A timeout or an error of the AI provider is a result with the error. Each other exception goes to the caller.
+ * 0041) and of the searches of the model (ADR 0042): its text has no marker, as the user sees it. `turn` has the
+ * chunks of the run, so an eval can store the articles that the searches found. A timeout or an error of the AI provider is a result with the error. Each other exception goes to the caller.
  */
 final readonly class AssistantRun
 {
     private function __construct(
         public ?AnswerData $answer,
         public ?RetrievedHelpArticlesData $articles,
+        public ?TurnChunks $turn,
         public ?int $firstTextMs,
         public ?string $error,
     ) {}
@@ -56,7 +58,8 @@ final readonly class AssistantRun
 
         try {
             $articles = RetrieveHelpArticles::make()->handle($channel, $question);
-            $stream = StreamAnswer::make()->handle(QuestionPrompt::for($question, $askedAt, $state, $trip, $channel, $articles), $model, $user, channel: $channel);
+            $turn = TurnChunks::ofRetrieved($articles);
+            $stream = StreamAnswer::make()->handle(QuestionPrompt::for($question, $askedAt, $state, $trip, $channel, $articles), $model, $user, channel: $channel, turn: $turn);
 
             foreach ($stream as $event) {
                 if ($firstTextMs === null && $event instanceof TextDelta) {
@@ -70,21 +73,21 @@ final readonly class AssistantRun
                 throw $exception;
             }
 
-            return new self(null, null, null, $error->getMessage());
+            return new self(null, null, null, null, $error->getMessage());
         }
 
-        return new self(self::answerOf($stream, $channel, TurnArticles::ofRetrieved($articles)), $articles, $firstTextMs, null);
+        return new self(self::answerOf($stream, $channel, $turn), $articles, $turn, $firstTextMs, null);
     }
 
     /**
      * The answer of a stream that was read to its end. then() on such a stream runs at once, with the whole run.
      */
-    private static function answerOf(StreamableAgentResponse $stream, Channel $channel, TurnArticles $turn): AnswerData
+    private static function answerOf(StreamableAgentResponse $stream, Channel $channel, TurnChunks $turn): AnswerData
     {
         $answer = null;
 
         $stream->then(function (StreamedAgentResponse $response) use (&$answer, $channel, $turn): void {
-            $answer = AnswerData::fromAgentResponse($response, SupportAgent::MaxSteps, $channel, $turn);
+            $answer = AnswerData::fromAgentResponse($response, SupportAgent::MaxSteps, $channel, $turn->articles());
         });
 
         if (! $answer instanceof AnswerData) {

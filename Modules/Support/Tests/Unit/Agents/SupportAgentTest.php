@@ -3,6 +3,7 @@
 namespace Modules\Support\Tests\Unit\Agents;
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Collection;
 use Laravel\Ai\Agents\ConversationTitleAgent;
 use Laravel\Ai\Attributes\CacheInstructions;
 use Laravel\Ai\Attributes\CacheToolDefinitions;
@@ -13,10 +14,13 @@ use Laravel\Ai\Contracts\Tool;
 use Laravel\Ai\Enums\Lab;
 use Laravel\Ai\Gateway\StepResult;
 use Laravel\Ai\Gateway\TextGenerationOptions;
+use Laravel\Ai\Messages\AssistantMessage;
+use Laravel\Ai\Messages\ToolResultMessage;
 use Laravel\Ai\Messages\UserMessage;
 use Laravel\Ai\Models\ConversationMessage;
 use Laravel\Ai\PendingStep;
 use Laravel\Ai\Responses\Data\ToolCall;
+use Laravel\Ai\Responses\Data\ToolResult as ToolResultData;
 use Laravel\Ai\Streaming\Events\ToolResult;
 use Modules\Ai\Context\StepInstruction;
 use Modules\Ai\Middleware\AnswerOnTheLastStep;
@@ -30,11 +34,13 @@ use Modules\Support\Conversations\ContextLimit;
 use Modules\Support\Conversations\Conversation;
 use Modules\Support\Data\AnswerData;
 use Modules\Support\Enums\SupportTask;
+use Modules\Support\HelpArticles\TurnChunks;
 use Modules\Support\Models\ConversationSummary;
 use Modules\Support\Models\StoredConversation;
 use Modules\Support\Prompts\HelpArticlesBlock;
 use Modules\Support\Prompts\UserText;
 use Modules\Support\Tests\Support\MakesAnswers;
+use Modules\Support\Tools\FindHelpArticles;
 use Modules\Support\Tools\ListTrips;
 use Modules\Support\Tools\LookupPayments;
 use Modules\Support\Tools\LookupTrip;
@@ -44,6 +50,7 @@ use Modules\Users\Enums\Channel;
 use Modules\Users\Models\User;
 use PHPUnit\Framework\Attributes\Test;
 use ReflectionClass;
+use ReflectionProperty;
 use Tests\TestCase;
 
 class SupportAgentTest extends TestCase
@@ -115,10 +122,32 @@ class SupportAgentTest extends TestCase
     {
         $tools = [...(new SupportAgent(User::factory()->make()))->tools()];
 
-        $this->assertCount(3, $tools);
+        $this->assertCount(4, $tools);
         $this->assertInstanceOf(LookupTrip::class, $tools[0]);
         $this->assertInstanceOf(ListTrips::class, $tools[1]);
         $this->assertInstanceOf(LookupPayments::class, $tools[2]);
+        $this->assertInstanceOf(FindHelpArticles::class, $tools[3]);
+    }
+
+    /**
+     * The SDK can build the tools of an agent more than one time in a run. Each search tool must count in the same
+     * object, and the action must read that object after the run (ADR 0042).
+     */
+    #[Test]
+    public function each_search_tool_of_one_agent_gets_the_same_chunks_of_the_run(): void
+    {
+        $turn = TurnChunks::none();
+        $agent = new SupportAgent(User::factory()->make(), turn: $turn);
+        $withoutTurn = new SupportAgent(User::factory()->make());
+
+        $search = fn (SupportAgent $agent): object => array_values(array_filter([...$agent->tools()], fn (object $tool): bool => $tool instanceof FindHelpArticles))[0];
+        $turnOf = fn (object $tool): TurnChunks => (new ReflectionProperty($tool, 'turn'))->getValue($tool);
+
+        $this->assertSame($turn, $agent->turn());
+        $this->assertSame($turn, $turnOf($search($agent)));
+        $this->assertSame($turnOf($search($withoutTurn)), $turnOf($search($withoutTurn)));
+        $this->assertSame($withoutTurn->turn(), $turnOf($search($withoutTurn)));
+        $this->assertNotSame($turn, $withoutTurn->turn());
     }
 
     #[Test]
@@ -128,9 +157,9 @@ class SupportAgentTest extends TestCase
 
         foreach ([Channel::UserApp, Channel::DriverApp, Channel::AdminPanel] as $channel) {
             foreach (SupportTask::cases() as $task) {
-                $this->assertEquals(
-                    ToolSet::for($user, $channel, $task),
-                    [...(new SupportAgent($user, $channel, $task))->tools()],
+                $this->assertSame(
+                    array_map(class_basename(...), ToolSet::for($user, $channel, $task)),
+                    array_map(class_basename(...), [...(new SupportAgent($user, $channel, $task))->tools()]),
                     "{$channel->value}, {$task->value}",
                 );
             }
@@ -140,7 +169,9 @@ class SupportAgentTest extends TestCase
     #[Test]
     public function the_description_of_each_tool_of_the_user_app_names_the_other_tools(): void
     {
-        $tools = [...(new SupportAgent(User::factory()->make()))->tools()];
+        // The search tool is in each app, so its description names no tool of one app, and no tool names it: the
+        // part `tools-articles` of the instructions says when to search.
+        $tools = array_values(array_filter([...(new SupportAgent(User::factory()->make()))->tools()], fn (object $tool): bool => ! $tool instanceof FindHelpArticles));
         $names = array_map(class_basename(...), $tools);
 
         foreach ($tools as $tool) {
@@ -242,6 +273,35 @@ class SupportAgentTest extends TestCase
     }
 
     /**
+     * The result of a search of an earlier turn is one line with its slugs (ADR 0042), also in a kept turn: a new
+     * question gets its own block, and the model can search again. A result of a tool of the data stays whole in a
+     * kept turn. The result of a search of the current turn stays.
+     */
+    #[Test]
+    public function the_compaction_makes_a_search_result_of_an_earlier_turn_one_line_and_keeps_the_results_of_the_current_turn(): void
+    {
+        $found = "<help_articles>\n<help_article slug=\"when-the-driver-cancels\" title=\"When your driver cancels the trip\">\nThe cancellation costs you nothing.\n</help_article>\n</help_articles>";
+        $results = fn (string $prefix): ToolResultMessage => new ToolResultMessage(new Collection([
+            new ToolResultData("{$prefix}-1", 'LookupTrip', ['trip_id' => 280], 'Trip 280. Status: cancelled.'),
+            new ToolResultData("{$prefix}-2", 'FindHelpArticles', ['query' => 'My driver cancelled the trip. Do I pay?'], $found),
+        ]));
+        $calls = fn (string $prefix): AssistantMessage => new AssistantMessage('', new Collection([
+            new ToolCall("{$prefix}-1", 'LookupTrip', ['trip_id' => 280]),
+            new ToolCall("{$prefix}-2", 'FindHelpArticles', ['query' => 'My driver cancelled the trip. Do I pay?']),
+        ]));
+
+        $compacted = (new SupportAgent)->compaction()->compact([
+            new UserMessage('What happened to my last trip?'), $calls('a'), $results('a'), new AssistantMessage('It costs you nothing.'),
+            new UserMessage('And the one before it?'), $calls('b'), $results('b'),
+        ]);
+
+        $this->assertInstanceOf(ToolResultMessage::class, $compacted[2]);
+        $this->assertSame(['Trip 280. Status: cancelled.', 'Help articles of that search: when-the-driver-cancels.'], $compacted[2]->toolResults->map->result->all());
+        $this->assertInstanceOf(ToolResultMessage::class, $compacted[6]);
+        $this->assertSame(['Trip 280. Status: cancelled.', $found], $compacted[6]->toolResults->map->result->all());
+    }
+
+    /**
      * The settings of a compaction that a test can compare: each value of its constructor, without the function for
      * the prompt of an earlier turn. Two closures are never the same object.
      *
@@ -252,7 +312,7 @@ class SupportAgentTest extends TestCase
         $settings = [];
 
         foreach ((new ReflectionClass($compaction))->getProperties() as $property) {
-            if ($property->getName() !== 'earlierPrompt') {
+            if (! in_array($property->getName(), ['earlierPrompt', 'earlierResult'], true)) {
                 $settings[$property->getName()] = $property->getValue($compaction);
             }
         }
@@ -374,7 +434,7 @@ class SupportAgentTest extends TestCase
         $this->assertSame(['user-app'], $steps->pluck('channel')->unique()->values()->all());
         $this->assertSame(['answer'], $steps->pluck('task')->unique()->values()->all());
         $this->assertSame(SupportAgent::class, $steps[0]->agent);
-        $this->assertSame(['LookupTrip', 'ListTrips', 'LookupPayments'], $steps[0]->tools_offered);
+        $this->assertSame(['LookupTrip', 'ListTrips', 'LookupPayments', 'FindHelpArticles'], $steps[0]->tools_offered);
         $this->assertSame(['LookupTrip'], $steps[0]->tool_calls);
         $this->assertSame([], $steps[1]->tool_calls);
         $this->assertSame([5400, 180], [$steps[1]->input_tokens, $steps[1]->output_tokens]);
@@ -393,7 +453,7 @@ class SupportAgentTest extends TestCase
 
         $step = ContextStep::query()->sole();
         $this->assertSame(['driver-app', 'draft'], [$step->channel, $step->task]);
-        $this->assertSame(['LookupDrivenTrip', 'ListDrivenTrips', 'LookupDriverStatus', 'ListSupportRequests'], $step->tools_offered);
+        $this->assertSame(['LookupDrivenTrip', 'ListDrivenTrips', 'LookupDriverStatus', 'FindHelpArticles', 'ListSupportRequests'], $step->tools_offered);
     }
 
     #[Test]

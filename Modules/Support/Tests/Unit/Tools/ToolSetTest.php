@@ -6,6 +6,8 @@ use Laravel\Ai\Contracts\Tool;
 use Laravel\Ai\Providers\Tools\ToolSearch;
 use Laravel\Ai\Tools\ToolNameResolver;
 use Modules\Support\Enums\SupportTask;
+use Modules\Support\HelpArticles\TurnChunks;
+use Modules\Support\Tools\FindHelpArticles;
 use Modules\Support\Tools\ToolSet;
 use Modules\Users\Enums\Channel;
 use Modules\Users\Models\User;
@@ -38,10 +40,10 @@ class ToolSetTest extends TestCase
     public static function setsProvider(): array
     {
         return [
-            'User app, answer' => [Channel::UserApp, SupportTask::Answer, ['LookupTrip', 'ListTrips', 'LookupPayments']],
-            'Driver app, answer' => [Channel::DriverApp, SupportTask::Answer, ['LookupDrivenTrip', 'ListDrivenTrips', 'LookupDriverStatus']],
-            'User app, draft' => [Channel::UserApp, SupportTask::Draft, ['LookupTrip', 'ListTrips', 'LookupPayments', 'LookupRefunds', 'ListSupportRequests']],
-            'Driver app, draft' => [Channel::DriverApp, SupportTask::Draft, ['LookupDrivenTrip', 'ListDrivenTrips', 'LookupDriverStatus', 'ListSupportRequests']],
+            'User app, answer' => [Channel::UserApp, SupportTask::Answer, ['LookupTrip', 'ListTrips', 'LookupPayments', 'FindHelpArticles']],
+            'Driver app, answer' => [Channel::DriverApp, SupportTask::Answer, ['LookupDrivenTrip', 'ListDrivenTrips', 'LookupDriverStatus', 'FindHelpArticles']],
+            'User app, draft' => [Channel::UserApp, SupportTask::Draft, ['LookupTrip', 'ListTrips', 'LookupPayments', 'FindHelpArticles', 'LookupRefunds', 'ListSupportRequests']],
+            'Driver app, draft' => [Channel::DriverApp, SupportTask::Draft, ['LookupDrivenTrip', 'ListDrivenTrips', 'LookupDriverStatus', 'FindHelpArticles', 'ListSupportRequests']],
             'Admin panel, answer' => [Channel::AdminPanel, SupportTask::Answer, []],
             'Admin panel, draft' => [Channel::AdminPanel, SupportTask::Draft, []],
         ];
@@ -95,10 +97,45 @@ class ToolSetTest extends TestCase
         foreach ([Channel::UserApp, Channel::DriverApp] as $channel) {
             foreach (SupportTask::cases() as $task) {
                 foreach ($this->tools(ToolSet::for($user, $channel, $task)) as $tool) {
+                    if ($tool instanceof FindHelpArticles) {
+                        continue;
+                    }
+
                     $this->assertSame($user, (new ReflectionProperty($tool, 'user'))->getValue($tool), class_basename($tool));
                 }
             }
         }
+    }
+
+    /**
+     * The search tool reads no data of a user. Its access rule is the audience of the channel, so it is built for the
+     * channel of the set (ADR 0042), with the chunks of the run.
+     */
+    #[Test]
+    public function the_search_tool_is_built_for_the_channel_of_the_set_and_the_chunks_of_the_run(): void
+    {
+        $user = User::factory()->make();
+        $turn = TurnChunks::none();
+
+        foreach ([Channel::UserApp, Channel::DriverApp] as $channel) {
+            foreach (SupportTask::cases() as $task) {
+                $search = array_values(array_filter(ToolSet::for($user, $channel, $task, $turn), fn (object $tool): bool => $tool instanceof FindHelpArticles));
+
+                $this->assertCount(1, $search, "{$channel->value}, {$task->value}");
+                $this->assertSame($channel, (new ReflectionProperty($search[0], 'channel'))->getValue($search[0]));
+                $this->assertSame($turn, (new ReflectionProperty($search[0], 'turn'))->getValue($search[0]));
+            }
+        }
+    }
+
+    #[Test]
+    public function with_the_switch_off_no_set_has_the_search_tool(): void
+    {
+        config(['support.articles.tool.enabled' => false, 'support.tools.deferred_loading' => false]);
+        $user = User::factory()->make();
+
+        $this->assertSame(['LookupTrip', 'ListTrips', 'LookupPayments'], $this->names(ToolSet::for($user, Channel::UserApp, SupportTask::Answer)));
+        $this->assertSame(['LookupDrivenTrip', 'ListDrivenTrips', 'LookupDriverStatus', 'ListSupportRequests'], $this->names(ToolSet::for($user, Channel::DriverApp, SupportTask::Draft)));
     }
 
     #[Test]
@@ -110,14 +147,14 @@ class ToolSetTest extends TestCase
         $riderDraft = ToolSet::for($user, Channel::UserApp, SupportTask::Draft);
         $driverDraft = ToolSet::for($user, Channel::DriverApp, SupportTask::Draft);
 
-        $this->assertCount(4, $riderDraft);
-        $this->assertInstanceOf(ToolSearch::class, $riderDraft[3]);
-        $this->assertSame(['LookupRefunds', 'ListSupportRequests'], $this->names($riderDraft[3]->tools));
-        $this->assertSame(['LookupTrip', 'ListTrips', 'LookupPayments', 'LookupRefunds', 'ListSupportRequests'], $this->names($riderDraft));
+        $this->assertCount(5, $riderDraft);
+        $this->assertInstanceOf(ToolSearch::class, $riderDraft[4]);
+        $this->assertSame(['LookupRefunds', 'ListSupportRequests'], $this->names($riderDraft[4]->tools));
+        $this->assertSame(['LookupTrip', 'ListTrips', 'LookupPayments', 'FindHelpArticles', 'LookupRefunds', 'ListSupportRequests'], $this->names($riderDraft));
 
-        $this->assertCount(4, $driverDraft);
-        $this->assertInstanceOf(ToolSearch::class, $driverDraft[3]);
-        $this->assertSame(['ListSupportRequests'], $this->names($driverDraft[3]->tools));
+        $this->assertCount(5, $driverDraft);
+        $this->assertInstanceOf(ToolSearch::class, $driverDraft[4]);
+        $this->assertSame(['ListSupportRequests'], $this->names($driverDraft[4]->tools));
     }
 
     /**

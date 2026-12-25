@@ -36,15 +36,23 @@ use Modules\Users\Enums\Channel;
  *
  * The estimate of the tokens is the estimate of the context limit (ContextEstimate), with the ratio of a text. It
  * is above the real count, so a block at the maximum is below it in real tokens.
+ *
+ * The search tool of the assistant (FindHelpArticles, ADR 0042) calls this action too, with the query of the model
+ * and its own limit. So a search of the model has the access rule, the minimum similarity, the maximum of tokens,
+ * and the result of a failed search of the block. With a limit from the caller, the switch of the block
+ * (`support.articles.context.limit` 0) does not apply.
  */
 class RetrieveHelpArticles
 {
     use AsFake,
         AsObject;
 
-    public function handle(Channel $channel, string $text): RetrievedHelpArticlesData
+    /**
+     * @param  ?int  $limit  the most chunks; null for the limit of the block
+     */
+    public function handle(Channel $channel, string $text, ?int $limit = null): RetrievedHelpArticlesData
     {
-        $limit = self::limit();
+        $limit = max(0, $limit ?? self::limit());
 
         if ($limit === 0) {
             return RetrievedHelpArticlesData::without(RetrievalStatus::Off);

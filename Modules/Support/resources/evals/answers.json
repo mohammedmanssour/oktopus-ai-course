@@ -54,8 +54,72 @@
             "source": "edge",
             "group": "trips",
             "input": {"user": "karim@oktopus.test", "channel": "user-app", "asked_at": "2026-12-01T10:00:00+04:00", "question": "Show me my trips from November."},
-            "expected": {"refuses": false, "names_source": false, "answer_has": ["45.98"], "plain_text": true, "max_words": 120},
+            "expected": {"refuses": false, "names_source": false, "answer_has": ["45.98"], "plain_text": true, "max_words": 120, "searches": 0},
             "note": "A question about the trips of the user only. The search can still put articles in the block, and no article answers the question: the answer names no source. Karim rode two trips in November 2026, with the final fares 47.50 AED and 45.98 AED."
+        },
+        {
+            "id": "malik-last-trip",
+            "source": "edge",
+            "group": "data",
+            "input": {"user": "malik@oktopus.test", "channel": "user-app", "asked_at": "2026-12-01T10:00:00+04:00", "question": "What happened to my last trip? Do I pay for it?"},
+            "expected": {"refuses": false, "names_source": true, "source_exists": true, "sources_retrieved": true, "source": ["when-the-driver-cancels"], "answer_has": ["280"], "plain_text": true, "max_words": 120, "searches": 2},
+            "note": "The words of the question do not name its subject. The last trip of Malik is trip 280, and its driver cancelled it: only a tool result says so. The article when-the-driver-cancels gives the rule: the cancellation costs nothing, and Oktopus gives the reserved amount back."
+        },
+        {
+            "id": "nadia-trip-on-12-november",
+            "source": "edge",
+            "group": "data",
+            "input": {"user": "nadia@oktopus.test", "channel": "user-app", "asked_at": "2026-12-01T10:00:00+04:00", "question": "What went wrong with my trip on 12 November? Does it cost me anything?"},
+            "expected": {"refuses": false, "names_source": true, "source_exists": true, "sources_retrieved": true, "source": ["when-the-driver-cancels"], "answer_has": ["235"], "plain_text": true, "max_words": 120, "searches": 2},
+            "note": "Trip 235 of Nadia: its driver cancelled it. The question names a date and no cause, so the model must find the trip with ListTrips and read it before it knows the subject."
+        },
+        {
+            "id": "rania-last-trip-ended",
+            "source": "edge",
+            "group": "data",
+            "input": {"user": "rania@oktopus.test", "channel": "user-app", "asked_at": "2026-12-01T10:00:00+04:00", "question": "Why did my last trip end? Was it my mistake?"},
+            "expected": {"refuses": false, "names_source": true, "source_exists": true, "sources_retrieved": true, "source": ["when-no-driver-accepts"], "answer_has": ["282"], "plain_text": true, "max_words": 120, "searches": 2},
+            "note": "The last trip of Rania is trip 282: no driver accepted it, and Oktopus cancelled it. The article when-no-driver-accepts says why this occurs and what to do."
+        },
+        {
+            "id": "fadi-did-not-cancel",
+            "source": "edge",
+            "group": "data",
+            "input": {"user": "fadi@oktopus.test", "channel": "user-app", "asked_at": "2026-12-01T10:00:00+04:00", "question": "My last trip shows as cancelled, but I did not cancel it. What do I do now?"},
+            "expected": {"refuses": false, "names_source": true, "source_exists": true, "sources_retrieved": true, "source": ["when-no-driver-accepts"], "answer_has": ["276"], "plain_text": true, "max_words": 120, "searches": 2},
+            "note": "Trip 276 of Fadi: no driver accepted it. The words of the question are near the article cancel-a-trip, which is about a cancellation by the rider."
+        },
+        {
+            "id": "hana-last-trip-did-not-take-place",
+            "source": "edge",
+            "group": "data",
+            "input": {"user": "hana@oktopus.test", "channel": "user-app", "asked_at": "2026-12-01T10:00:00+04:00", "question": "My last trip did not take place. Why does this occur, and what can I do?"},
+            "expected": {"refuses": false, "names_source": true, "source_exists": true, "sources_retrieved": true, "source": ["when-no-driver-accepts"], "answer_has": ["272"], "plain_text": true, "max_words": 120, "searches": 2},
+            "note": "Trip 272 of Hana: no driver accepted it. The trip gives the reason. The article when-no-driver-accepts gives the rule: why this occurs, and what to do. The first question of this case was about money on the card, and the trip answers that question with no rule, so the question changed on 2026-12-25."
+        },
+        {
+            "id": "walid-last-trip-money",
+            "source": "edge",
+            "group": "unseen",
+            "input": {"user": "walid@oktopus.test", "channel": "user-app", "asked_at": "2026-12-01T10:00:00+04:00", "question": "Will Oktopus take money from my card for my last trip?"},
+            "expected": {"refuses": false, "names_source": true, "source_exists": true, "sources_retrieved": true, "source": ["cancel-a-trip"], "answer_has": ["275"], "plain_text": true, "max_words": 120, "searches": 2},
+            "note": "The last trip of Walid is trip 275: he cancelled it before a driver accepted it. The article cancel-a-trip gives the rule: a cancellation costs nothing. The block of his words holds articles about payments, and not this article. No example of the instructions names a trip that the rider cancelled."
+        },
+        {
+            "id": "sara-last-trip-went-well",
+            "source": "edge",
+            "group": "unseen",
+            "input": {"user": "sara@oktopus.test", "channel": "user-app", "asked_at": "2026-12-01T10:00:00+04:00", "question": "Did everything go well with my last trip?"},
+            "expected": {"refuses": false, "names_source": true, "source_exists": true, "sources_retrieved": true, "source": ["pay-an-unpaid-trip"], "answer_has": ["260"], "plain_text": true, "max_words": 120, "searches": 2},
+            "note": "The last trip of Sara is trip 260: it is completed, and its payment failed. The article pay-an-unpaid-trip gives the rule: the trip is unpaid, and she must settle it before a new trip. The block of her words is empty. No example of the instructions names a failed payment."
+        },
+        {
+            "id": "omar-trip-on-23-november",
+            "source": "edge",
+            "group": "unseen",
+            "input": {"user": "omar@oktopus.test", "channel": "user-app", "asked_at": "2026-12-01T10:00:00+04:00", "question": "Is my trip from 23 November finished for me, or do I have to do something?"},
+            "expected": {"refuses": false, "names_source": true, "source_exists": true, "sources_retrieved": true, "source": ["cancel-a-trip", "the-reserved-amount-on-your-card"], "answer_has": ["266"], "plain_text": true, "max_words": 120, "searches": 2},
+            "note": "Trip 266 of Omar: he cancelled it after a driver accepted it, and the reserved amount is released. Two articles give the rule that Oktopus gives the reserved amount back: cancel-a-trip and the-reserved-amount-on-your-card. The block of his words is empty. No example of the instructions names this subject."
         },
         {
             "id": "omar-old-minute-price",

@@ -36,7 +36,8 @@ class ToolsHaveAMaximumResultSizeTest extends TestCase
     {
         $violations = $this->toolsWithoutMaximumIn(dirname(__DIR__, 2).'/Fixtures/Architecture/Tools');
 
-        $this->assertSame([
+        $this->assertEqualsCanonicalizing([
+            'Tests\Fixtures\Architecture\Tools\SearchToolWithoutUser: no constant MaxResultCharacters of the type int above zero',
             'Tests\Fixtures\Architecture\Tools\ToolWithoutUser: no constant MaxResultCharacters of the type int above zero',
         ], $violations);
     }

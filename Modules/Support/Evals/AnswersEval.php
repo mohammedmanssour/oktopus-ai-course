@@ -14,6 +14,7 @@ use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Data\AnswerData;
 use Modules\Support\Data\RetrievedHelpArticlesData;
 use Modules\Support\Data\ToolCallData;
+use Modules\Support\HelpArticles\TurnChunks;
 
 /**
  * Measures the answers from the help articles (ADR 0035): does the answer name a source, does each named source exist
@@ -35,6 +36,8 @@ use Modules\Support\Data\ToolCallData;
  * - `source`: the accepted articles. The case passes when the answer names one of them or more. A question that two
  *   articles answer accepts the two.
  * - `answer_has`, `plain_text`, `max_words`, and `steps` are the checks of the eval `assistant`.
+ * - `searches`: the most calls of the search tool of the help articles (FindHelpArticles, ADR 0042) in the run of the
+ *   case. 0 for a question about the trips of the user only: a search is one more step, and each step costs.
  *
  * A case with a `question_id` reads its question from the question set of the eval `retrieval`: the text, the app, the
  * group, and the accepted articles, which become the field `source`. So one question has one text and one label, in
@@ -43,8 +46,14 @@ use Modules\Support\Data\ToolCallData;
  * words: a refusal is one short sentence. A case whose question is about the trips of the user only has its own
  * `channel`, `question`, and `group`.
  *
- * The run stores the slugs of the block of each case next to the sources, so a failure shows its cause: the search did
- * not find the article, or the model got it and did not name it.
+ * A case of the group `data` also has its own question. The words of its question do not name its subject: the
+ * subject is in a trip of the demo user, and only a tool result gives it. One help article gives the rule for that
+ * subject, and the case has it in `source`. The search before the prompt uses the words of the question, so it does
+ * not find that article.
+ *
+ * The run stores the slugs of the block of each case next to the sources, and the slugs of the articles that the
+ * searches of the model found. So a failure shows its cause: no search found the article, or the model got it and did
+ * not name it.
  *
  * Each check is code. No check reads whether the answer agrees with its article: Module 24 adds a judge for that.
  */
@@ -53,7 +62,10 @@ final class AnswersEval implements AgentEval
     public const string DatasetPath = 'resources/evals/answers.json';
 
     /** @var list<string> */
-    public const array Fields = ['refuses', 'names_source', 'source_exists', 'sources_retrieved', 'source', 'answer_has', 'plain_text', 'max_words', 'steps'];
+    public const array Fields = ['refuses', 'names_source', 'source_exists', 'sources_retrieved', 'source', 'answer_has', 'plain_text', 'max_words', 'steps', 'searches'];
+
+    /** The name of the search tool of the help articles, as a tool call names it. */
+    public const string SearchTool = 'FindHelpArticles';
 
     public function name(): string
     {
@@ -132,7 +144,7 @@ final class AnswersEval implements AgentEval
 
         $run = AssistantRun::of($user, $channel, (string) $case->input['question'], AssistantEval::askedAt($case, $user), $trip, $model);
 
-        if ($run->answer === null || $run->articles === null) {
+        if ($run->answer === null || $run->articles === null || $run->turn === null) {
             return CaseResult::error($case->id, (string) $run->error);
         }
 
@@ -140,7 +152,7 @@ final class AnswersEval implements AgentEval
 
         return CaseResult::scored(
             $case->id,
-            self::actual($answer, $run->articles),
+            self::actual($answer, $run->articles, $run->turn),
             $this->checks($case, $answer),
             $answer->meta->input_tokens,
             $answer->meta->output_tokens,
@@ -178,6 +190,7 @@ final class AnswersEval implements AgentEval
                 'plain_text' => Check::plainText($field, $answer->text),
                 'max_words' => Check::maxWords($field, (int) $expected, $answer->text),
                 'steps' => Check::atMost($field, (int) $expected, $answer->meta->steps),
+                'searches' => Check::atMost($field, (int) $expected, self::searches($answer)),
             };
         }
 
@@ -187,11 +200,12 @@ final class AnswersEval implements AgentEval
     /**
      * What the model did, as the run stores it: the text without the markers, whether it is a refusal, the sources
      * that the app shows, each slug that the answer names, the unknown and the unretrieved slugs, the slugs of the
-     * block, the tool calls, and the steps.
+     * block, the tool calls, the steps, the count of the searches, and the slugs of the articles that the searches
+     * found.
      *
      * @return array<string, mixed>
      */
-    private static function actual(AnswerData $answer, RetrievedHelpArticlesData $articles): array
+    private static function actual(AnswerData $answer, RetrievedHelpArticlesData $articles, TurnChunks $turn): array
     {
         return [
             'text' => $answer->text,
@@ -203,6 +217,16 @@ final class AnswersEval implements AgentEval
             'help_articles' => $articles->slugs(),
             'tool_calls' => array_map(fn (ToolCallData $toolCall): array => $toolCall->toArray(), $answer->tool_calls),
             'steps' => $answer->meta->steps,
+            'searches' => self::searches($answer),
+            'found_articles' => $turn->foundSlugs(),
         ];
+    }
+
+    /**
+     * The calls of the search tool of the help articles in the run of an answer.
+     */
+    public static function searches(AnswerData $answer): int
+    {
+        return count(array_filter($answer->tool_calls, fn (ToolCallData $toolCall): bool => $toolCall->name === self::SearchTool));
     }
 }

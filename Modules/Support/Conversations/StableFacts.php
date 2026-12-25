@@ -33,6 +33,8 @@ final class StableFacts
         // An admin adds a refund, and a support request changes its status.
         'LookupRefunds' => false,
         'ListSupportRequests' => false,
+        // An admin changes a help article. A rule of an old search is not a fact that a note can keep (ADR 0041).
+        'FindHelpArticles' => false,
     ];
 
     /**

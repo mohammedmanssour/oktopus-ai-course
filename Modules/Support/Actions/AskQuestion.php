@@ -6,6 +6,7 @@ use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
 use Modules\Support\Data\AskedQuestionData;
 use Modules\Support\Data\QuestionData;
+use Modules\Support\HelpArticles\TurnChunks;
 use Modules\Users\Models\User;
 
 /**
@@ -14,7 +15,8 @@ use Modules\Users\Models\User;
  *
  * PrepareQuestion runs the checks first: the trip of the user and the budget. A question that fails a check gets
  * no request to the AI provider. It also retrieves the help articles of the question, and the prompt holds them.
- * The answer shows a source only from these articles (ADR 0041).
+ * The answer shows a source only from these articles and from the articles that a search of the model found (ADR
+ * 0041 and ADR 0042).
  * The agent runs for this user: its tools read the trips of this user and no other.
  *
  * The action records no usage: the agent counts its tokens for this user, and RecordStepTokenUsage adds each step
@@ -31,9 +33,11 @@ class AskQuestion
     {
         $prepared = PrepareQuestion::make()->handle($user, $question);
 
-        $answer = AnswerQuestion::make()->handle($prepared->prompt, user: $user, tokenUser: $user, articles: $prepared->articles);
+        $turn = TurnChunks::ofRetrieved($prepared->articles);
 
-        LogAnswer::make()->handle($user, $answer, $prepared->articles);
+        $answer = AnswerQuestion::make()->handle($prepared->prompt, user: $user, tokenUser: $user, turn: $turn);
+
+        LogAnswer::make()->handle($user, $answer, $prepared->articles, $turn);
 
         return AskedQuestionData::fromArray([
             'answer' => $answer,

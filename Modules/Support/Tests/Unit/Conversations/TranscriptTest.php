@@ -9,6 +9,7 @@ use Modules\Support\Conversations\Transcript;
 use Modules\Support\Data\UserStateData;
 use Modules\Support\Enums\HelpArticleAudience;
 use Modules\Support\Models\HelpArticle;
+use Modules\Support\Prompts\HelpArticlesBlock;
 use Modules\Support\Prompts\QuestionPrompt;
 use Modules\Support\Tests\Support\MakesHelpArticles;
 use Modules\Users\Enums\Channel;
@@ -99,6 +100,33 @@ class TranscriptTest extends TestCase
         $this->assertSame(['pay-an-unpaid-trip'], array_column($messages[1]['metadata']['sources'], 'slug'));
         $this->assertSame(['payment-methods'], array_column($messages[3]['metadata']['sources'], 'slug'));
         $this->assertSame([], $messages[5]['metadata']['sources']);
+    }
+
+    /**
+     * A source can come from a search of the model (FindHelpArticles, ADR 0042). The stored steps of the answer have
+     * the result of each search, so the transcript shows the source again. A result of a different tool that holds a
+     * block gives no article.
+     */
+    #[Test]
+    public function a_source_from_a_search_result_of_the_turn_is_shown_and_a_source_from_neither_place_is_not(): void
+    {
+        HelpArticle::factory()->forAudience(HelpArticleAudience::Rider)->create(['slug' => 'when-the-driver-cancels', 'title' => 'When your driver cancels the trip']);
+        HelpArticle::factory()->forAudience(HelpArticleAudience::Rider)->create(['slug' => 'payment-methods', 'title' => 'Add a card']);
+        HelpArticle::factory()->forAudience(HelpArticleAudience::Rider)->create(['slug' => 'cancel-a-trip', 'title' => 'Cancel a trip']);
+        $found = fn (string $slug): string => (string) HelpArticlesBlock::for($this->retrieved([$slug => 'A part of the article.']));
+
+        $messages = Transcript::messages([
+            $this->question('What happened to my last trip?', ['payment-methods']),
+            $this->row('assistant', '', steps: [
+                $this->step(toolCalls: [
+                    ['id' => 'call-1', 'name' => 'LookupTrip', 'arguments' => ['trip_id' => 280], 'result' => $found('cancel-a-trip')],
+                    ['id' => 'call-2', 'name' => 'FindHelpArticles', 'arguments' => ['query' => 'My driver cancelled the trip. Do I pay?'], 'result' => $found('when-the-driver-cancels')],
+                ]),
+                $this->step("It costs you nothing.\n[SOURCE: when-the-driver-cancels]\n[SOURCE: cancel-a-trip]"),
+            ]),
+        ], Channel::UserApp);
+
+        $this->assertSame([['slug' => 'when-the-driver-cancels', 'title' => 'When your driver cancels the trip', 'section' => null]], $messages[1]['metadata']['sources']);
     }
 
     #[Test]

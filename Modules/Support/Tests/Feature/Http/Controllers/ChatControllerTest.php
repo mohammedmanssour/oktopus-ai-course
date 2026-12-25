@@ -488,7 +488,7 @@ class ChatControllerTest extends TestCase
         SupportAgent::assertPrompted(fn (AgentPrompt $prompt): bool => str_contains($prompt->prompt, "App: the driver app.\nRole of the user: driver.")
             && str_contains($prompt->prompt, 'Read it with the LookupDrivenTrip tool before you answer.')
             && $prompt->agent instanceof SupportAgent
-            && array_map(class_basename(...), [...$prompt->agent->tools()]) === ['LookupDrivenTrip', 'ListDrivenTrips', 'LookupDriverStatus']);
+            && array_map(class_basename(...), [...$prompt->agent->tools()]) === ['LookupDrivenTrip', 'ListDrivenTrips', 'LookupDriverStatus', 'FindHelpArticles']);
     }
 
     #[Test]
