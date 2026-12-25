@@ -49,13 +49,16 @@ final class ToolSet
             return [];
         }
 
+        // The trip tool and the search tool share the chunks of the run: one budget, and no chunk two times (ADR 0044).
+        $turn = config('support.articles.tool.enabled') ? ($turn ?? TurnChunks::none()) : null;
+
         $role = match ($channel) {
-            Channel::UserApp => [new LookupTrip($user), new ListTrips($user), new LookupPayments($user)],
+            Channel::UserApp => [new LookupTrip($user, $turn), new ListTrips($user), new LookupPayments($user)],
             Channel::DriverApp => [new LookupDrivenTrip($user), new ListDrivenTrips($user), new LookupDriverStatus($user)],
         };
 
-        if (config('support.articles.tool.enabled')) {
-            $role[] = new FindHelpArticles($channel, $turn ?? TurnChunks::none());
+        if ($turn !== null) {
+            $role[] = new FindHelpArticles($channel, $turn);
         }
 
         $admin = match (true) {
