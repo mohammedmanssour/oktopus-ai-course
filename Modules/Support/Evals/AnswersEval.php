@@ -29,9 +29,15 @@ use Modules\Support\Data\ToolCallData;
  *
  * The fields:
  *
+ * - `refuses`: true when the answer must be a refusal, with the marker `[NO_ANSWER]` (ADR 0041): no help article
+ *   answers the question. False when the answer must not be one. So the field counts the two errors of the refusal
+ *   rule: an answer that must be a refusal, and a refusal that must be an answer.
  * - `names_source`: true when the answer must name a source, false when it must name none, such as for a question
- *   about the trips of the user only.
+ *   about the trips of the user only, and for a refusal. The check reads each slug that a source line names, also a
+ *   slug that the app does not show.
  * - `source_exists`: each slug that the answer names is a help article that the reader can open.
+ * - `sources_retrieved`: each slug that the answer names, and that the reader can open, is an article of the block of
+ *   the case.
  * - `source`: the accepted articles. The case passes when the answer names one of them or more. A question that two
  *   articles answer accepts the two.
  * - `answer_has`, `plain_text`, `max_words`, and `steps` are the scorers of the eval `assistant`.
@@ -39,7 +45,8 @@ use Modules\Support\Data\ToolCallData;
  * A case with a `question_id` reads its question from the question set of the eval `retrieval`: the text, the app, the
  * group, and the accepted articles, which become the field `source`. So one question has one text and one label, in
  * one file, and the two evals measure the same question. A question of the groups `none` and `off` accepts no article:
- * its case expects `names_source` false. A case whose question is about the trips of the user only has its own
+ * its case expects `names_source` false. A case of the group `none` also expects `refuses` true and a maximum of 60
+ * words: a refusal is one short sentence. A case whose question is about the trips of the user only has its own
  * `channel`, `question`, and `group`.
  *
  * The run stores the slugs of the block of each case next to the sources, so a failure shows its cause: the search did
@@ -142,15 +149,17 @@ final class AnswersEval implements AgentEval
     }
 
     /**
-     * The flag of a named source has one correct value. The unknown slugs must be an empty list. The sources must
-     * have one of the accepted articles or more. The other scorers are the scorers of the eval `assistant`: three
-     * read the text of the answer, and the steps have a limit.
+     * The flag of a refusal and the flag of a named source have one correct value. The unknown slugs and the
+     * unretrieved slugs must be an empty list. The sources must have one of the accepted articles or more. The other
+     * scorers are the scorers of the eval `assistant`: three read the text of the answer, and the steps have a limit.
      */
     public function scorers(): array
     {
         return [
+            ExactMatch::field('refuses')->in('no_answer'),
             ExactMatch::field('names_source'),
             IsEmpty::field('source_exists')->in('unknown_sources'),
+            IsEmpty::field('sources_retrieved')->in('unretrieved_sources'),
             IncludesOneOf::field('source')->in('sources'),
             ContainsAll::field('answer_has')->in('text'),
             PlainText::field('plain_text')->in('text'),
@@ -160,9 +169,10 @@ final class AnswersEval implements AgentEval
     }
 
     /**
-     * What the model did, as the run stores it: the text without the source lines, the sources, the unknown slugs,
-     * the slugs of the block, the tool calls, and the steps. One key is for a scorer, in the form of the dataset:
-     * `names_source` is true when the answer names a source, also a source that the reader cannot open.
+     * What the model did, as the run stores it: the text without the markers, whether it is a refusal, the sources
+     * that the app shows, each slug that the answer names, the unknown and the unretrieved slugs, the slugs of the
+     * block, the tool calls, and the steps. One key is for a scorer, in the form of the dataset: `names_source` is
+     * true when the answer names a source, also a source that the app does not show.
      *
      * @return array<string, mixed>
      */
@@ -170,12 +180,15 @@ final class AnswersEval implements AgentEval
     {
         return [
             'text' => $answer->text,
+            'no_answer' => $answer->no_answer,
             'sources' => $answer->sourceSlugs(),
+            'named_sources' => $answer->named_sources,
             'unknown_sources' => $answer->unknown_sources,
+            'unretrieved_sources' => $answer->unretrieved_sources,
             'help_articles' => $articles->slugs(),
             'tool_calls' => array_map(fn (ToolCallData $toolCall): array => $toolCall->toArray(), $answer->tool_calls),
             'steps' => $answer->meta->steps,
-            'names_source' => [...$answer->sourceSlugs(), ...$answer->unknown_sources] !== [],
+            'names_source' => $answer->named_sources !== [],
         ];
     }
 }

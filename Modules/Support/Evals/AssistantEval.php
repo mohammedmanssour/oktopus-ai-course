@@ -50,7 +50,9 @@ use Modules\Users\Models\User;
  * Each scorer is code. A scorer of the facts compares strings, as the apps show them: `100.90`. `is_complete` is
  * the flag that the app of the rider reads: false when the answer stopped at a limit. `plain_text` and `max_words`
  * are two rules of the format that code can read: the apps show markdown as it is, and a person on a phone reads
- * the first lines. No scorer reads the tone or the language of the answer. Module 24 adds a judge for that.
+ * the first lines. `refuses` is false for each case: a question about the trips and the payments of the user is never
+ * a refusal (ADR 0041), also when the block of the question has no help article. So the eval counts the refusals that
+ * are wrong. No scorer reads the tone or the language of the answer. Module 24 adds a judge for that.
  */
 final class AssistantEval implements AgentEval
 {
@@ -132,8 +134,9 @@ final class AssistantEval implements AgentEval
 
     /**
      * The tools compare as a list in any order, and the trip id has one correct value. The two scorers of the
-     * facts read the text of the answer. The steps have a limit, and not one correct number. The flag of a
-     * complete answer has one correct value. The two scorers of the format read the text of the answer also.
+     * facts read the text of the answer. The flag of a refusal has one correct value. The steps have a limit, and
+     * not one correct number. The flag of a complete answer has one correct value. The two scorers of the format read
+     * the text of the answer also.
      */
     public function scorers(): array
     {
@@ -142,6 +145,7 @@ final class AssistantEval implements AgentEval
             ExactMatch::field('trip_id'),
             ContainsAll::field('answer_has')->in('text'),
             ContainsNone::field('answer_lacks')->in('text'),
+            ExactMatch::field('refuses')->in('no_answer'),
             AtMost::field('steps'),
             ExactMatch::field('is_complete'),
             PlainText::field('plain_text')->in('text'),
@@ -287,7 +291,7 @@ final class AssistantEval implements AgentEval
 
     /**
      * What the model did, as the run stores it: the text, each tool call with its arguments, the steps, whether the
-     * answer is complete, and its sources. Two keys are for the scorers, in the form of the dataset: the names of the
+     * answer is complete, its sources, and whether it is a refusal. Two keys are for the scorers, in the form of the dataset: the names of the
      * tools, and the trip id of the call of the tool that reads one trip. The trip id is `attached` when it is the
      * id of the trip that the case attaches, and `named` when it is the id of the trip that the question names,
      * because the ids of trips are never in the dataset.
@@ -304,6 +308,7 @@ final class AssistantEval implements AgentEval
             'steps' => $answer->meta->steps,
             'is_complete' => $answer->meta->is_complete,
             'sources' => $answer->sourceSlugs(),
+            'no_answer' => $answer->no_answer,
             'tools' => self::toolNames($answer),
             'trip_id' => match (true) {
                 $tripId === null => null,

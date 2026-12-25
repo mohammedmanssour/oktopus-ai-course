@@ -10,6 +10,7 @@ use Modules\Support\Data\UserStateData;
 use Modules\Support\Enums\HelpArticleAudience;
 use Modules\Support\Models\HelpArticle;
 use Modules\Support\Prompts\QuestionPrompt;
+use Modules\Support\Tests\Support\MakesHelpArticles;
 use Modules\Users\Enums\Channel;
 use Modules\Users\Enums\Role;
 use PHPUnit\Framework\Attributes\Test;
@@ -20,7 +21,8 @@ use Tests\TestCase;
  */
 class TranscriptTest extends TestCase
 {
-    use RefreshDatabase;
+    use MakesHelpArticles,
+        RefreshDatabase;
 
     #[Test]
     public function the_question_is_the_text_of_the_user_with_no_task_line_and_no_tag(): void
@@ -62,25 +64,102 @@ class TranscriptTest extends TestCase
         HelpArticle::factory()->forAudience(HelpArticleAudience::Admin)->create(['slug' => 'unpaid-trip-policy']);
 
         $messages = Transcript::messages([
+            $this->question('How do I pay it?', ['pay-an-unpaid-trip']),
             $this->row('assistant', '', steps: [$this->step("Open the trip, and tap Pay.\n[SOURCE: pay-an-unpaid-trip]\n[SOURCE: unpaid-trip-policy]")]),
+            $this->question('And then?', ['pay-an-unpaid-trip']),
             $this->row('assistant', '', steps: [$this->step('[SOURCE: pay-an-unpaid-trip]')]),
         ], Channel::UserApp);
 
-        $this->assertSame([['type' => 'step-start'], ['type' => 'text', 'text' => 'Open the trip, and tap Pay.', 'state' => 'done']], $messages[0]['parts']);
-        $this->assertSame([['slug' => 'pay-an-unpaid-trip', 'title' => 'Settle an unpaid trip']], $messages[0]['metadata']['sources']);
-        $this->assertSame([['type' => 'step-start']], $messages[1]['parts']);
+        $this->assertSame('How do I pay it?', $messages[0]['parts'][0]['text']);
+        $this->assertSame([['type' => 'step-start'], ['type' => 'text', 'text' => 'Open the trip, and tap Pay.', 'state' => 'done']], $messages[1]['parts']);
+        $this->assertSame([['slug' => 'pay-an-unpaid-trip', 'title' => 'Settle an unpaid trip', 'section' => null]], $messages[1]['metadata']['sources']);
+        $this->assertFalse($messages[1]['metadata']['noAnswer']);
+        $this->assertSame([['type' => 'step-start']], $messages[3]['parts']);
+    }
+
+    /**
+     * The stored prompt of a turn is the record of what the model got (ADR 0028). The transcript shows a source only
+     * when the block of that prompt has the article (ADR 0041): the article of a different turn is not a source.
+     */
+    #[Test]
+    public function a_source_is_shown_only_when_the_stored_prompt_of_its_turn_has_the_article(): void
+    {
+        HelpArticle::factory()->forAudience(HelpArticleAudience::Rider)->create(['slug' => 'pay-an-unpaid-trip', 'title' => 'Settle an unpaid trip']);
+        HelpArticle::factory()->forAudience(HelpArticleAudience::Rider)->create(['slug' => 'payment-methods', 'title' => 'Add a card']);
+
+        $messages = Transcript::messages([
+            $this->question('How do I pay it?', ['pay-an-unpaid-trip']),
+            $this->row('assistant', '', steps: [$this->step("Tap Pay.\n[SOURCE: pay-an-unpaid-trip]")]),
+            $this->question('Which cards?', ['payment-methods']),
+            $this->row('assistant', '', steps: [$this->step("Each card.\n[SOURCE: pay-an-unpaid-trip]\n[SOURCE: payment-methods]")]),
+            $this->question('Thanks', []),
+            $this->row('assistant', '', steps: [$this->step("You are welcome.\n[SOURCE: payment-methods]")]),
+        ], Channel::UserApp);
+
+        $this->assertSame(['pay-an-unpaid-trip'], array_column($messages[1]['metadata']['sources'], 'slug'));
+        $this->assertSame(['payment-methods'], array_column($messages[3]['metadata']['sources'], 'slug'));
+        $this->assertSame([], $messages[5]['metadata']['sources']);
+    }
+
+    #[Test]
+    public function an_answer_with_no_question_before_it_shows_no_source(): void
+    {
+        HelpArticle::factory()->forAudience(HelpArticleAudience::Rider)->create(['slug' => 'pay-an-unpaid-trip']);
+
+        [$message] = Transcript::messages([$this->row('assistant', '', steps: [$this->step("Tap Pay.\n[SOURCE: pay-an-unpaid-trip]")])], Channel::UserApp);
+
+        $this->assertSame([], $message['metadata']['sources']);
+    }
+
+    /**
+     * A stored refusal has its marker, as the model wrote it. The transcript removes it, sets the flag, and shows no
+     * source, also when the stored answer names an article of its turn.
+     */
+    #[Test]
+    public function a_refusal_has_the_flag_no_marker_in_its_text_and_no_source(): void
+    {
+        HelpArticle::factory()->forAudience(HelpArticleAudience::Rider)->create(['slug' => 'payment-methods']);
+
+        $messages = Transcript::messages([
+            $this->question('How do I give my driver a tip?', ['payment-methods']),
+            $this->row('assistant', '', steps: [$this->step("I do not have information about tips.\n[SOURCE: payment-methods]\n[NO_ANSWER]")]),
+        ], Channel::UserApp);
+
+        $this->assertSame([['type' => 'step-start'], ['type' => 'text', 'text' => 'I do not have information about tips.', 'state' => 'done']], $messages[1]['parts']);
+        $this->assertTrue($messages[1]['metadata']['noAnswer']);
+        $this->assertSame([], $messages[1]['metadata']['sources']);
+    }
+
+    /**
+     * An answer that was stored before the marker existed has no marker. It reads as an answer.
+     */
+    #[Test]
+    public function a_stored_answer_with_no_marker_is_not_a_refusal(): void
+    {
+        $messages = Transcript::messages([
+            $this->question('How do I give my driver a tip?', []),
+            $this->row('assistant', '', steps: [$this->step('I do not have information about tips.')]),
+        ], Channel::UserApp);
+
+        $this->assertFalse($messages[1]['metadata']['noAnswer']);
     }
 
     #[Test]
     public function the_sources_of_a_page_are_read_with_one_query(): void
     {
         HelpArticle::factory()->forAudience(HelpArticleAudience::Rider)->create(['slug' => 'pay-an-unpaid-trip']);
-        $rows = array_map(fn (int $turn): object => $this->row('assistant', '', steps: [$this->step("Answer {$turn}.\n[SOURCE: pay-an-unpaid-trip]")]), range(1, 5));
+        $rows = [];
+
+        foreach (range(1, 5) as $turn) {
+            $rows[] = $this->question("Question {$turn}", ['pay-an-unpaid-trip']);
+            $rows[] = $this->row('assistant', '', steps: [$this->step("Answer {$turn}.\n[SOURCE: pay-an-unpaid-trip]")]);
+        }
 
         DB::enableQueryLog();
-        Transcript::messages($rows, Channel::UserApp);
+        $messages = Transcript::messages($rows, Channel::UserApp);
 
         $this->assertCount(1, DB::getQueryLog());
+        $this->assertCount(1, $messages[9]['metadata']['sources']);
     }
 
     #[Test]
@@ -109,6 +188,19 @@ class TranscriptTest extends TestCase
             ['type' => 'tool-RequestRefund', 'toolCallId' => 'call-1', 'state' => 'approval-requested', 'input' => ['trip_id' => 285], 'approval' => ['id' => 'call-1', 'reason' => 'A refund moves money.']],
             $message['parts'][1],
         );
+    }
+
+    /**
+     * The stored row of a question: the prompt as the SDK stores it, with the block of its help articles.
+     *
+     * @param  list<string>  $slugs  the articles of the block
+     * @return object{id: string, role: string, content: string, steps: string, status: string, created_at: string}
+     */
+    private function question(string $text, array $slugs): object
+    {
+        $articles = $this->retrieved(array_fill_keys($slugs, 'Open the trip in the app, and tap Pay.'));
+
+        return $this->row('user', QuestionPrompt::for($text, CarbonImmutable::parse('2026-12-22 10:27:52', 'Asia/Dubai'), new UserStateData([Role::Rider]), articles: $articles));
     }
 
     /**

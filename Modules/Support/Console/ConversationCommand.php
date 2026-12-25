@@ -187,6 +187,14 @@ class ConversationCommand extends Command
                         $this->line('Not shown, the reader cannot open them: '.implode(', ', $turn->answer->unknown_sources).'.');
                     }
 
+                    if ($turn->answer->unretrieved_sources !== []) {
+                        $this->line('Not shown, the turn did not retrieve them: '.implode(', ', $turn->answer->unretrieved_sources).'.');
+                    }
+
+                    if ($turn->answer->no_answer) {
+                        $this->line('No answer: the assistant refused, and the app shows the way to a support request.');
+                    }
+
                     $this->newLine();
                 }
 

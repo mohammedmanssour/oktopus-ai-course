@@ -32,15 +32,28 @@ class SupportChatProtocolTest extends TestCase
     }
 
     #[Test]
-    public function the_finish_part_has_the_sources_with_the_slug_and_the_title(): void
+    public function the_finish_part_has_the_sources_with_the_slug_the_title_and_the_section(): void
     {
         SupportAgent::fake([$this->textResponse(self::AnswerText, 5400, 180)]);
         $protocol = new SupportChatProtocol;
-        $source = SourceData::fromArray(['slug' => 'pay-an-unpaid-trip', 'title' => 'Settle an unpaid trip']);
+        $source = SourceData::fromArray(['slug' => 'pay-an-unpaid-trip', 'title' => 'Settle an unpaid trip', 'heading' => 'Pay in the app', 'anchor' => 'pay-in-the-app']);
 
         $finish = $this->finishPart($protocol, fn () => $protocol->finishWith(true, 100, 0.47, false, [$source]));
 
-        $this->assertSame([['slug' => 'pay-an-unpaid-trip', 'title' => 'Settle an unpaid trip']], $finish['messageMetadata']['sources']);
+        $this->assertSame([['slug' => 'pay-an-unpaid-trip', 'title' => 'Settle an unpaid trip', 'section' => ['heading' => 'Pay in the app', 'anchor' => 'pay-in-the-app']]], $finish['messageMetadata']['sources']);
+        $this->assertFalse($finish['messageMetadata']['noAnswer']);
+    }
+
+    #[Test]
+    public function the_finish_part_of_a_refusal_has_the_flag(): void
+    {
+        SupportAgent::fake([$this->textResponse(self::AnswerText, 5400, 180)]);
+        $protocol = new SupportChatProtocol;
+
+        $finish = $this->finishPart($protocol, fn () => $protocol->finishWith(true, 100, 0.47, false, noAnswer: true));
+
+        $this->assertTrue($finish['messageMetadata']['noAnswer']);
+        $this->assertSame([], $finish['messageMetadata']['sources']);
     }
 
     #[Test]

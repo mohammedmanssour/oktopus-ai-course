@@ -7,6 +7,7 @@ use Laravel\Ai\Tools\ToolNameResolver;
 use LogicException;
 use Modules\Support\Agents\SupportInstructions;
 use Modules\Support\Enums\SupportTask;
+use Modules\Support\Evals\RetrievalEval;
 use Modules\Support\Tools\ToolSet;
 use Modules\Users\Enums\Channel;
 use Modules\Users\Models\User;
@@ -111,7 +112,7 @@ class SupportInstructionsTest extends TestCase
     {
         $text = SupportInstructions::for($channel, $task)->text;
 
-        $this->assertStringContainsString('end the answer with one line for each article that you used: `[SOURCE: slug]`', $text);
+        $this->assertStringContainsString('end the answer with one line for each article that gives it: `[SOURCE: slug]`', $text);
         $this->assertStringContainsString('Write a slug only from the block of the newest message.', $text);
         $this->assertMatchesRegularExpression('/<help_article slug="([a-z0-9-]+)"[^>]*>.*?\n\[SOURCE: \1\]\n<\/'.($task === SupportTask::Draft ? 'draft_answer' : 'answer').'>/s', $text);
     }
@@ -149,6 +150,57 @@ class SupportInstructionsTest extends TestCase
     {
         $this->assertStringContainsString('When the roles of the user include driver and the message asks about the work of a driver, such as earnings, the trips that the user drove, or the status of a driver, say that the driver app answers it.', SupportInstructions::for(Channel::UserApp, SupportTask::Answer)->text);
         $this->assertStringContainsString('When the roles of the user include rider and the message asks about a trip that the user requested as a rider, or a payment of the user, say that the user app answers it.', SupportInstructions::for(Channel::DriverApp, SupportTask::Answer)->text);
+    }
+
+    /**
+     * The grounding rule is for each combination (ADR 0041): a near article does not answer, an article that does not
+     * name a thing is not a rule about it, and a question about the data of the user is not a question about a rule.
+     */
+    #[Test]
+    #[DataProvider('channelsAndTasks')]
+    public function each_combination_has_the_rule_of_the_near_article(Channel $channel, SupportTask $task): void
+    {
+        $text = SupportInstructions::for($channel, $task)->text;
+
+        $this->assertStringContainsString('A near article can be about the subject of the message and not answer it.', $text);
+        $this->assertStringContainsString('An article that does not name a thing does not say that Oktopus does not have it.', $text);
+        $this->assertStringContainsString('A question about the trips, the payments, or the account of the person is not a question about a rule', $text);
+        $this->assertStringContainsString('An article that you read and that does not answer the message is not a source.', $text);
+    }
+
+    /**
+     * A refusal is a form of a direct answer only. A draft goes to an admin, who can know the rule: it gets a marker
+     * for the admin, and never the marker of a refusal.
+     */
+    #[Test]
+    #[DataProvider('channelsAndTasks')]
+    public function only_a_direct_answer_has_the_form_and_the_example_of_a_refusal(Channel $channel, SupportTask $task): void
+    {
+        $text = SupportInstructions::for($channel, $task)->text;
+
+        if ($task === SupportTask::Answer) {
+            $this->assertStringContainsString('one sentence that says which information you do not have, and then the line `[NO_ANSWER]` as the last line', $text);
+            $this->assertMatchesRegularExpression('/<answer>\n[^\n]+\n\[NO_ANSWER\]\n<\/answer>/', $text);
+            $this->assertStringNotContainsString('[ADMIN: no help article gives this rule', $text);
+        } else {
+            $this->assertStringNotContainsString('[NO_ANSWER]', $text);
+            $this->assertStringContainsString('`[ADMIN: no help article gives this rule: what the writer asks]`', $text);
+        }
+    }
+
+    /**
+     * An example that the model can copy must not be a question of an eval: the eval then measures the example.
+     */
+    #[Test]
+    public function the_example_of_a_refusal_is_not_a_question_of_the_question_set(): void
+    {
+        $text = SupportInstructions::for(Channel::UserApp, SupportTask::Answer)->text;
+
+        $this->assertStringContainsString('Can I change the language of the app to French?', $text);
+
+        foreach ((new RetrievalEval)->dataset()->cases as $case) {
+            $this->assertStringNotContainsStringIgnoringCase('language', RetrievalEval::question($case), $case->id);
+        }
     }
 
     #[Test]

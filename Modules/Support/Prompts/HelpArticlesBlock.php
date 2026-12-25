@@ -135,13 +135,41 @@ final class HelpArticlesBlock
      */
     public static function asOneLine(string $prompt): string
     {
-        $pattern = '/<'.self::Tag.'>\n(.*?)\n<\/'.self::Tag.'>/s';
+        return (string) preg_replace_callback(self::blockPattern(), function (array $match): string {
+            $slugs = self::slugsOf($match[1]);
 
-        return (string) preg_replace_callback($pattern, function (array $match): string {
-            preg_match_all('/^<'.self::ArticleTag.' slug="([^"]+)"/m', $match[1], $slugs);
-
-            return self::EarlierTurn.($slugs[1] === [] ? 'none' : implode(', ', $slugs[1])).'.';
+            return self::EarlierTurn.($slugs === [] ? 'none' : implode(', ', $slugs)).'.';
         }, $prompt, 1);
+    }
+
+    /**
+     * The slugs of the articles in the block of a prompt, in the sequence of the block. A prompt with no block, and
+     * a block with no article, give no slug. The transcript reads the articles of a stored turn with it (TurnArticles):
+     * the stored prompt is the record of what the model got (ADR 0028).
+     *
+     * The text of the user is after the block, and it cannot hold a tag of the block (UserText). So the first block
+     * of a prompt is the block that code wrote.
+     *
+     * @return list<string>
+     */
+    public static function slugs(string $prompt): array
+    {
+        return preg_match(self::blockPattern(), $prompt, $match) === 1 ? self::slugsOf($match[1]) : [];
+    }
+
+    private static function blockPattern(): string
+    {
+        return '/<'.self::Tag.'>\n(.*?)\n<\/'.self::Tag.'>/s';
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function slugsOf(string $block): array
+    {
+        preg_match_all('/^<'.self::ArticleTag.' slug="([^"]+)"/m', $block, $slugs);
+
+        return array_values(array_unique($slugs[1]));
     }
 
     /**

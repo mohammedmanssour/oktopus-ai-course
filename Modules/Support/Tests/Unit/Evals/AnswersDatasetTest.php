@@ -73,6 +73,47 @@ class AnswersDatasetTest extends TestCase
         }
     }
 
+    /**
+     * The refusal rule has two errors, and the dataset measures the two (ADR 0041). A question that no article answers
+     * expects a refusal: the marker, no source, and 60 words at most. Each other case expects no refusal: a question
+     * that an article answers, a question about the trips of the user, and a question that is not about Oktopus.
+     */
+    #[Test]
+    public function a_case_of_the_group_none_expects_a_short_refusal_and_each_other_case_expects_no_refusal(): void
+    {
+        $cases = (new AnswersEval)->dataset()->cases->all();
+
+        foreach ($cases as $case) {
+            $this->assertArrayHasKey('refuses', $case->expected, "{$case->id} does not say whether its answer is a refusal.");
+            $this->assertSame($case->group === 'none', $case->expected['refuses'], "{$case->id} is in the group {$case->group}.");
+
+            if ($case->group === 'none') {
+                $this->assertFalse($case->expected['names_source'], "{$case->id} expects a refusal with a source.");
+                $this->assertSame(60, $case->expected['max_words'] ?? null, "{$case->id} expects a refusal, and a refusal is one short sentence.");
+            }
+
+            if (array_key_exists('source_exists', $case->expected)) {
+                $this->assertTrue($case->expected['sources_retrieved'] ?? false, "{$case->id} checks that a source exists, and not that its turn retrieved it.");
+            }
+        }
+
+        $this->assertGreaterThanOrEqual(10, count(array_filter($cases, fn ($case): bool => $case->group === 'none')), 'Fewer than ten cases expect a refusal.');
+    }
+
+    /**
+     * Each question of the group none has a case: a question in the set that no eval of the answers asks is a
+     * refusal that nobody measures.
+     */
+    #[Test]
+    public function each_question_of_the_group_none_has_a_case(): void
+    {
+        $asked = array_map(fn (array $case): ?string => $case['input']['question_id'] ?? null, json_decode((string) file_get_contents(module_path('Support', AnswersEval::DatasetPath)), true, flags: JSON_THROW_ON_ERROR)['cases']);
+
+        foreach ((new RetrievalEval)->dataset()->inGroup('none')->all() as $question) {
+            $this->assertContains($question->id, $asked, "The question {$question->id} of the group none has no case in the eval answers.");
+        }
+    }
+
     #[Test]
     public function a_case_reads_its_question_from_the_question_set_and_has_no_copy_of_it(): void
     {

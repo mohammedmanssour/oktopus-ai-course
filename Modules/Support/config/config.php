@@ -175,6 +175,11 @@ return [
              * k of the group long from 100.0% to 28.6%. No minimum separates the groups, so the value stays 0.30
              * (ADR 0036). Module 13 gives the decision "this article answers the question" to the model.
              *
+             * Measured again on 2026-12-25 with the chunks of Module 12 and 15 questions of the group none (101
+             * questions, limit 4). At 0.35, 6 of the 15 questions get an empty block. An empty block for 14 of the
+             * 15 needs 0.50, and the hit at k of the group answered then falls from 98.5% to 77.9%. So the model
+             * that answers makes the decision, and a refusal has a form and a marker that code reads (ADR 0041).
+             *
              * Measured again on 2026-12-24 with chunks of 1,000 characters (ADR 0037, 94 questions, limit 5 chunks).
              * The similarity is now the similarity of a chunk, and the chunk that answers a question is nearer to
              * it than its whole article was. Hit at 1 / hit at k of the questions that an article answers (80): 88.8%

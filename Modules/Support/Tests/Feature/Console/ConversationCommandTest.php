@@ -16,6 +16,7 @@ use Modules\Support\Models\HelpArticle;
 use Modules\Support\Models\StoredConversation;
 use Modules\Support\Prompts\QuestionPrompt;
 use Modules\Support\Tests\Support\MakesAnswers;
+use Modules\Support\Tests\Support\MakesHelpArticles;
 use Modules\Users\Enums\Channel;
 use Modules\Users\Models\User;
 use PHPUnit\Framework\Attributes\Test;
@@ -24,6 +25,7 @@ use Tests\TestCase;
 class ConversationCommandTest extends TestCase
 {
     use MakesAnswers,
+        MakesHelpArticles,
         RefreshDatabase;
 
     private const string Format = '%4s  %5s  %10s  %8s  %6s  %6s  %8s  %5s  %-7s  %s';
@@ -111,18 +113,22 @@ class ConversationCommandTest extends TestCase
     #[Test]
     public function with_the_verbose_option_it_prints_each_answer_as_the_user_reads_it_with_its_sources(): void
     {
-        HelpArticle::factory()->forAudience(HelpArticleAudience::Rider)->create(['slug' => 'estimate-and-final-fare']);
+        $this->withRetrievalFor('How much did I pay in total since I joined Oktopus?', 'estimate-and-final-fare', HelpArticleAudience::Rider, ['What was the final fare of my trip on 18 October?']);
+        HelpArticle::factory()->forAudience(HelpArticleAudience::Rider)->create(['slug' => 'payment-methods']);
         SupportAgent::fake([
-            $this->textResponse("The final fare uses the real time of the trip.\n[SOURCE: estimate-and-final-fare]\n[SOURCE: fare-dispute-policy]", 4811, 246),
-            $this->textResponse('You paid 1992.91 AED.', 5380, 290),
+            $this->textResponse("The final fare uses the real time of the trip.\n[SOURCE: estimate-and-final-fare]\n[SOURCE: fare-dispute-policy]\n[SOURCE: payment-methods]", 4811, 246),
+            $this->textResponse("I do not have information about tips.\n[NO_ANSWER]", 5380, 290),
         ]);
 
         $this->conversation(['--turns' => '2', '--force' => true, '-v' => true])
             ->expectsOutputToContain('The final fare uses the real time of the trip.')
             ->expectsOutputToContain('Sources: estimate-and-final-fare.')
             ->expectsOutputToContain('Not shown, the reader cannot open them: fare-dispute-policy.')
+            ->expectsOutputToContain('Not shown, the turn did not retrieve them: payment-methods.')
             ->expectsOutputToContain('Sources: none.')
+            ->expectsOutputToContain('No answer: the assistant refused, and the app shows the way to a support request.')
             ->doesntExpectOutputToContain('[SOURCE:')
+            ->doesntExpectOutputToContain('[NO_ANSWER]')
             ->assertSuccessful();
     }
 

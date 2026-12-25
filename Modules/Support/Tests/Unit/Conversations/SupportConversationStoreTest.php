@@ -73,6 +73,18 @@ class SupportConversationStoreTest extends TestCase
         $this->assertSame([], app(SupportConversationStore::class)->historyFrom($stored->id, 3));
     }
 
+    #[Test]
+    public function the_prompt_of_a_question_is_read_by_the_id_of_its_row_and_an_answer_row_has_none(): void
+    {
+        $stored = StoredConversation::factory()->create();
+        $this->storeTurns($stored, 2);
+        $rows = DB::table('agent_conversation_messages')->where('conversation_id', $stored->id)->orderBy('id')->get();
+
+        $this->assertSame('Question 2?', app(SupportConversationStore::class)->promptOf($rows[2]->id));
+        $this->assertNull(app(SupportConversationStore::class)->promptOf($rows[3]->id));
+        $this->assertNull(app(SupportConversationStore::class)->promptOf('019b2f61-0c4e-7a3b-9e11-5d2a7c8b4f10'));
+    }
+
     /**
      * @param  list<Message>  $messages
      */

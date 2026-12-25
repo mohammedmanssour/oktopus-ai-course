@@ -25,7 +25,12 @@ use Modules\Users\Models\User;
  *
  * The line also has the sources of the answer (ADR 0035). A slug that the answer names and that no help article for
  * the reader has is a warning: the app shows no source for it, and a count of the warning shows a model that
- * invents sources.
+ * invents sources. A slug of an article that the turn did not retrieve is a second warning (ADR 0041): the model
+ * named an article whose text it did not get for this answer.
+ *
+ * `no_answer` is true for a refusal (ADR 0041). The lines with `no_answer` true are the questions that the help
+ * articles do not answer: their count is a number of the product, and `help_articles` names the near articles of
+ * each one. The text of the question is not here. For a stored conversation, `invocation_id` finds it.
  */
 class LogAnswer
 {
@@ -44,6 +49,7 @@ class LogAnswer
                 'help_articles_retrieval' => $articles->status->value,
             ]),
             'sources' => $answer->sourceSlugs(),
+            'no_answer' => $answer->no_answer,
         ]);
 
         if ($answer->unknown_sources !== []) {
@@ -51,6 +57,14 @@ class LogAnswer
                 'user_id' => $user->id,
                 'invocation_id' => $answer->meta->invocation_id,
                 'unknown_sources' => $answer->unknown_sources,
+            ]);
+        }
+
+        if ($answer->unretrieved_sources !== []) {
+            Log::warning('An answer named a help article that its turn did not retrieve.', [
+                'user_id' => $user->id,
+                'invocation_id' => $answer->meta->invocation_id,
+                'unretrieved_sources' => $answer->unretrieved_sources,
             ]);
         }
 

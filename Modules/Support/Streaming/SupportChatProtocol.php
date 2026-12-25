@@ -21,9 +21,10 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  * `conversation`: the share of the context limit that the context uses after the run (`contextShare`), and
  * `isAlmostFull`, true above the soft threshold (ContextLimit, ADR 0022). The page warns the user before the
  * conversation is full. And it adds `sources`: the help articles that the answer names and that the user can open,
- * each with its slug and its title (AnswerSources, ADR 0035). The text parts still have the source lines while the
- * model writes them: the stream sends each part before the answer ends. Module 14 streams an answer with its
- * sources. StreamQuestion gives the values when the run ends, before the protocol writes the `finish` part. A stream
+ * each with its slug, its title, and its section (AnswerSources, ADR 0035), and `noAnswer`: true when the answer
+ * is a refusal, so the page can show the way to a support request (ADR 0041). The text parts still have the markers
+ * while the model writes them: the stream sends each part before the answer ends. Module 14 streams an answer with
+ * its sources. StreamQuestion gives the values when the run ends, before the protocol writes the `finish` part. A stream
  * that fails has no `finish` part.
  *
  * The `start` part has `messageMetadata` with `conversationId`: the id of the stored conversation, which the server
@@ -47,7 +48,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  */
 class SupportChatProtocol extends VercelDataProtocol
 {
-    /** @var array{isComplete: bool, tokensLeftToday: int, conversation: array{contextShare: float, isAlmostFull: bool}, sources: list<array{slug: string, title: string}>}|array{} */
+    /** @var array{isComplete: bool, tokensLeftToday: int, conversation: array{contextShare: float, isAlmostFull: bool}, sources: list<array{slug: string, title: string, section: ?array{heading: string, anchor: string}}>, noAnswer: bool}|array{} */
     private array $answerMetadata = [];
 
     private ?string $conversationId = null;
@@ -82,14 +83,16 @@ class SupportChatProtocol extends VercelDataProtocol
      *
      * @param  float  $contextShare  the share of the context limit that the context uses after the run
      * @param  list<SourceData>  $sources  the sources of the answer
+     * @param  bool  $noAnswer  true when the answer is a refusal
      */
-    public function finishWith(bool $isComplete, int $tokensLeftToday, float $contextShare, bool $isAlmostFull, array $sources = []): void
+    public function finishWith(bool $isComplete, int $tokensLeftToday, float $contextShare, bool $isAlmostFull, array $sources = [], bool $noAnswer = false): void
     {
         $this->answerMetadata = [
             'isComplete' => $isComplete,
             'tokensLeftToday' => $tokensLeftToday,
             'conversation' => ['contextShare' => $contextShare, 'isAlmostFull' => $isAlmostFull],
-            'sources' => array_map(fn (SourceData $source): array => ['slug' => $source->slug, 'title' => $source->title], $sources),
+            'sources' => array_map(fn (SourceData $source): array => $source->toResponse(), $sources),
+            'noAnswer' => $noAnswer,
         ];
     }
 

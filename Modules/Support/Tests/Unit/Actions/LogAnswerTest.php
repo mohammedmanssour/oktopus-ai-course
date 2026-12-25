@@ -42,6 +42,7 @@ class LogAnswerTest extends TestCase
             'reached_context_limit' => false,
             'invocation_id' => '019b2f61-0c4e-7a3b-9e11-5d2a7c8b4f10',
             'sources' => [],
+            'no_answer' => false,
         ]);
         Log::shouldReceive('warning')->never();
 
@@ -78,6 +79,49 @@ class LogAnswerTest extends TestCase
             'user_id' => $user->id,
             'invocation_id' => '019b2f61-0c4e-7a3b-9e11-5d2a7c8b4f10',
             'unknown_sources' => ['unpaid-trip-policy'],
+        ]);
+
+        LogAnswer::make()->handle($user, $answer);
+    }
+
+    /**
+     * The line of a refusal has the flag, no source, and the near articles of the block. A count of these lines is
+     * the count of the questions that the help articles do not answer.
+     */
+    #[Test]
+    public function the_line_of_a_refusal_has_the_flag_and_the_articles_of_its_block(): void
+    {
+        $user = User::factory()->create();
+        $answer = $this->answer(65, 596);
+        $answer->no_answer = true;
+        Log::shouldReceive('info')->once()->with('The model answered a question.', Mockery::on(
+            fn (array $context): bool => $context['no_answer'] === true && $context['sources'] === [] && $context['help_articles'] === ['payment-methods'] && $context['help_articles_first_similarity'] === 0.396,
+        ));
+        Log::shouldReceive('warning')->never();
+
+        LogAnswer::make()->handle($user, $answer, $this->retrieved(['payment-methods' => 'Oktopus accepts cards.']));
+    }
+
+    #[Test]
+    public function an_answer_that_is_not_a_refusal_has_the_flag_false(): void
+    {
+        Log::shouldReceive('info')->once()->with('The model answered a question.', Mockery::on(fn (array $context): bool => $context['no_answer'] === false));
+
+        LogAnswer::make()->handle(User::factory()->create(), $this->answer(65, 596));
+    }
+
+    #[Test]
+    public function a_slug_that_the_turn_did_not_retrieve_is_a_warning(): void
+    {
+        $user = User::factory()->create();
+        $answer = $this->answer(65, 596);
+        $answer->meta->invocation_id = '019b2f61-0c4e-7a3b-9e11-5d2a7c8b4f10';
+        $answer->unretrieved_sources = ['payment-methods'];
+        Log::shouldReceive('info')->once();
+        Log::shouldReceive('warning')->once()->with('An answer named a help article that its turn did not retrieve.', [
+            'user_id' => $user->id,
+            'invocation_id' => '019b2f61-0c4e-7a3b-9e11-5d2a7c8b4f10',
+            'unretrieved_sources' => ['payment-methods'],
         ]);
 
         LogAnswer::make()->handle($user, $answer);

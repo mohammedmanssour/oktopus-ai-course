@@ -12,7 +12,9 @@ use Modules\Ai\Exceptions\AiProviderUnavailableException;
 use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Conversations\Conversation;
 use Modules\Support\Data\AnswerData;
+use Modules\Support\Data\RetrievedHelpArticlesData;
 use Modules\Support\Enums\SupportTask;
+use Modules\Support\HelpArticles\TurnArticles;
 use Modules\Users\Enums\Channel;
 use Modules\Users\Models\User;
 use Throwable;
@@ -30,8 +32,9 @@ use Throwable;
  * the call has no memory: the model gets the instructions of SupportAgent and this prompt, and nothing from an
  * earlier call. With a conversation, the model gets its history before the prompt.
  * Without a model, the call uses the default model of config/ai.php. A model changes it for this call only.
- * A direct answer gives its sources for the reader of the channel, and its text has no source line (ADR 0035). A
- * draft answer keeps its source lines in the text, for the admin.
+ * A direct answer gives its sources for the reader of the channel, and its text has no marker (ADR 0035). A source
+ * is shown only when the help articles of the prompt have it (ADR 0041), so the caller gives the articles that it
+ * put in the prompt. A draft answer keeps its markers in the text, for the admin.
  * An error of the AI provider becomes an exception of the app, with the error of the provider behind it.
  * The setters change one call: make() gives a new action each time.
  */
@@ -51,6 +54,8 @@ class AnswerQuestion
     private SupportTask $task = SupportTask::Answer;
 
     private ?Conversation $conversation = null;
+
+    private ?RetrievedHelpArticlesData $articles = null;
 
     /** The model of this call. Null: the default model of config/ai.php. */
     public function usingModel(?string $model): static
@@ -100,6 +105,14 @@ class AnswerQuestion
         return $this;
     }
 
+    /** The help articles that the prompt has. An answer can show only these articles as a source. */
+    public function withArticles(RetrievedHelpArticlesData $articles): static
+    {
+        $this->articles = $articles;
+
+        return $this;
+    }
+
     public function handle(string $prompt): AnswerData
     {
         $agent = new SupportAgent($this->user, $this->channel, $this->task);
@@ -118,7 +131,7 @@ class AnswerQuestion
             throw self::providerError($exception);
         }
 
-        return AnswerData::fromAgentResponse($response, SupportAgent::MaxSteps, $this->task === SupportTask::Answer ? $this->channel : null);
+        return AnswerData::fromAgentResponse($response, SupportAgent::MaxSteps, $this->task === SupportTask::Answer ? $this->channel : null, $this->articles === null ? null : TurnArticles::ofRetrieved($this->articles));
     }
 
     /**
