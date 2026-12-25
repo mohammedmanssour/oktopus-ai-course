@@ -59,7 +59,7 @@ The runs, on 2026-12-25, with `claude-sonnet-5-5`:
 - The context limit of a conversation (ADR 0022) reserves 2,500 tokens for the block and nothing for a search result. With the larger start of a request, a conversation reaches the threshold of the summary earlier. Module 13, Lesson 3 measures the turn and sets the limits again.
 - The chunks of a turn now come from two places, and one chunk can be in the block and in a search result. Module 13, Lesson 3 gives the turn one budget.
 - The model decides when to search. In 1 run of 3, one case with a near article in its block got no search. The eval counts this in each run.
-- A question whose subject is in its words, in a language that is not English, gets no search. Module 14 handles the words of the question.
+- A question whose subject is in its words, in a language that is not English, gets no search. Module 14 handles the words of the question. ADR 0045 measured it: with the mode `written`, the article search has the correct article at rank 1 for the two questions above, and the block has the passage of each. The mode is off by default, so with the default the low ranks stay.
 - The query goes to the embedding provider. The instructions forbid an id, a name, a date, and an amount in it, and code does not check this. The log has no text of a query.
 - The architecture test `ToolsStartAtTheUserTest` now has a list of tools that start at the channel. A tool goes on it only when it reads no row of a user.
 - A stored turn from before this record has no search result. Its sources come from its stored prompt only.

@@ -18,8 +18,10 @@ use Modules\Support\Actions\RecordTokenUsage;
 use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Data\QuestionData;
 use Modules\Support\Data\RetrievedHelpArticlesData;
+use Modules\Support\Data\SearchQuestionData;
 use Modules\Support\Enums\HelpArticleAudience;
 use Modules\Support\Enums\RetrievalStatus;
+use Modules\Support\Enums\SearchQuestionOrigin;
 use Modules\Support\Exceptions\TokenBudgetExceededException;
 use Modules\Support\HelpArticles\TurnChunks;
 use Modules\Support\Models\HelpArticle;
@@ -122,6 +124,7 @@ class AskQuestionTest extends TestCase
             $answer,
             Mockery::on(fn (RetrievedHelpArticlesData $articles): bool => $articles->status === RetrievalStatus::Off),
             Mockery::on(fn (TurnChunks $turn): bool => $turn->searches() === 0 && $turn->articles()->slugs() === []),
+            Mockery::on(fn (SearchQuestionData $search): bool => $search->origin === SearchQuestionOrigin::Own),
         );
 
         AskQuestion::make()->handle($user, $this->question());
@@ -141,6 +144,7 @@ class AskQuestionTest extends TestCase
             $answer,
             Mockery::on(fn (RetrievedHelpArticlesData $articles): bool => $articles->slugs() === ['pay-an-unpaid-trip']),
             Mockery::on(fn (TurnChunks $turn): bool => $turn->articles()->slugs() === ['pay-an-unpaid-trip']),
+            Mockery::on(fn (SearchQuestionData $search): bool => $search->origin === SearchQuestionOrigin::Own),
         );
 
         AskQuestion::make()->handle($user, $this->question());

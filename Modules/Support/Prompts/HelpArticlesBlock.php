@@ -41,8 +41,8 @@ use Modules\Support\Models\HelpArticleChunk;
  * cannot hold a block that looks like the text of the user.
  *
  * The block has a line in place of the articles when the retrieval gave none. The model then knows that a search
- * ran, and it knows the difference between "no article matches" and "the search failed". With the retrieval off,
- * the prompt has no block.
+ * ran, and it knows the difference between "no article matches", "the search failed", and "code did not search" (ADR
+ * 0045). With the retrieval off, the prompt has no block.
  *
  * The SDK stores the prompt, so the block of each turn is in the history of a stored conversation (ADR 0028).
  * asOneLine() is the form of an old block: CompactConversation sends it in place of the block of each earlier turn,
@@ -65,6 +65,9 @@ final class HelpArticlesBlock
     public const string NoMatch = 'No help article matches this question.';
 
     public const string Unavailable = 'The search of the help articles failed for this question. No help article is available.';
+
+    /** The line for a message that needs no help article, by the small model (ADR 0045). It can be wrong, so the tool stays open. */
+    public const string NotNeeded = 'Code did not search the help articles, because this message looks like it needs none. If the message needs one, search for it when you have a search tool.';
 
     /** The line for the chunks that a search found and that the turn already has. */
     public const string Repeated = 'The search also found text that you already have above. It is not repeated here. Read it in these articles: %s.';
@@ -89,6 +92,7 @@ final class HelpArticlesBlock
 
         $lines = match (true) {
             $retrieved->status === RetrievalStatus::Unavailable => [self::Unavailable],
+            $retrieved->status === RetrievalStatus::NotNeeded => [self::NotNeeded],
             $retrieved->chunks === [] => [self::NoMatch],
             default => [self::articles($retrieved->chunks)],
         };

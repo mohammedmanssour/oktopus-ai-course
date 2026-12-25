@@ -1,0 +1,9 @@
+{
+    "user": "rania@oktopus.test",
+    "channel": "user-app",
+    "starts_at": "2026-12-01T10:00:00+04:00",
+    "turns": [
+        {"after_minutes": 0, "text": "What happens if my driver cancels?", "expected": {"source": ["when-the-driver-cancels"]}},
+        {"after_minutes": 1, "text": "And if I do it?", "expected": {"source": ["cancel-a-trip"]}}
+    ]
+}

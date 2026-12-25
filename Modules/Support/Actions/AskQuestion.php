@@ -37,7 +37,7 @@ class AskQuestion
 
         $answer = AnswerQuestion::make()->handle($prepared->prompt, user: $user, tokenUser: $user, turn: $turn);
 
-        LogAnswer::make()->handle($user, $answer, $prepared->articles, $turn);
+        LogAnswer::make()->handle($user, $answer, $prepared->articles, $turn, $prepared->search);
 
         return AskedQuestionData::fromArray([
             'answer' => $answer,

@@ -14,11 +14,13 @@ use Modules\Support\Actions\PrepareQuestion;
 use Modules\Support\Actions\ReadUserState;
 use Modules\Support\Actions\RecordTokenUsage;
 use Modules\Support\Actions\SearchHelpArticles;
+use Modules\Support\Agents\SearchQuestionAgent;
 use Modules\Support\Conversations\ContextLimit;
 use Modules\Support\Conversations\Conversation;
 use Modules\Support\Data\QuestionData;
 use Modules\Support\Enums\HelpArticleAudience;
 use Modules\Support\Enums\RetrievalStatus;
+use Modules\Support\Enums\SearchQuestionOrigin;
 use Modules\Support\Exceptions\ConversationFullException;
 use Modules\Support\Exceptions\TokenBudgetExceededException;
 use Modules\Support\Models\HelpArticle;
@@ -276,12 +278,57 @@ class PrepareQuestionTest extends TestCase
     }
 
     /**
+     * The error of a wrong rewrite is wrong articles, and never a changed question (ADR 0045).
+     */
+    #[Test]
+    public function the_search_gets_the_search_question_and_the_prompt_keeps_the_words_of_the_user(): void
+    {
+        $this->withHelpArticles();
+        config(['support.conversations.search_question.mode' => 'written']);
+        SearchQuestionAgent::fake([['question' => self::QUESTION, 'needs_help_articles' => true]])->preventStrayPrompts();
+
+        $prepared = PrepareQuestion::make()->handle(User::factory()->create(), $this->followUp(), conversation: $this->conversation());
+
+        $this->assertSame([self::QUESTION, SearchQuestionOrigin::Written], [$prepared->search->text, $prepared->search->origin]);
+        $this->assertSame(['estimate-and-final-fare'], $prepared->articles->slugs());
+        $this->assertStringEndsWith("<support_request>\nAnd why is it higher?\n</support_request>", $prepared->prompt);
+        $this->assertStringNotContainsString(self::QUESTION, $prepared->prompt);
+    }
+
+    #[Test]
+    public function a_user_at_the_budget_causes_no_request_to_the_small_model(): void
+    {
+        $this->withHelpArticles();
+        config(['support.conversations.search_question.mode' => 'written']);
+        SearchQuestionAgent::fake()->preventStrayPrompts();
+        $user = User::factory()->create();
+        RecordTokenUsage::make()->handle($user, 400, 600);
+
+        try {
+            PrepareQuestion::make()->handle($user, $this->followUp(), conversation: $this->conversation());
+            $this->fail('A user at the budget did not throw.');
+        } catch (TokenBudgetExceededException) {
+            SearchQuestionAgent::assertNeverPrompted();
+        }
+    }
+
+    private function followUp(): QuestionData
+    {
+        return QuestionData::fromArray(['question' => 'And why is it higher?', 'trip_id' => null]);
+    }
+
+    private function conversation(): Conversation
+    {
+        return new Conversation('019b2f61-0c4e-7a3b-9e11-5d2a7c8b4f77', $this->oneTurn('What is the final fare?', 'It is the fare after the trip.'), 2);
+    }
+
+    /**
      * Turns the retrieval on, with one article for a rider and one admin policy that is nearer to the question.
      */
     private function withHelpArticles(string $body = 'The final fare is calculated from the real distance and the real time.'): void
     {
         config(['support.articles.context.limit' => 3, 'support.articles.search.min_similarity' => 0.5]);
-        FakeVectors::fake([SearchHelpArticles::normalize(self::QUESTION) => [1, 0]]);
+        FakeVectors::fake([SearchHelpArticles::normalize(self::QUESTION) => [1, 0], 'and why is it higher?' => [0, 1]]);
         HelpArticle::factory()->forAudience(HelpArticleAudience::Admin)->withChunk(FakeVectors::vector([1, 0]))->create(['slug' => 'fare-dispute-policy']);
         HelpArticle::factory()->forAudience(HelpArticleAudience::Rider)->withChunk(FakeVectors::vector([1, 0.2]))->create([
             'slug' => 'estimate-and-final-fare',

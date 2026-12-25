@@ -13,6 +13,7 @@ use Modules\Users\Enums\Channel;
 use Modules\Users\Models\User;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
 /**
@@ -338,6 +339,7 @@ class SupportInstructionsTest extends TestCase
     public function each_part_file_is_used_by_one_combination_or_more(): void
     {
         $used = array_unique(array_merge(...array_map(fn (array $combination): array => $combination[2], array_values(self::combinations()))));
+        $used[] = 'rules-search-question';
         $files = array_map(
             fn (string $path): string => pathinfo($path, PATHINFO_FILENAME),
             File::glob(module_path('Support', SupportInstructions::Directory.'/*.md')),
@@ -355,5 +357,22 @@ class SupportInstructionsTest extends TestCase
         $this->expectException(LogicException::class);
 
         SupportInstructions::for(Channel::AdminPanel, SupportTask::Answer);
+    }
+
+    /**
+     * With `own`, code searches with the words of the message, and rule 11 says it. The part changes that for a direct
+     * answer only: a draft has no turn before it.
+     */
+    #[Test]
+    #[TestWith(['joined'])]
+    #[TestWith(['written'])]
+    public function a_search_question_that_is_not_the_words_of_the_user_adds_its_rule_to_a_direct_answer_only(string $mode): void
+    {
+        $this->assertNotContains('rules-search-question', SupportInstructions::for(Channel::UserApp, SupportTask::Answer)->parts);
+
+        config(['support.conversations.search_question.mode' => $mode]);
+
+        $this->assertSame(['role', 'rules', 'rules-search-question', 'knowledge'], array_slice(SupportInstructions::for(Channel::UserApp, SupportTask::Answer)->parts, 0, 4));
+        $this->assertNotContains('rules-search-question', SupportInstructions::for(Channel::UserApp, SupportTask::Draft)->parts);
     }
 }

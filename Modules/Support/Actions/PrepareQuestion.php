@@ -50,6 +50,11 @@ use Modules\Users\Models\User;
  * rate limit of the route bounds it. A failed search does not refuse the question: the prompt then says that no
  * article is available.
  *
+ * The retrieval searches with the search question of the message (WriteSearchQuestion, ADR 0045): the words of the user,
+ * or a text with the subject of the turns before. The prompt keeps the words of the user. A user at the budget causes no
+ * request to the small model that can write it, and the refusals keep their sequence: a full conversation gives a 409
+ * before the budget gives a 429.
+ *
  * A conversation script (RunConversationScript) asks its questions through the same checks, with two changes: the
  * moment of a turn comes from the script, and a run that uses no daily token budget skips the budget check.
  */
@@ -84,7 +89,9 @@ class PrepareQuestion
 
         $state = ReadUserState::make()->handle($user, $channel);
 
-        $articles = RetrieveHelpArticles::make()->handle($channel, $question->question);
+        $search = WriteSearchQuestion::make()->handle($question->question, $conversation->history ?? [], canAsk: ! $checkBudget || ! self::isAtBudget($user));
+
+        $articles = RetrieveHelpArticles::make()->forQuestion($channel, $search);
 
         $prompt = QuestionPrompt::for($question->question, $askedAt ?? $user->now(), $state, $trip, $channel, $articles);
 
@@ -94,7 +101,7 @@ class PrepareQuestion
             self::checkBudget($user);
         }
 
-        return PreparedQuestionData::fromArray(['prompt' => $prompt, 'articles' => $articles]);
+        return PreparedQuestionData::fromArray(['prompt' => $prompt, 'articles' => $articles, 'search' => $search]);
     }
 
     /**
@@ -104,9 +111,17 @@ class PrepareQuestion
      */
     public static function checkBudget(User $user): void
     {
-        if (QuestionTokenUsage::usedToday($user) >= self::budget()) {
+        if (self::isAtBudget($user)) {
             throw new TokenBudgetExceededException;
         }
+    }
+
+    /**
+     * True when the user used the daily token budget.
+     */
+    private static function isAtBudget(User $user): bool
+    {
+        return QuestionTokenUsage::usedToday($user) >= self::budget();
     }
 
     /**

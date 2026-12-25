@@ -62,8 +62,8 @@ class ConversationEvalTest extends TestCase
         $this->assertSame(['conversation_id', 'script', 'script_version', 'last_turn', 'stop', 'summaries', 'turns'], array_keys((array) $result->answer));
         $this->assertSame(['omar-long', 25, null], [$result->answer['script'], $result->answer['last_turn'], $result->answer['stop']]);
         $this->assertSame(
-            ['turn' => 25, 'steps' => 1, 'first_step_input_tokens' => 5400, 'input_tokens' => 5400, 'output_tokens' => 180, 'cache_read_tokens' => null, 'cache_write_tokens' => null, 'context_share' => 0.38, 'is_complete' => true],
-            array_diff_key($result->answer['turns'][24], ['removed_characters' => true]),
+            ['turn' => 25, 'steps' => 1, 'first_step_input_tokens' => 5400, 'input_tokens' => 5400, 'output_tokens' => 180, 'cache_read_tokens' => null, 'cache_write_tokens' => null, 'context_share' => 0.38, 'is_complete' => true, 'tools' => [], 'sources' => [], 'no_answer' => false],
+            array_diff_key($result->answer['turns'][24], ['removed_characters' => true, 'first_text_ms' => true]),
         );
         // The answers have no tool result, and the stored history starts after the newest summary: nothing to remove.
         $this->assertSame([0, 0], [$result->answer['turns'][3]['removed_characters'], $result->answer['turns'][24]['removed_characters']]);
@@ -182,6 +182,21 @@ class ConversationEvalTest extends TestCase
                 $this->assertSame((int) config('support.conversations.context_limit'), $case->expected['max_step_input_tokens'], "{$case->id} does not expect the context limit.");
             }
         }
+    }
+
+    /**
+     * The script expects the source cancel-a-trip in its second turn, and the answers here name no source.
+     */
+    #[Test]
+    public function a_turn_whose_answer_shows_none_of_the_expected_sources_fails(): void
+    {
+        User::factory()->create(['email' => 'rania@oktopus.test']);
+        $script = ConversationScript::fromFile(module_path('Support', 'resources/conversations/rania-if-i-cancel.json'));
+        SupportAgent::fake(['The driver pays nothing.', 'You can cancel.']);
+
+        $run = RunConversationScript::make()->handle($script);
+
+        $this->assertContains('turn 2: source', ConversationEval::failedTurnChecks($script, $run));
     }
 
     private function eval(): ConversationEval

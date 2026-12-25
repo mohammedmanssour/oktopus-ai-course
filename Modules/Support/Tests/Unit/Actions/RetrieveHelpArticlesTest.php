@@ -12,8 +12,10 @@ use Modules\Ai\Exceptions\AiProviderUnavailableException;
 use Modules\Ai\Tests\Support\FakeVectors;
 use Modules\Support\Actions\RetrieveHelpArticles;
 use Modules\Support\Data\FoundHelpArticleChunkData;
+use Modules\Support\Data\SearchQuestionData;
 use Modules\Support\Enums\HelpArticleAudience;
 use Modules\Support\Enums\RetrievalStatus;
+use Modules\Support\Enums\SearchQuestionOrigin;
 use Modules\Support\Models\HelpArticle;
 use Modules\Support\Models\HelpArticleChunk;
 use Modules\Users\Enums\Channel;
@@ -229,6 +231,32 @@ class RetrieveHelpArticlesTest extends TestCase
         config(['support.articles.context.limit' => 0]);
 
         $this->assertSame(0, RetrieveHelpArticles::reservedTokens());
+    }
+
+    #[Test]
+    public function the_block_of_a_message_uses_its_search_question(): void
+    {
+        $this->article('pay-an-unpaid-trip', [1, 0.1]);
+
+        $retrieved = RetrieveHelpArticles::make()->forQuestion(Channel::UserApp, SearchQuestionData::fromArray(['text' => self::QUESTION, 'origin' => SearchQuestionOrigin::Written]));
+
+        $this->assertSame(['pay-an-unpaid-trip'], $retrieved->slugs());
+    }
+
+    #[Test]
+    public function a_message_that_needs_no_article_makes_no_search_and_the_switch_of_the_block_comes_first(): void
+    {
+        $this->article('pay-an-unpaid-trip', [1, 0.1]);
+        Embeddings::fake()->preventStrayEmbeddings();
+        $search = SearchQuestionData::fromArray(['text' => self::QUESTION, 'origin' => SearchQuestionOrigin::Written, 'needs_help_articles' => false]);
+
+        $notNeeded = RetrieveHelpArticles::make()->forQuestion(Channel::UserApp, $search);
+        config(['support.articles.context.limit' => 0]);
+        $off = RetrieveHelpArticles::make()->forQuestion(Channel::UserApp, $search);
+
+        $this->assertSame([RetrievalStatus::NotNeeded, []], [$notNeeded->status, $notNeeded->chunks]);
+        $this->assertSame(RetrievalStatus::Off, $off->status);
+        Embeddings::assertNothingGenerated();
     }
 
     /**

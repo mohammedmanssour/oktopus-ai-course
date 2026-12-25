@@ -161,7 +161,7 @@ class MeasureRetrievalCommandTest extends TestCase
             ->assertSuccessful();
 
         $this->measure(['--group' => 'later'])
-            ->expectsOutputToContain('The question set has no group later. The groups: answered, long, none, off.')
+            ->expectsOutputToContain('The question set has no group later. The groups: answered, long, none, off, follow_up.')
             ->assertFailed();
     }
 

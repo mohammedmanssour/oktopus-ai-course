@@ -1,0 +1,9 @@
+{
+    "user": "hassan@oktopus.test",
+    "channel": "driver-app",
+    "starts_at": "2026-12-01T10:00:00+04:00",
+    "turns": [
+        {"after_minutes": 0, "text": "Can I cancel a trip that I accepted?", "expected": {"source": ["cancel-an-accepted-trip"]}},
+        {"after_minutes": 1, "text": "Does it cost me something?", "expected": {"source": ["cancel-an-accepted-trip"]}}
+    ]
+}

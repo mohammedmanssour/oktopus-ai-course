@@ -14,6 +14,9 @@ enum RetrievalStatus: string
     /** The search failed at the embedding provider. The question continues with no articles. */
     case Unavailable = 'unavailable';
 
+    /** The small model said that no help article can help, so code made no search (WriteSearchQuestion, ADR 0045). */
+    case NotNeeded = 'not_needed';
+
     /** The retrieval is off in the configuration (`support.articles.context.limit` is 0). The prompt has no block. */
     case Off = 'off';
 }

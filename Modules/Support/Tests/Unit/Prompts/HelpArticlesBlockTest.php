@@ -294,4 +294,14 @@ class HelpArticlesBlockTest extends TestCase
     {
         return RetrievedHelpArticlesData::fromArray(['chunks' => $chunks, 'status' => RetrievalStatus::Completed]);
     }
+
+    #[Test]
+    public function a_message_that_needs_no_article_has_a_line_that_leaves_the_search_tool_open(): void
+    {
+        $block = HelpArticlesBlock::for(RetrievedHelpArticlesData::without(RetrievalStatus::NotNeeded));
+
+        $this->assertSame("<help_articles>\n".HelpArticlesBlock::NotNeeded."\n</help_articles>", $block);
+        $this->assertStringContainsString('search for it when you have a search tool', HelpArticlesBlock::NotNeeded);
+        $this->assertSame("Task.\n\nHelp articles of that turn: none.", HelpArticlesBlock::asOneLine("Task.\n\n{$block}"));
+    }
 }

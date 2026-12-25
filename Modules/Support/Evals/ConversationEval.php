@@ -28,7 +28,8 @@ use Modules\Support\Exceptions\ConversationScriptNotValidException;
  * - `reaches_turn`: the conversation ran this turn. A conversation that the context limit ends earlier fails.
  * - `max_step_input_tokens`: no step sent more input tokens than this number, by the count of the AI provider.
  * - `turns`: each check of each turn of the script passed. A turn of a script can have the checks `answer_has`,
- *   `answer_lacks`, and `tools`, as a case of the eval `assistant`. The actual value names each check that failed,
+ *   `answer_lacks`, and `tools`, as a case of the eval `assistant`, and the check `source`, as a case of the eval
+ *   `answers`: the app shows one of these help articles as a source. The actual value names each check that failed,
  *   with its turn: `turn 20: answer_has`. A turn that did not run has no check: `reaches_turn` scores it.
  * - `max_removed_characters`: compaction removed no more characters than this number from the first steps of the
  *   conversation (ADR 0023). A short conversation must be sent unchanged: its case expects 0.
@@ -48,7 +49,7 @@ final class ConversationEval implements AgentEval
     public const array Fields = ['reaches_turn', 'max_step_input_tokens', 'turns', 'max_removed_characters'];
 
     /** @var list<string> the checks that a turn of a script can have */
-    public const array TurnChecks = ['answer_has', 'answer_lacks', 'tools'];
+    public const array TurnChecks = ['answer_has', 'answer_lacks', 'tools', 'source'];
 
     public function __construct(private readonly Pricing $pricing) {}
 
@@ -197,6 +198,7 @@ final class ConversationEval implements AgentEval
                 'answer_has' => Check::containsAll($field, $values, $turn->answer->text),
                 'answer_lacks' => Check::containsNone($field, $values, $turn->answer->text),
                 'tools' => Check::sameValues($field, $values, $turn->tools()),
+                'source' => Check::includesOneOf($field, $values, $turn->answer->sourceSlugs()),
             };
         }
 
@@ -241,6 +243,10 @@ final class ConversationEval implements AgentEval
                 'context_share' => $turn->contextShare,
                 'is_complete' => $turn->answer->meta->is_complete,
                 'removed_characters' => $turn->removedCharacters,
+                'first_text_ms' => $turn->firstTextMs,
+                'tools' => $turn->tools(),
+                'sources' => $turn->answer->sourceSlugs(),
+                'no_answer' => $turn->answer->no_answer,
             ], $run->turns),
         ];
     }

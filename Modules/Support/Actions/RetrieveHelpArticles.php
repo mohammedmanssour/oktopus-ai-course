@@ -10,6 +10,7 @@ use Modules\Ai\Context\ContextSizes;
 use Modules\Support\Data\FoundHelpArticleChunkData;
 use Modules\Support\Data\HelpArticleSearchData;
 use Modules\Support\Data\RetrievedHelpArticlesData;
+use Modules\Support\Data\SearchQuestionData;
 use Modules\Support\Enums\RetrievalStatus;
 use Modules\Support\Exceptions\HelpArticleSearchUnavailableException;
 use Modules\Support\HelpArticles\TurnChunks;
@@ -42,11 +43,24 @@ use Modules\Users\Enums\Channel;
  * and its own limit. So a search of the model has the access rule, the minimum similarity, the maximum of tokens,
  * and the result of a failed search of the block. With a limit from the caller, the switch of the block
  * (`support.articles.context.limit` 0) does not apply.
+ *
+ * The text is the search question of the message (WriteSearchQuestion, ADR 0045). By default, it is the text of the
+ * user. forQuestion() makes no search when the small model said that no help article can help.
  */
 class RetrieveHelpArticles
 {
     use AsFake,
         AsObject;
+
+    /**
+     * The block of a message, with its search question.
+     */
+    public function forQuestion(Channel $channel, SearchQuestionData $search): RetrievedHelpArticlesData
+    {
+        return $search->needs_help_articles || self::limit() === 0
+            ? $this->handle($channel, $search->text)
+            : RetrievedHelpArticlesData::without(RetrievalStatus::NotNeeded);
+    }
 
     /**
      * @param  ?int  $limit  the most chunks; null for the limit of the block
@@ -61,7 +75,7 @@ class RetrieveHelpArticles
 
         $text = trim($text);
 
-        if (mb_strlen(SearchHelpArticles::normalize($text)) < (int) config('support.articles.search.min_question_length')) {
+        if (! self::isLongEnough($text)) {
             return RetrievedHelpArticlesData::without(RetrievalStatus::Completed);
         }
 
@@ -99,6 +113,14 @@ class RetrieveHelpArticles
             'estimated_tokens' => $tokens,
             'status' => RetrievalStatus::Completed,
         ]);
+    }
+
+    /**
+     * True when the text has the minimum length of a search, as the search embeds it.
+     */
+    public static function isLongEnough(string $text): bool
+    {
+        return mb_strlen(SearchHelpArticles::normalize(trim($text))) >= (int) config('support.articles.search.min_question_length');
     }
 
     /**

@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\Log;
 use Laravel\Ai\Responses\Data\ToolResult;
 use Laravel\Ai\Responses\StreamableAgentResponse;
 use Laravel\Ai\Responses\StreamedAgentResponse;
+use Laravel\Ai\Streaming\Events\TextDelta;
 use LogicException;
 use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
@@ -111,6 +112,9 @@ class RunConversationScript
                 $undo[] = $turn->before->apply($user);
             }
 
+            $started = hrtime(true);
+            $firstTextMs = null;
+
             try {
                 $stream = StreamQuestion::make()->handle(
                     $user,
@@ -121,7 +125,13 @@ class RunConversationScript
                     $countBudget,
                     queueSummary: false,
                 );
-                $stream->each(fn (): bool => true);
+                $stream->each(function (object $event) use ($started, &$firstTextMs): bool {
+                    if ($firstTextMs === null && $event instanceof TextDelta) {
+                        $firstTextMs = intdiv(hrtime(true) - $started, 1_000_000);
+                    }
+
+                    return true;
+                });
             } catch (ConversationFullException $exception) {
                 return new ConversationRun($stored->id, $results, count($scriptTurns), ConversationStop::Full, $exception->getMessage());
             } catch (TokenBudgetExceededException $exception) {
@@ -145,6 +155,7 @@ class RunConversationScript
                 ContextLimit::shareAfter($response),
                 app(CompactedSteps::class)->removedCharacters($response->invocationId, 0),
                 self::summarize($stored, $user),
+                $firstTextMs,
             );
 
             if ($afterTurn !== null && $afterTurn($result) === false && $index + 1 < count($scriptTurns)) {

@@ -807,6 +807,175 @@
             "input": {"channel": "user-app", "question": "hello"},
             "expected": {"articles": []},
             "note": "A greeting with no question. No article is about it."
+        },
+        {
+            "id": "follow-up-other-person",
+            "source": "edge",
+            "group": "follow_up",
+            "input": {
+                "channel": "user-app",
+                "question": "And if I do it?",
+                "history": [
+                    {"question": "What happens if my driver cancels?", "answer": "A driver can cancel before the pickup. The trip stays cancelled, and it does not go to a different driver. The cancellation of a driver costs you nothing. Oktopus gives the reserved amount back. You can request a new trip.\n\n[SOURCE: when-the-driver-cancels]"}
+                ]
+            },
+            "expected": {"articles": ["cancel-a-trip"], "passage": ["A cancellation costs nothing. Oktopus has no cancellation fee."]},
+            "note": "\"It\" is the cancellation, and the person changed from the driver to the rider. The words name neither. The passage is the rule of the cost."
+        },
+        {
+            "id": "follow-up-reason",
+            "source": "edge",
+            "group": "follow_up",
+            "input": {
+                "channel": "user-app",
+                "question": "Why does that occur?",
+                "history": [
+                    {"question": "My bank sent the code authentication_required. What does it mean?", "answer": "The code authentication_required means that your bank asked for a confirmation, and you were not in the app at that moment. Use a different card, or ask your bank to permit payments that you do not confirm each time.\n\n[SOURCE: a-refused-payment]"}
+                ]
+            },
+            "expected": {"articles": ["a-refused-payment"], "passage": ["`authentication_required` occurs because Oktopus takes the final fare after the trip"]},
+            "note": "\"That\" is the code of the bank in the turn before. The passage is the sentence with the reason."
+        },
+        {
+            "id": "follow-up-time",
+            "source": "edge",
+            "group": "follow_up",
+            "input": {
+                "channel": "user-app",
+                "question": "How long does that take?",
+                "history": [
+                    {"question": "How do I ask for a refund?", "answer": "The app has no refund button. Open the trip in the app, and send a support request about it. Write what occurred, and the amount that you think is not correct. An admin looks at the trip and decides.\n\n[SOURCE: ask-for-a-refund]"}
+                ]
+            },
+            "expected": {"articles": ["after-a-refund"], "passage": ["After that, your bank decides when the money shows on your account."]},
+            "note": "\"That\" is the refund. The article of the turn before tells how to ask, and a different article gives the time."
+        },
+        {
+            "id": "follow-up-next-step",
+            "source": "edge",
+            "group": "follow_up",
+            "input": {
+                "channel": "user-app",
+                "question": "And if it fails again?",
+                "history": [
+                    {"question": "Why did my card refuse the payment?", "answer": "Oktopus does not see the reason of your bank. The payment provider gives a code for each refusal, and your bank can tell you which code it sent. Your trip is unpaid until you settle it in the app.\n\n[SOURCE: a-refused-payment]"}
+                ]
+            },
+            "expected": {"articles": ["a-refused-payment", "pay-an-unpaid-trip"]},
+            "note": "\"It\" is the payment. The two articles say what to do when a payment fails again. The words \"fails again\" are near to a heading, so this follow-up question can pass with its own words."
+        },
+        {
+            "id": "follow-up-amount",
+            "source": "edge",
+            "group": "follow_up",
+            "input": {
+                "channel": "user-app",
+                "question": "When do I get it back?",
+                "history": [
+                    {"question": "Why does my bank show a pending amount?", "answer": "When a driver accepts your trip, the payment provider reserves the estimate on your card. This is not a payment yet. Your bank can show it as a pending amount.\n\n[SOURCE: the-reserved-amount-on-your-card]"}
+                ]
+            },
+            "expected": {"articles": ["the-reserved-amount-on-your-card"], "passage": ["Your bank decides when the amount shows as free again."]},
+            "note": "\"It\" is the reserved amount. The passage is the sentence about the time."
+        },
+        {
+            "id": "follow-up-cost-driver",
+            "source": "edge",
+            "group": "follow_up",
+            "input": {
+                "channel": "driver-app",
+                "question": "Does it cost me something?",
+                "history": [
+                    {"question": "Can I cancel a trip that I accepted?", "answer": "Yes. You can cancel a trip that you accepted before the pickup, when its status is matched or en route. After the pickup, you cannot cancel it.\n\n[SOURCE: cancel-an-accepted-trip]"}
+                ]
+            },
+            "expected": {"articles": ["cancel-an-accepted-trip"], "passage": ["Oktopus has no cancellation fee for a rider or for a driver."]},
+            "note": "\"It\" is the cancellation by the driver. The passage is the rule of the cost for a driver."
+        },
+        {
+            "id": "follow-up-who-pays-ar",
+            "source": "edge",
+            "group": "follow_up",
+            "input": {
+                "channel": "user-app",
+                "question": "ومن يدفع؟",
+                "history": [
+                    {"question": "ماذا يحدث إذا ألغى السائق الرحلة؟", "answer": "يمكن للسائق إلغاء الرحلة قبل أن يصل إليك ويبدأ الرحلة. تبقى الرحلة ملغاة ولا تنتقل إلى سائق آخر. يمكنك طلب رحلة جديدة.\n\n[SOURCE: when-the-driver-cancels]"}
+                ]
+            },
+            "expected": {"articles": ["when-the-driver-cancels"], "passage": ["The cancellation of a driver costs you nothing."]},
+            "note": "In Arabic: \"What happens if the driver cancels the trip?\", then \"And who pays?\". The passage is the rule of the cost."
+        },
+        {
+            "id": "follow-up-two-turns-back",
+            "source": "edge",
+            "group": "follow_up",
+            "input": {
+                "channel": "user-app",
+                "question": "And who pays for that?",
+                "history": [
+                    {"question": "What happens if my driver cancels?", "answer": "A driver can cancel before the pickup. The trip stays cancelled, and it does not go to a different driver. The cancellation of a driver costs you nothing. Oktopus gives the reserved amount back. You can request a new trip.\n\n[SOURCE: when-the-driver-cancels]"},
+                    {"question": "Thank you.", "answer": "You are welcome."}
+                ]
+            },
+            "expected": {"articles": ["when-the-driver-cancels"], "passage": ["The cancellation of a driver costs you nothing."]},
+            "note": "The subject is two turns back: the turn before is only a thank you. A join with the last question gets \"Thank you.\" and no subject."
+        },
+        {
+            "id": "control-names-its-subject",
+            "source": "edge",
+            "group": "follow_up",
+            "input": {
+                "channel": "user-app",
+                "question": "And when the driver cancels?",
+                "history": [
+                    {"question": "What happens if I cancel?", "answer": "You can cancel your trip before the pickup. A cancellation costs nothing. You can request a new trip immediately.\n\n[SOURCE: cancel-a-trip]"}
+                ]
+            },
+            "expected": {"articles": ["when-the-driver-cancels"], "passage": ["The cancellation of a driver costs you nothing."]},
+            "note": "A control: the message names its subject, so its own words find the article. A search question must not make it worse."
+        },
+        {
+            "id": "control-new-subject",
+            "source": "edge",
+            "group": "follow_up",
+            "input": {
+                "channel": "user-app",
+                "question": "How do I change my phone number?",
+                "history": [
+                    {"question": "How do I ask for a refund?", "answer": "The app has no refund button. Open the trip in the app, and send a support request about it. Write what occurred, and the amount that you think is not correct. An admin looks at the trip and decides.\n\n[SOURCE: ask-for-a-refund]"}
+                ]
+            },
+            "expected": {"articles": ["change-your-account-details"], "passage": ["Oktopus does not keep a phone number."]},
+            "note": "A control: the user changes the subject from a refund to the account. A search question that keeps the refund moves the correct article down."
+        },
+        {
+            "id": "control-thank-you",
+            "source": "edge",
+            "group": "follow_up",
+            "input": {
+                "channel": "user-app",
+                "question": "Thank you.",
+                "history": [
+                    {"question": "What happens if my driver cancels?", "answer": "A driver can cancel before the pickup. The trip stays cancelled, and it does not go to a different driver. The cancellation of a driver costs you nothing. Oktopus gives the reserved amount back. You can request a new trip.\n\n[SOURCE: when-the-driver-cancels]"}
+                ]
+            },
+            "expected": {"articles": []},
+            "note": "A control: a message with no question. No article is necessary, and each chunk in the block is a cost."
+        },
+        {
+            "id": "control-trip-distance",
+            "source": "edge",
+            "group": "follow_up",
+            "input": {
+                "channel": "user-app",
+                "question": "How far was that trip?",
+                "history": [
+                    {"question": "How much was my last trip?", "answer": "The final fare of your last trip was 59.08 AED."}
+                ]
+            },
+            "expected": {"articles": []},
+            "note": "A control: a question for a value of one trip. A tool gives the distance, and no article does."
         }
     ]
 }
