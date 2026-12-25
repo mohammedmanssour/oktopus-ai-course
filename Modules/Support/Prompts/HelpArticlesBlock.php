@@ -4,6 +4,8 @@ namespace Modules\Support\Prompts;
 
 use Modules\Support\Data\FoundHelpArticleChunkData;
 use Modules\Support\Data\RetrievedHelpArticlesData;
+use Modules\Support\Data\TurnSearchData;
+use Modules\Support\Enums\ChunkOrder;
 use Modules\Support\Enums\RetrievalStatus;
 use Modules\Support\Models\HelpArticleChunk;
 
@@ -19,9 +21,11 @@ use Modules\Support\Models\HelpArticleChunk;
  *     </help_article>
  *     </help_articles>
  *
- * - The chunks of one article are between one pair of tags, in the sequence of the article. So the model reads an
- *   article one time, with one slug, and the parts of its text are in their sequence.
- * - The articles are in the sequence of their best chunk: the article of the nearest chunk is first.
+ * - The order is a setting, `support.articles.context.order` (ChunkOrder, ADR 0043). With `article`, the chunks of one
+ *   article are between one pair of tags, in the sequence of the article, and the article of the nearest chunk is
+ *   first. So the model reads an article one time, and the parts of its text are in their sequence.
+ * - With `best_first` and `best_last`, the chunks are in the sequence of their similarity. Two chunks of one article
+ *   share one pair of tags only when no chunk of another article is between them.
  * - A chunk that starts in the middle of a section has no heading in its text. The block writes the heading of the
  *   section before it (ADR 0039), but not when the chunk above it is of the same section.
  * - The line `[...]` is between two chunks of one article. It says that the two texts are parts of the article, and
@@ -46,7 +50,8 @@ use Modules\Support\Models\HelpArticleChunk;
  *
  * The result of the search tool has the same form (FindHelpArticles, ADR 0042): for() writes it. So rule 11 and rule
  * 12 of the instructions, the cleaning of the delimiters, and the reader of the slugs serve the two ways of
- * retrieval. searchAsOneLine() is the form of an old search result.
+ * retrieval. searchAsOneLine() is the form of an old search result. The result of a search has only the chunks that the
+ * turn does not have, and lines about the other ones: forSearch() (ADR 0043).
  */
 final class HelpArticlesBlock
 {
@@ -60,6 +65,12 @@ final class HelpArticlesBlock
     public const string NoMatch = 'No help article matches this question.';
 
     public const string Unavailable = 'The search of the help articles failed for this question. No help article is available.';
+
+    /** The line for the chunks that a search found and that the turn already has. */
+    public const string Repeated = 'The search also found text that you already have above. It is not repeated here. Read it in these articles: %s.';
+
+    /** The line for the chunks that did not fit the budget of the turn. */
+    public const string LeftOut = 'Parts that were found and not sent: %d. The text of the help articles for this message reached its maximum. Do not search again.';
 
     /** The start of the line that replaces the block of an earlier turn. */
     public const string EarlierTurn = 'Help articles of that turn: ';
@@ -86,30 +97,89 @@ final class HelpArticlesBlock
     }
 
     /**
-     * The chunks as articles between their tags: one article for the chunks that came from it. RetrieveHelpArticles
-     * measures this text against the maximum of the block.
+     * The result of a search of the model that found a chunk: the new chunks as articles, a line with the articles of
+     * the chunks that the turn already has, and a line with the count of the chunks that did not fit the budget of the
+     * turn. The lines are inside the block, so searchAsOneLine() replaces them with it.
+     */
+    public static function forSearch(TurnSearchData $search): string
+    {
+        return implode("\n", array_filter([
+            '<'.self::Tag.'>',
+            $search->new === [] ? null : self::articles($search->new),
+            $search->repeated === [] ? null : sprintf(self::Repeated, implode(', ', $search->repeatedSlugs())),
+            $search->left_out === 0 ? null : sprintf(self::LeftOut, $search->left_out),
+            '</'.self::Tag.'>',
+        ], fn (?string $line): bool => $line !== null));
+    }
+
+    /**
+     * The chunks as articles between their tags, in the order of the configuration. RetrieveHelpArticles measures this
+     * text against the maximum of the block, and TurnChunks against the budget of the turn.
      *
      * @param  list<FoundHelpArticleChunkData>  $chunks  the nearest first
      */
     public static function articles(array $chunks): string
     {
-        $byArticle = [];
+        $order = ChunkOrder::configured();
+        $groups = $order === ChunkOrder::Article
+            ? self::byArticle($chunks)
+            : self::byRank($order === ChunkOrder::BestLast ? array_reverse($chunks) : $chunks);
 
-        foreach ($chunks as $found) {
-            $byArticle[$found->chunk->help_article_id][] = $found->chunk;
-        }
-
-        return implode("\n", array_map(self::article(...), array_values($byArticle)));
+        return implode("\n", array_map(self::article(...), $groups));
     }
 
     /**
-     * The chunks of one article between the tags of the article, in the sequence of the article.
+     * One group for each article, in the sequence of its nearest chunk, with its chunks in the sequence of the article.
+     *
+     * @param  list<FoundHelpArticleChunkData>  $chunks
+     * @return list<non-empty-list<HelpArticleChunk>>
+     */
+    private static function byArticle(array $chunks): array
+    {
+        $groups = [];
+
+        foreach ($chunks as $found) {
+            $groups[$found->chunk->help_article_id][] = $found->chunk;
+        }
+
+        foreach ($groups as &$group) {
+            usort($group, fn (HelpArticleChunk $a, HelpArticleChunk $b): int => $a->position <=> $b->position);
+        }
+
+        return array_values($groups);
+    }
+
+    /**
+     * The chunks in the sequence that they have, with one group for the chunks of one article that are next to each
+     * other.
+     *
+     * @param  list<FoundHelpArticleChunkData>  $chunks
+     * @return list<non-empty-list<HelpArticleChunk>>
+     */
+    private static function byRank(array $chunks): array
+    {
+        $groups = [];
+
+        foreach ($chunks as $found) {
+            $last = count($groups) - 1;
+
+            if ($last >= 0 && $groups[$last][0]->help_article_id === $found->chunk->help_article_id) {
+                $groups[$last][] = $found->chunk;
+            } else {
+                $groups[] = [$found->chunk];
+            }
+        }
+
+        return $groups;
+    }
+
+    /**
+     * The chunks of one group between the tags of their article.
      *
      * @param  non-empty-list<HelpArticleChunk>  $chunks
      */
     private static function article(array $chunks): string
     {
-        usort($chunks, fn (HelpArticleChunk $a, HelpArticleChunk $b): int => $a->position <=> $b->position);
         $article = $chunks[0]->article;
 
         return implode("\n", [

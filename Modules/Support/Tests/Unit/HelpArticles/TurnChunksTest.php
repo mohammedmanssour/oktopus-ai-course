@@ -2,17 +2,27 @@
 
 namespace Modules\Support\Tests\Unit\HelpArticles;
 
+use Modules\Support\Actions\RetrieveHelpArticles;
+use Modules\Support\Data\FoundHelpArticleChunkData;
 use Modules\Support\HelpArticles\TurnChunks;
 use Modules\Support\Tests\Support\MakesHelpArticles;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
 /**
- * The chunks of one run: the block of the prompt, and the result of each search of the model (ADR 0042).
+ * The chunks of one run: the block of the prompt, and the result of each search of the model (ADR 0042), with one
+ * budget for the two (ADR 0043).
  */
 class TurnChunksTest extends TestCase
 {
     use MakesHelpArticles;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        config(['support.articles.turn.max_chunks' => 8, 'support.articles.turn.max_tokens' => 2500]);
+    }
 
     #[Test]
     public function a_run_with_no_block_and_no_search_has_no_article(): void
@@ -70,6 +80,93 @@ class TurnChunksTest extends TestCase
         $this->assertSame(['when-the-driver-cancels'], $turn->foundSlugs());
     }
 
+    /**
+     * Fadi's turn: the search finds two new chunks, and two chunks that the block has. The model gets the new ones.
+     */
+    #[Test]
+    public function a_search_gives_only_the_chunks_that_the_block_does_not_have(): void
+    {
+        $turn = TurnChunks::ofRetrieved($this->retrieved(['when-the-driver-cancels' => 'It costs you nothing.', 'cancel-a-trip' => 'You can cancel.']));
+
+        $search = $turn->addSearch([
+            $this->foundChunk('when-the-driver-cancels', 'It costs you nothing.', similarity: 0.7),
+            $this->foundChunk('when-no-driver-accepts', 'Request the trip again.', position: 1, similarity: 0.68),
+            $this->foundChunk('when-the-driver-cancels', 'Request a new trip.', position: 1, similarity: 0.6),
+        ]);
+
+        $this->assertSame(['when-no-driver-accepts#1', 'when-the-driver-cancels#1'], $this->names($search->new));
+        $this->assertSame(['when-the-driver-cancels#0'], $this->names($search->repeated));
+        $this->assertSame(['when-the-driver-cancels'], $search->repeatedSlugs());
+        $this->assertSame([1, 0], [$turn->repeated(), $turn->leftOut()]);
+        $this->assertSame([
+            ['when-the-driver-cancels#0', 'cancel-a-trip#0'],
+            ['when-no-driver-accepts#1', 'when-the-driver-cancels#1'],
+        ], $turn->places());
+        $this->assertSame(['when-no-driver-accepts', 'when-the-driver-cancels'], $turn->foundSlugs());
+    }
+
+    #[Test]
+    public function a_second_search_does_not_give_a_chunk_of_the_first_search_again(): void
+    {
+        $turn = TurnChunks::none();
+        $turn->addSearch([$this->foundChunk('cancel-a-trip', 'You can cancel.')]);
+
+        $second = $turn->addSearch([$this->foundChunk('cancel-a-trip', 'You can cancel.')]);
+
+        $this->assertSame([], $second->new);
+        $this->assertSame(['cancel-a-trip#0'], $this->names($second->repeated));
+        $this->assertSame([[], ['cancel-a-trip#0'], []], $turn->places());
+    }
+
+    #[Test]
+    public function the_turn_has_a_maximum_of_chunks_and_the_farthest_chunks_are_left_out(): void
+    {
+        config(['support.articles.turn.max_chunks' => 3]);
+        $turn = TurnChunks::ofRetrieved($this->retrieved(['pay-an-unpaid-trip' => 'Tap Pay.', 'payment-methods' => 'Oktopus accepts cards.']));
+
+        $search = $turn->addSearch([
+            $this->foundChunk('cancel-a-trip', 'You can cancel.', similarity: 0.6),
+            $this->foundChunk('request-a-trip', 'Select a pickup point.', similarity: 0.5),
+            $this->foundChunk('payment-methods', 'Oktopus accepts cards.', similarity: 0.4),
+        ]);
+
+        $this->assertSame(['cancel-a-trip#0'], $this->names($search->new));
+        $this->assertSame(1, $search->left_out);
+        $this->assertSame(1, $turn->leftOut());
+        $this->assertSame(['payment-methods#0'], $this->names($search->repeated), 'A chunk that the turn has needs no room, so it is not left out.');
+        $this->assertFalse($turn->articles()->has('request-a-trip'), 'The model did not get this chunk, so its article is not a source of the turn.');
+    }
+
+    #[Test]
+    public function the_turn_has_a_maximum_of_tokens_and_a_smaller_chunk_gets_its_chance(): void
+    {
+        $retrieved = $this->retrieved(['pay-an-unpaid-trip' => str_repeat('Tap Pay. ', 30)]);
+        $small = $this->foundChunk('request-a-trip', 'Select a pickup point.', similarity: 0.5);
+        $budget = RetrieveHelpArticles::estimatedTokens($retrieved->chunks) + RetrieveHelpArticles::estimatedTokens([$small]);
+        config(['support.articles.turn.max_tokens' => $budget]);
+        $turn = TurnChunks::ofRetrieved($retrieved);
+
+        $search = $turn->addSearch([$this->foundChunk('cancel-a-trip', str_repeat('You can cancel. ', 30), similarity: 0.6), $small]);
+
+        $this->assertSame(['request-a-trip#0'], $this->names($search->new));
+        $this->assertSame(1, $search->left_out);
+        $this->assertSame($budget, $turn->tokens());
+    }
+
+    /**
+     * The block is in the prompt before the first search, so the budget cannot cut it. The maximum of the block and
+     * the maximum of the turn are two values of the configuration, and this test holds their relation.
+     */
+    #[Test]
+    public function the_block_of_the_configuration_fits_the_budget_of_the_turn(): void
+    {
+        $articles = require module_path('Support', 'config/config.php');
+        $articles = $articles['articles'];
+
+        $this->assertLessThan($articles['turn']['max_tokens'], $articles['context']['max_tokens']);
+        $this->assertLessThan($articles['turn']['max_chunks'], $articles['context']['limit']);
+    }
+
     #[Test]
     public function the_block_of_one_run_is_not_in_the_chunks_of_a_different_run(): void
     {
@@ -80,5 +177,14 @@ class TurnChunksTest extends TestCase
 
         $this->assertSame([], $second->articles()->slugs());
         $this->assertSame(0, $second->searches());
+    }
+
+    /**
+     * @param  list<FoundHelpArticleChunkData>  $chunks
+     * @return list<string>
+     */
+    private function names(array $chunks): array
+    {
+        return array_map(fn (FoundHelpArticleChunkData $found): string => $found->chunk->article->slug.'#'.$found->chunk->position, $chunks);
     }
 }

@@ -36,6 +36,9 @@ use Modules\Users\Models\User;
  * With the chunks of the turn (TurnChunks, ADR 0042), the line has `help_article_searches`, the count of the searches
  * of the model, and `help_articles_found`, the articles of their results. Each search is one more step, so the count
  * of the lines with a search is a number of the cost. The text of a query is not here: it can hold words of a trip.
+ * `help_article_tokens` is the estimate of the chunks of the turn, `help_article_chunks_repeated` counts the chunks
+ * that a search found again, and `help_article_chunks_left_out` counts the chunks above the budget of the turn (ADR
+ * 0043). A count of the last one that grows shows a budget that is too small.
  */
 class LogAnswer
 {
@@ -56,6 +59,9 @@ class LogAnswer
             ...($turn === null ? [] : [
                 'help_article_searches' => $turn->searches(),
                 'help_articles_found' => $turn->foundSlugs(),
+                'help_article_tokens' => $turn->tokens(),
+                'help_article_chunks_repeated' => $turn->repeated(),
+                'help_article_chunks_left_out' => $turn->leftOut(),
             ]),
             'sources' => $answer->sourceSlugs(),
             'no_answer' => $answer->no_answer,

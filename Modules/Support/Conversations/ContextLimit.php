@@ -32,11 +32,11 @@ use Modules\Users\Models\User;
  * A client that loads a conversation gets the same state before its next turn (stateBefore()): the estimate with an
  * empty question. A question adds its own text, up to 1,000 characters.
  *
- * The limit has room for the help articles of a question (ADR 0034). The prompt of a question holds its articles, so
- * check() counts them. Before the question is known, an estimate reserves the maximum of the block
- * (estimateBeforeQuestion()): the state for a client, and the threshold of a conversation summary. Without the
- * reserve, the summary keeps the history near the limit, and the articles of the next question make the
- * conversation full.
+ * The limit has room for the help articles of a turn (ADR 0034 and ADR 0043). The prompt of a question holds its block,
+ * so check() counts it. Before the question is known, an estimate reserves the budget of a turn: the block and the
+ * results of the searches (estimateBeforeQuestion()). It is for the state for a client, and for the threshold of a
+ * conversation summary. Without the reserve, the summary keeps the history near the limit, and the articles of the
+ * next question make the conversation full.
  */
 final class ContextLimit
 {
@@ -69,7 +69,7 @@ final class ContextLimit
 
     /**
      * The estimate of the first step of the next turn, before its question is known: the estimate with this prompt,
-     * and the most tokens that the help articles of a question can add (RetrieveHelpArticles::reservedTokens()).
+     * and the most tokens that the help articles of a turn can add (RetrieveHelpArticles::reservedTokens()).
      */
     public static function estimateBeforeQuestion(?User $user, Channel $channel, string $prompt, ?Conversation $conversation = null): int
     {
@@ -103,7 +103,7 @@ final class ContextLimit
     /**
      * The state of a stored conversation before its next turn, for a client that loads it: the estimated share of
      * the limit, the warning, and the full state. A full conversation can be read. It cannot continue. The estimate
-     * reserves the block of help articles, so a conversation that is not full here is not full for its next question.
+     * reserves the budget of the help articles, so a conversation that is not full here is not full for its next question.
      *
      * @return array{contextShare: float, isAlmostFull: bool, isFull: bool}
      */

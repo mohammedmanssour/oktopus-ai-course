@@ -224,7 +224,7 @@ class RetrieveHelpArticlesTest extends TestCase
     #[Test]
     public function the_reserved_tokens_are_the_maximum_of_the_block_and_zero_with_the_retrieval_off(): void
     {
-        $this->assertSame(2500, RetrieveHelpArticles::reservedTokens());
+        $this->assertSame(3500, RetrieveHelpArticles::reservedTokens());
 
         config(['support.articles.context.limit' => 0]);
 

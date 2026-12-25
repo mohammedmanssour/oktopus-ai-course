@@ -49,6 +49,8 @@ use Modules\Users\Enums\Channel;
  *   the answer says that the help articles are not available now.
  * - The run counts its searches and holds their chunks in TurnChunks, which the action that builds the agent gives
  *   to the tool. The check of a source reads it after the run (ADR 0041).
+ * - TurnChunks holds the budget of the turn (ADR 0043). The result has only the chunks that the turn does not have
+ *   and that fit the budget. It names the articles of the other ones, and it says how many were left out.
  *
  * The text of each query goes to the embedding provider. The model writes it from a tool result, so it can hold
  * words of a trip of the user. The description tells the model to write no id, no name, and no amount.
@@ -57,9 +59,10 @@ final class FindHelpArticles extends SimilaritySearch
 {
     /**
      * The most characters of a result: a block at `support.articles.context.max_tokens` (2,500 estimated tokens, which
-     * are approximately 6,150 characters of text) with its tags. A test holds it.
+     * are approximately 6,150 characters of text), its tags, and the two lines about the chunks that are not in it. A
+     * test holds it.
      */
-    public const int MaxResultCharacters = 6_300;
+    public const int MaxResultCharacters = 6_650;
 
     public const string NoMatch = 'No help article matches this search.';
 
@@ -135,12 +138,12 @@ final class FindHelpArticles extends SimilaritySearch
         /** @var RetrievedHelpArticlesData $retrieved */
         $retrieved = $this->search($request);
 
-        $this->turn->addSearch($retrieved->chunks);
+        $search = $this->turn->addSearch($retrieved->chunks);
 
         return match (true) {
             $retrieved->status === RetrievalStatus::Unavailable => self::Unavailable,
             $retrieved->chunks === [] => self::NoMatch,
-            default => (string) HelpArticlesBlock::for($retrieved),
+            default => HelpArticlesBlock::forSearch($search),
         };
     }
 }

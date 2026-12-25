@@ -48,3 +48,7 @@ The estimate is a guard with a price. It is approximately 10% above the real cou
 ## Note (ADR 0034)
 
 The limit is 14,500 since Module 11: 12,000 for the conversation, as this record calculates it, and 2,500 for the help articles of a question. With the articles in each prompt and a limit of 12,000, `omar-long` was full at turn 7 of 25. The conversation summary kept the history near the limit, and the articles of the next question went above it. An estimate that is made before the question is known now reserves the maximum of the block (`ContextLimit::estimateBeforeQuestion()`). One turn sends 72,500 input tokens at most.
+
+## Note (ADR 0043)
+
+The limit is 20,500 since Module 13, Lesson 3: 17,000 for the conversation, and 3,500 for the help articles of a turn, in the block and in the results of the search tool together. The start of a request grew to 9,265 estimated tokens for a rider, so the part of the conversation grew too. The relation "one turn at the limit sends the daily token budget at most" is replaced: with the prompt cache, one turn at the limit counts as less than half of the daily token budget (`BudgetTokens`). A fast test holds it.
