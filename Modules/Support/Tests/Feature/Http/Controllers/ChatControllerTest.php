@@ -75,11 +75,11 @@ class ChatControllerTest extends TestCase
     }
 
     /**
-     * The text parts arrive while the model writes, so they have the source line. The finish part has the sources that
-     * the user can open (ADR 0035): an admin policy is not one of them in the user app.
+     * The text parts have no source line (ADR 0048). The source parts and the finish part have the sources that the user
+     * can open (ADR 0035): an admin policy is not one of them in the user app.
      */
     #[Test]
-    public function the_finish_part_has_the_sources_that_the_user_can_open_and_the_text_parts_still_have_the_source_lines(): void
+    public function the_stream_has_the_sources_that_the_user_can_open_as_parts_and_its_text_has_no_source_line(): void
     {
         $this->withRetrievalFor(self::QUESTION, audience: HelpArticleAudience::Rider);
         HelpArticle::factory()->forAudience(HelpArticleAudience::Rider)->create(['slug' => 'payment-methods']);
@@ -92,7 +92,8 @@ class ChatControllerTest extends TestCase
         $this->assertIsArray($finish);
         $this->assertSame([['slug' => 'pay-an-unpaid-trip', 'title' => 'Settle an unpaid trip', 'section' => null]], $finish['messageMetadata']['sources']);
         $this->assertFalse($finish['messageMetadata']['noAnswer']);
-        $this->assertStringContainsString('[SOURCE: pay-an-unpaid-trip]', implode('', array_column(array_filter($parts, fn (mixed $part): bool => ($part['type'] ?? null) === 'text-delta'), 'delta')));
+        $this->assertSame('Open the trip, and tap Pay.', implode('', array_column(array_filter($parts, fn (mixed $part): bool => ($part['type'] ?? null) === 'text-delta'), 'delta')));
+        $this->assertSame(['pay-an-unpaid-trip'], array_column(array_filter($parts, is_array(...)), 'sourceId'));
     }
 
     /**

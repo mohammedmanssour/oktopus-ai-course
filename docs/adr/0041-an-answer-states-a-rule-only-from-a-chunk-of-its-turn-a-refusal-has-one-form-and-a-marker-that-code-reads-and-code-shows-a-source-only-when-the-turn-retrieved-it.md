@@ -60,3 +60,7 @@ The runs, on 2026-12-25, with `claude-sonnet-5-5`:
 - The fourth example of the direct answer was written by hand, against the practice of ADR 0021 to take an example from a real answer. A real refusal has the same form, so replace it when the form changes.
 - A refusal depends on the search. When the search looks for the wrong subject, a question that an article answers gets a refusal. Module 13, Lesson 2 works on this.
 - The draft set has no support request about a rule that no article gives. Nothing measured the new `[ADMIN: ...]` marker of a draft. No draft of the 8 had `[NO_ANSWER]`.
+
+## Note (ADR 0048)
+
+Since Module 14, Lesson 4, the stream removes `[NO_ANSWER]` from its text parts. The consequence about the second marker in the stream is corrected.

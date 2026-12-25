@@ -34,17 +34,33 @@ use Modules\Users\Enums\Channel;
  * A marker can be anywhere in the text, and in upper or lower case. A marker that the output limit cut at the end of
  * the text, such as `[SOURCE: pay-an-un` or `[NO_ANS`, is removed. A cut source names no source, and a cut refusal
  * marker is no refusal: code cannot know what the model started to write.
+ *
+ * The stream removes the same markers while the model writes them (MarkerFilter, ADR 0048). It uses the patterns of this
+ * class, so the stream and the transcript show the same text. For this, a marker has a maximum length, and
+ * withoutMarkers() reads the text one time: text that comes together when a marker goes away is not a marker.
  */
 final readonly class AnswerSources
 {
+    /**
+     * The maximum length of the text between the colon and the closing bracket, in bytes. A slug has 100 characters at
+     * most. A longer text is not a marker, so the stream does not wait for its end.
+     */
+    public const int MaxSourceLength = 200;
+
+    /** The text of a source line between its colon and its closing bracket. */
+    private const string SourceText = '[^\]\n]{0,'.self::MaxSourceLength.'}';
+
     /** One marker, with the text between the colon and the closing bracket. */
-    private const string Marker = '/[ \t]*\[SOURCE:([^\]\n]*)\]/iu';
+    private const string Marker = '/\[SOURCE:('.self::SourceText.')\]/i';
 
     /** The marker of a refusal. */
-    private const string NoAnswerMarker = '/[ \t]*\[NO_ANSWER\]/iu';
+    private const string NoAnswerMarker = '/\[NO_ANSWER\]/i';
 
-    /** The start of a marker at the end of the text, with no closing bracket: the output limit cut it. */
-    private const string CutMarker = '/[ \t]*\[(?:S(?:O(?:U(?:R(?:C(?:E(?::[^\]\n]*)?)?)?)?)?)?|N(?:O(?:_(?:A(?:N(?:S(?:W(?:E(?:R)?)?)?)?)?)?)?)?)?$/iu';
+    /** Each complete marker, with the spaces before it. */
+    private const string CompleteMarker = '[ \t]*\[(?:SOURCE:'.self::SourceText.'|NO_ANSWER)\]';
+
+    /** The start of a marker at the end of the text, with no closing bracket: more text comes, or the output limit cut it. */
+    private const string OpenMarker = '\[(?:S(?:O(?:U(?:R(?:C(?:E(?::'.self::SourceText.')?)?)?)?)?)?|N(?:O(?:_(?:A(?:N(?:S(?:W(?:E(?:R)?)?)?)?)?)?)?)?)?$';
 
     /** The form of a slug: the name of a help article file. */
     private const string Slug = '/^[a-z0-9-]{1,100}$/';
@@ -148,8 +164,32 @@ final readonly class AnswerSources
      */
     public static function withoutMarkers(string $text): string
     {
-        $text = (string) preg_replace([self::Marker, self::NoAnswerMarker, self::CutMarker], '', $text);
+        $text = (string) preg_replace('/'.self::CompleteMarker.'|[ \t]*'.self::OpenMarker.'/iD', '', $text);
 
-        return rtrim((string) preg_replace("/\n{3,}/", "\n\n", $text));
+        return rtrim(self::withoutExtraLines($text));
+    }
+
+    /**
+     * The text with no complete marker. The start of a marker at the end stays: in a stream, more text can come.
+     */
+    public static function withoutCompleteMarkers(string $text): string
+    {
+        return (string) preg_replace('/'.self::CompleteMarker.'/i', '', $text);
+    }
+
+    /**
+     * The text with one empty line in each place where a removed marker left more.
+     */
+    public static function withoutExtraLines(string $text): string
+    {
+        return (string) preg_replace("/\n{3,}/", "\n\n", $text);
+    }
+
+    /**
+     * The position in bytes of the `[` at the end of the text that can still become a marker, or null.
+     */
+    public static function openMarkerAt(string $text): ?int
+    {
+        return preg_match('/'.self::OpenMarker.'/iD', $text, $match, PREG_OFFSET_CAPTURE) === 1 ? $match[0][1] : null;
     }
 }

@@ -72,10 +72,11 @@ class TranscriptTest extends TestCase
         ], Channel::UserApp);
 
         $this->assertSame('How do I pay it?', $messages[0]['parts'][0]['text']);
-        $this->assertSame([['type' => 'step-start'], ['type' => 'text', 'text' => 'Open the trip, and tap Pay.', 'state' => 'done']], $messages[1]['parts']);
+        $source = ['type' => 'source-document', 'sourceId' => 'pay-an-unpaid-trip', 'mediaType' => 'text/markdown', 'title' => 'Settle an unpaid trip'];
+        $this->assertSame([['type' => 'step-start'], ['type' => 'text', 'text' => 'Open the trip, and tap Pay.', 'state' => 'done'], $source], $messages[1]['parts']);
         $this->assertSame([['slug' => 'pay-an-unpaid-trip', 'title' => 'Settle an unpaid trip', 'section' => null]], $messages[1]['metadata']['sources']);
         $this->assertFalse($messages[1]['metadata']['noAnswer']);
-        $this->assertSame([['type' => 'step-start']], $messages[3]['parts']);
+        $this->assertSame([['type' => 'step-start'], $source], $messages[3]['parts']);
     }
 
     /**

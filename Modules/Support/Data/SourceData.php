@@ -36,7 +36,35 @@ class SourceData
         return [
             'slug' => $this->slug,
             'title' => $this->title,
-            'section' => $this->heading === null || $this->anchor === null ? null : ['heading' => $this->heading, 'anchor' => $this->anchor],
+            'section' => $this->section(),
         ];
+    }
+
+    /**
+     * The source as a part of a message, in the stream and in the transcript (ADR 0048). The type is a part of the
+     * protocol of the Vercel AI SDK for a document of the application. That part permits no other field, so the section
+     * is in `providerMetadata`.
+     *
+     * @return array{type: string, sourceId: string, mediaType: string, title: string, providerMetadata?: array{oktopus: array{section: array{heading: string, anchor: string}}}}
+     */
+    public function toPart(): array
+    {
+        $section = $this->section();
+
+        return [
+            'type' => 'source-document',
+            'sourceId' => $this->slug,
+            'mediaType' => 'text/markdown',
+            'title' => $this->title,
+            ...($section === null ? [] : ['providerMetadata' => ['oktopus' => ['section' => $section]]]),
+        ];
+    }
+
+    /**
+     * @return ?array{heading: string, anchor: string}
+     */
+    private function section(): ?array
+    {
+        return $this->heading === null || $this->anchor === null ? null : ['heading' => $this->heading, 'anchor' => $this->anchor];
     }
 }
