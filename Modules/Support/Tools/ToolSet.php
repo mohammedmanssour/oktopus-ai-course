@@ -4,6 +4,7 @@ namespace Modules\Support\Tools;
 
 use Laravel\Ai\Contracts\Tool;
 use Laravel\Ai\Providers\Tools\ToolSearch;
+use Modules\Support\Enums\RetrievalMode;
 use Modules\Support\Enums\SupportTask;
 use Modules\Support\HelpArticles\TurnChunks;
 use Modules\Users\Enums\Channel;
@@ -31,8 +32,8 @@ use Modules\Users\Models\User;
  * - The admin panel has no chat, and a draft runs for its writer in the channel of the writer (ADR 0014). So the
  *   admin panel gets no tool, and a run without a user gets no tool.
  * - FindHelpArticles searches the help articles (ADR 0042). It is in each set of a user, after the tools of the role,
- *   when `support.articles.tool.enabled` is on. It reads no data of a user: it is built for the channel, and the
- *   channel is its access rule. It gets the TurnChunks of the run, which count its searches and hold their chunks.
+ *   when the retrieval mode has the tool (RetrievalMode, ADR 0046). It reads no data of a user: it is built for the
+ *   channel, and the channel is its access rule. It gets the TurnChunks of the run, which count its searches and hold their chunks.
  *
  * Each other tool is built for the user (ADR 0014). With `support.tools.deferred_loading`, the two tools of a draft are in
  * one ToolSearch: the model gets a search tool in place of their definitions, and loads a definition when it needs
@@ -50,7 +51,7 @@ final class ToolSet
         }
 
         // The trip tool and the search tool share the chunks of the run: one budget, and no chunk two times (ADR 0044).
-        $turn = config('support.articles.tool.enabled') ? ($turn ?? TurnChunks::none()) : null;
+        $turn = RetrievalMode::configured()->hasTool() ? ($turn ?? TurnChunks::none()) : null;
 
         $role = match ($channel) {
             Channel::UserApp => [new LookupTrip($user, $turn), new ListTrips($user), new LookupPayments($user)],

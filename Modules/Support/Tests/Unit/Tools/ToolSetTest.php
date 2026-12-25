@@ -148,15 +148,31 @@ class ToolSetTest extends TestCase
             $this->assertSame($turn ?? $turnOf($set[0]), $turnOf($set[0]));
         }
 
-        config(['support.articles.tool.enabled' => false]);
+        config(['support.articles.mode' => 'block']);
 
         $this->assertNull($turnOf(ToolSet::for($user, Channel::UserApp, SupportTask::Answer, TurnChunks::none())[0]));
     }
 
+    /**
+     * With the mode `tool`, the search tool is the only way to a help article. So each set of a user must have it.
+     */
     #[Test]
-    public function with_the_switch_off_no_set_has_the_search_tool(): void
+    public function with_the_mode_tool_each_set_of_a_user_has_the_search_tool(): void
     {
-        config(['support.articles.tool.enabled' => false, 'support.tools.deferred_loading' => false]);
+        config(['support.articles.mode' => 'tool']);
+        $user = User::factory()->make();
+
+        foreach ([Channel::UserApp, Channel::DriverApp] as $channel) {
+            foreach (SupportTask::cases() as $task) {
+                $this->assertContains('FindHelpArticles', $this->names(ToolSet::for($user, $channel, $task)));
+            }
+        }
+    }
+
+    #[Test]
+    public function with_the_mode_block_no_set_has_the_search_tool(): void
+    {
+        config(['support.articles.mode' => 'block', 'support.tools.deferred_loading' => false]);
         $user = User::factory()->make();
 
         $this->assertSame(['LookupTrip', 'ListTrips', 'LookupPayments'], $this->names(ToolSet::for($user, Channel::UserApp, SupportTask::Answer)));

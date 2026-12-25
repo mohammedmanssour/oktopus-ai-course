@@ -11,6 +11,7 @@ use Modules\Support\Data\FoundHelpArticleChunkData;
 use Modules\Support\Data\HelpArticleSearchData;
 use Modules\Support\Data\RetrievedHelpArticlesData;
 use Modules\Support\Data\SearchQuestionData;
+use Modules\Support\Enums\RetrievalMode;
 use Modules\Support\Enums\RetrievalStatus;
 use Modules\Support\Exceptions\HelpArticleSearchUnavailableException;
 use Modules\Support\HelpArticles\TurnChunks;
@@ -26,7 +27,7 @@ use Modules\Users\Enums\Channel;
  *   access rule of the prompt: a chunk of an admin policy never enters the prompt of a rider, also when it is the
  *   nearest text.
  * - The limit is `support.articles.context.limit` chunks. Each chunk in the prompt costs tokens in each step of the
- *   turn. With a limit of 0, the retrieval is off, and no request is made.
+ *   turn. With a limit of 0, or with the mode `tool` (RetrievalMode, ADR 0046), the block is off, and no request is made.
  * - The block has a maximum of estimated tokens, `support.articles.context.max_tokens`. The chunks go in whole, the
  *   nearest first. A chunk that does not fit is left out and counted, and the next chunk gets its chance. A chunk is
  *   never cut.
@@ -41,8 +42,8 @@ use Modules\Users\Enums\Channel;
  *
  * The search tool of the assistant (FindHelpArticles, ADR 0042) calls this action too, with the query of the model
  * and its own limit. So a search of the model has the access rule, the minimum similarity, the maximum of tokens,
- * and the result of a failed search of the block. With a limit from the caller, the switch of the block
- * (`support.articles.context.limit` 0) does not apply.
+ * and the result of a failed search of the block. With a limit from the caller, the mode and the switch of the block
+ * (`support.articles.context.limit` 0) do not apply.
  *
  * The text is the search question of the message (WriteSearchQuestion, ADR 0045). By default, it is the text of the
  * user. forQuestion() makes no search when the small model said that no help article can help.
@@ -124,11 +125,11 @@ class RetrieveHelpArticles
     }
 
     /**
-     * The most chunks of one block. 0: the retrieval is off.
+     * The most chunks of one block. 0: the block is off, by its limit or by the retrieval mode.
      */
     public static function limit(): int
     {
-        return max(0, (int) config('support.articles.context.limit'));
+        return RetrievalMode::configured()->hasBlock() ? max(0, (int) config('support.articles.context.limit')) : 0;
     }
 
     /**
@@ -140,13 +141,23 @@ class RetrieveHelpArticles
     }
 
     /**
-     * The estimated tokens that the help articles of a turn can have at most, in the block and in the results of the
-     * searches together: the budget of the turn (TurnChunks, ADR 0043). It is the space that an estimate reserves
-     * before the question is known (ContextLimit::estimateBeforeQuestion()). 0 when the retrieval is off.
+     * The estimated tokens that the help articles of a turn can have at most. It is the space that an estimate reserves
+     * before the question is known (ContextLimit::estimateBeforeQuestion()). It follows the retrieval mode (ADR 0046):
+     *
+     * - `block`: the maximum of the block. Nothing can add an article later.
+     * - `tool` and `block_and_tool`: the budget of the turn (TurnChunks, ADR 0043). The searches can fill it with no block.
+     *
+     * 0 when a mode with a block has the limit 0: the retrieval is off.
      */
     public static function reservedTokens(): int
     {
-        return self::limit() === 0 ? 0 : TurnChunks::maxTokens();
+        $mode = RetrievalMode::configured();
+
+        return match (true) {
+            $mode->hasBlock() && self::limit() === 0 => 0,
+            $mode->hasTool() => TurnChunks::maxTokens(),
+            default => min(self::maxTokens(), TurnChunks::maxTokens()),
+        };
     }
 
     /**

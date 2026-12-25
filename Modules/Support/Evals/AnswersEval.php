@@ -16,6 +16,7 @@ use Modules\Support\Data\AnswerData;
 use Modules\Support\Data\RetrievedHelpArticlesData;
 use Modules\Support\Data\ToolCallData;
 use Modules\Support\Enums\ChunkOrder;
+use Modules\Support\Enums\RetrievalMode;
 use Modules\Support\HelpArticles\TurnChunks;
 use Modules\Support\Tools\FindHelpArticles;
 
@@ -135,18 +136,18 @@ final class AnswersEval implements AgentEval
     }
 
     /**
-     * The settings of the chunks of a turn: the block, the search tool, and the budget of the two.
+     * The settings of the chunks of a turn: the retrieval mode, the block, the search tool, and the budget of the two.
      *
      * @return array<string, bool|float|int|string>
      */
     public static function settings(): array
     {
         return [
+            'mode' => RetrievalMode::configured()->value,
             'min_similarity' => (float) config('support.articles.search.min_similarity'),
             'order' => ChunkOrder::configured()->value,
             'block_limit' => RetrieveHelpArticles::limit(),
             'block_max_tokens' => RetrieveHelpArticles::maxTokens(),
-            'tool' => (bool) config('support.articles.tool.enabled'),
             'tool_limit' => FindHelpArticles::limit(),
             'tool_max_searches' => FindHelpArticles::maxSearches(),
             'turn_max_chunks' => TurnChunks::maxChunks(),

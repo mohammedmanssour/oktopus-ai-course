@@ -21,6 +21,7 @@ use Modules\Support\Models\HelpArticleChunk;
 use Modules\Users\Enums\Channel;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 use Throwable;
 
@@ -223,14 +224,37 @@ class RetrieveHelpArticlesTest extends TestCase
         Embeddings::assertNothingGenerated();
     }
 
+    /**
+     * The search tool calls the same action with its own limit, so the mode stops the block and not the tool.
+     */
     #[Test]
-    public function the_reserved_tokens_are_the_maximum_of_the_block_and_zero_with_the_retrieval_off(): void
+    public function with_the_mode_tool_a_message_makes_no_request_and_a_search_of_the_model_works(): void
     {
-        $this->assertSame(3500, RetrieveHelpArticles::reservedTokens());
+        $this->article('pay-an-unpaid-trip', [1, 0.1]);
+        config(['support.articles.mode' => 'tool']);
 
-        config(['support.articles.context.limit' => 0]);
+        $block = RetrieveHelpArticles::make()->forQuestion(Channel::UserApp, SearchQuestionData::own(self::QUESTION));
+        Embeddings::assertNothingGenerated();
+        $search = RetrieveHelpArticles::make()->handle(Channel::UserApp, self::QUESTION, 4);
 
-        $this->assertSame(0, RetrieveHelpArticles::reservedTokens());
+        $this->assertSame([RetrievalStatus::Off, []], [$block->status, $block->chunks]);
+        $this->assertSame([RetrievalStatus::Completed, ['pay-an-unpaid-trip']], [$search->status, $search->slugs()]);
+    }
+
+    /**
+     * @param  int  $limit  the limit of the block
+     */
+    #[Test]
+    #[TestWith(['block_and_tool', 5, 3500])]
+    #[TestWith(['block_and_tool', 0, 0])]
+    #[TestWith(['block', 5, 2500])]
+    #[TestWith(['block', 0, 0])]
+    #[TestWith(['tool', 5, 3500])]
+    public function the_reserved_tokens_are_the_most_that_the_mode_can_add_to_a_turn(string $mode, int $limit, int $tokens): void
+    {
+        config(['support.articles.mode' => $mode, 'support.articles.context.limit' => $limit]);
+
+        $this->assertSame($tokens, RetrieveHelpArticles::reservedTokens());
     }
 
     #[Test]

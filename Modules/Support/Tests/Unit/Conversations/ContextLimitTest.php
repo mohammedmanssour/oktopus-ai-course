@@ -90,6 +90,28 @@ class ContextLimitTest extends TestCase
         $this->assertSame($estimate, ContextLimit::estimate($user, Channel::UserApp, self::Prompt), 'The estimate of a prompt counts the articles that the prompt holds, and reserves nothing.');
     }
 
+    /**
+     * Each mode sends its own instructions and its own tools, and it reserves its own articles.
+     */
+    #[Test]
+    public function the_estimate_before_the_question_follows_the_retrieval_mode(): void
+    {
+        config(['support.articles.context.limit' => 8]);
+        $user = User::factory()->make();
+        $reserved = [];
+        $estimates = [];
+
+        foreach (['block', 'tool', 'block_and_tool'] as $mode) {
+            config(['support.articles.mode' => $mode]);
+            $estimates[$mode] = ContextLimit::estimate($user, Channel::UserApp, self::Prompt);
+            $reserved[$mode] = ContextLimit::estimateBeforeQuestion($user, Channel::UserApp, self::Prompt) - $estimates[$mode];
+        }
+
+        $this->assertSame(['block' => 2500, 'tool' => 3500, 'block_and_tool' => 3500], $reserved);
+        $this->assertLessThan($estimates['tool'], $estimates['block']);
+        $this->assertLessThan($estimates['block_and_tool'], $estimates['block']);
+    }
+
     #[Test]
     public function the_state_before_the_next_turn_reserves_the_block_so_a_conversation_that_is_not_full_can_take_a_question_with_articles(): void
     {
