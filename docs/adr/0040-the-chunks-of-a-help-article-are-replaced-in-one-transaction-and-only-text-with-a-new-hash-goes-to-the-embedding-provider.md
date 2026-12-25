@@ -37,3 +37,7 @@ The chunks of a help article are replaced in one transaction, and only text with
 - The id of a chunk changes at each ingestion. Do not store it in a different table: use the article.
 - The rows from before this record have no text hash. The first `support:articles:ingest` after the migration embeds each article one more time.
 - The cache holds vectors under a hash, and no text. A vector can give back a part of its text, so protect the cache as you protect the table.
+
+## Note (ADR 0047)
+
+Since Module 14, Lesson 3, a new audience of an article hides its old chunks at the import from each app that cannot read the new audience. A change of the text only still answers from the old chunks until the ingestion ends.

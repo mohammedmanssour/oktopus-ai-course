@@ -22,6 +22,7 @@ use Modules\Support\Agents\SearchQuestionAgent;
 use Modules\Support\Data\FoundHelpArticleChunkData;
 use Modules\Support\Data\FoundHelpArticleData;
 use Modules\Support\Data\HelpArticleSearchData;
+use Modules\Support\Enums\HelpArticleAudience;
 use Modules\Support\Enums\RetrievalStatus;
 use Modules\Support\Enums\SearchQuestionMode;
 use Modules\Support\Exceptions\HelpArticleSearchUnavailableException;
@@ -53,9 +54,12 @@ use Modules\Users\Enums\Channel;
  *   when the chunker changes.
  * - `empty`: for a case that accepts no article, the block is empty. No article answers the question, so each
  *   chunk in the block is text that the model can use for a wrong answer, and tokens that the user pays for.
+ * - `readable`: the app of the case can read each chunk of the block now: the audience of the chunk and the current
+ *   audience of its article permit it (ADR 0047). It is not a score of the search. A chunk that fails is a leak, so
+ *   the field must pass for each case.
  *
- * A case scores `hit_at_1` and `hit_at_k` when it accepts an article, `hit_passage` when it also has a passage, and
- * `empty` when it accepts none.
+ * Each case scores `readable`. A case scores `hit_at_1` and `hit_at_k` when it accepts an article, `hit_passage` when it
+ * also has a passage, and `empty` when it accepts none.
  *
  * The run stores each chunk of the block with its slug, its position, and its similarity, the estimated tokens of the
  * block, and the chunks that did not fit. It also stores a ranking: a search of the 10 best articles with no minimum,
@@ -222,6 +226,7 @@ final class RetrievalEval implements AgentEval
                     'hit_at_k' => $slugs,
                     ...self::passageTexts($case, $accepted, $block->chunks),
                 ]),
+                'readable' => self::notReadable($channel, $block->chunks),
             ],
             $ranking->tokens,
             0,
@@ -233,7 +238,8 @@ final class RetrievalEval implements AgentEval
      * the hit at 1, and each article of the block for the hit at k. The output has the two keys only for a case that
      * accepts an article, so a case that accepts none scores no hit. Such a case has the key `empty`: its block must
      * equal its accepted articles, which are an empty list. The scorer of the passage compares with the passage of
-     * the case: the texts that the best chunk holds must equal it.
+     * the case: the texts that the best chunk holds must equal it. The last scorer reads no label: for each case,
+     * the chunks that the app cannot read must be an empty list.
      */
     public function scorers(): array
     {
@@ -242,6 +248,7 @@ final class RetrievalEval implements AgentEval
             IncludesOneOf::field('hit_at_k')->expectedIn('articles'),
             Equals::field('hit_passage')->expectedIn('passage'),
             Equals::field('empty')->expectedIn('articles'),
+            Equals::field('readable')->expecting([]),
         ];
     }
 
@@ -384,6 +391,29 @@ final class RetrievalEval implements AgentEval
         }
 
         return ['hit_passage' => $best];
+    }
+
+    /**
+     * The chunks that the app cannot read now, as `slug#position`. The check is in PHP and not in the query, so it also
+     * finds an error of the query.
+     *
+     * @param  list<FoundHelpArticleChunkData>  $chunks
+     * @return list<string>
+     */
+    private static function notReadable(Channel $channel, array $chunks): array
+    {
+        $audiences = HelpArticleAudience::readableIn($channel);
+        $found = [];
+
+        foreach ($chunks as $chunk) {
+            $article = $chunk->chunk->article;
+
+            if (! in_array($chunk->chunk->audience, $audiences, true) || ! in_array($article->audience, $audiences, true)) {
+                $found[] = "{$article->slug}#{$chunk->chunk->position}";
+            }
+        }
+
+        return $found;
     }
 
     /**

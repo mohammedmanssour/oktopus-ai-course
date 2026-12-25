@@ -23,7 +23,7 @@ use Modules\Users\Enums\Channel;
  * @property int $help_article_id
  * @property int $position the place of the chunk in its article, from 0
  * @property string $content the text of the chunk, as it goes into a prompt
- * @property HelpArticleAudience $audience a copy of the audience of the article
+ * @property HelpArticleAudience $audience the audience that the article had when the ingestion made this text
  * @property list<float> $embedding the vector of the context header and the content (ChunkData::textToEmbed())
  * @property string $embedding_model the embedding model that made the vector
  * @property string $article_hash the content hash of the article that the chunk came from
@@ -92,15 +92,20 @@ class HelpArticleChunk extends Model
 
     /**
      * Only the chunks that a request of this channel can read. Each read of chunks for a user goes through this
-     * scope, so the access rule is a part of the SQL query and not a rule for a model. The audience is a column of
-     * the chunk: the filter needs no join.
+     * scope, so the access rule is a part of the SQL query and not a rule for a model. It has two conditions (ADR 0047):
+     *
+     * - The audience of the chunk: who could read the text when the ingestion made it.
+     * - The audience of the article: who can read the article now. The import changes it before the ingestion runs.
+     *
+     * So a change of the audience can hide a chunk until the ingestion ends, and it can never show one too early.
      *
      * @param  Builder<self>  $query
      */
     #[Scope]
     protected function readableIn(Builder $query, Channel $channel): void
     {
-        $query->whereIn('audience', HelpArticleAudience::readableIn($channel));
+        $query->whereIn('audience', HelpArticleAudience::readableIn($channel))
+            ->whereHas('article', fn (Builder $article): Builder => $article->readableIn($channel));
     }
 
     /**

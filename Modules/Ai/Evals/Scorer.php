@@ -14,7 +14,8 @@ namespace Modules\Ai\Evals;
  *
  * A scorer reads the key of the output that has the name of its field. in() names a different key: two scorers
  * can then read one key, such as the text of an answer. It reads the expected value of the case in the same way,
- * and expectedIn() names a different key: two scorers can then compare with one label of the dataset.
+ * and expectedIn() names a different key: two scorers can then compare with one label of the dataset. expecting()
+ * gives one expected value for each case, for a field that the dataset does not label.
  */
 abstract class Scorer
 {
@@ -23,6 +24,12 @@ abstract class Scorer
 
     /** The key of the expected values that the scorer reads. Null for the key with the name of the field. */
     private ?string $expectedKey = null;
+
+    /** True when the scorer has one expected value for each case, and does not read the expected values of a case. */
+    private bool $hasFixedExpected = false;
+
+    /** The expected value for each case, when the scorer has one. */
+    private mixed $fixedExpected = null;
 
     final public function __construct(private readonly string $field) {}
 
@@ -55,6 +62,18 @@ abstract class Scorer
         return $this;
     }
 
+    /**
+     * Gives one expected value for each case, for a field that the dataset does not label:
+     * `Equals::field('readable')->expecting([])`. The scorer then does not read the expected values of a case.
+     */
+    public function expecting(mixed $value): static
+    {
+        $this->hasFixedExpected = true;
+        $this->fixedExpected = $value;
+
+        return $this;
+    }
+
     public function name(): string
     {
         return $this->field;
@@ -62,7 +81,8 @@ abstract class Scorer
 
     /**
      * Scores the field of one case. Null when the case does not have the expected value that the scorer reads, or
-     * when the output does not have the key that the scorer reads: the case does not score it.
+     * when the output does not have the key that the scorer reads: the case does not score it. A scorer with one
+     * expected value for each case needs only the key of the output.
      *
      * @param  array<string, mixed>  $output  the value of each field in the output of the model
      * @param  array<string, mixed>  $expected  the expected value of each scored field of the case
@@ -72,15 +92,17 @@ abstract class Scorer
         $key = $this->key ?? $this->field;
         $expectedKey = $this->expectedKey ?? $this->field;
 
-        if (! array_key_exists($expectedKey, $expected) || ! array_key_exists($key, $output)) {
+        if (! array_key_exists($key, $output) || (! $this->hasFixedExpected && ! array_key_exists($expectedKey, $expected))) {
             return null;
         }
 
+        $expectedValue = $this->hasFixedExpected ? $this->fixedExpected : $expected[$expectedKey];
+
         return new Score(
             $this->field,
-            $this->recordedExpected($expected[$expectedKey]),
-            $this->recorded($expected[$expectedKey], $output[$key]),
-            $this->compare($expected[$expectedKey], $output[$key]),
+            $this->recordedExpected($expectedValue),
+            $this->recorded($expectedValue, $output[$key]),
+            $this->compare($expectedValue, $output[$key]),
         );
     }
 

@@ -19,6 +19,7 @@ use Modules\Support\HelpArticles\HelpArticleFile;
 use Modules\Support\HelpArticles\MarkdownChunker;
 use Modules\Support\Models\HelpArticle;
 use Modules\Support\Models\HelpArticleChunk;
+use Modules\Users\Enums\Channel;
 use PHPUnit\Framework\Attributes\Test;
 use RuntimeException;
 use Tests\TestCase;
@@ -173,6 +174,20 @@ class IngestHelpArticleTest extends TestCase
 
         $this->assertCount(1, $requests);
         $this->assertSame([HelpArticleAudience::Admin, HelpArticleAudience::Admin], $article->chunks()->get()->pluck('audience')->all());
+    }
+
+    #[Test]
+    public function an_admin_policy_that_became_a_rider_article_is_readable_for_a_rider_after_the_ingestion_with_the_new_text_only(): void
+    {
+        [$article] = $this->ingestedArticleWithTwoSections();
+        $article->chunks()->update(['audience' => HelpArticleAudience::Admin]);
+        $this->changeBody($article, 'You can always cancel it.');
+
+        $this->assertSame([], HelpArticleChunk::query()->readableIn(Channel::UserApp)->pluck('content')->all());
+
+        IngestHelpArticle::make()->handle($article);
+
+        $this->assertSame(['You can always cancel it.'], HelpArticleChunk::query()->readableIn(Channel::UserApp)->pluck('content')->all());
     }
 
     #[Test]

@@ -32,7 +32,8 @@ use Modules\Support\Models\HelpArticleChunk;
  *
  * The transaction locks the article, and compares its content hash with the hash that part 1 read. An article that the
  * import changed or deleted during the request gets nothing: the ingestion of the new text writes its chunks. While an
- * article waits for its new chunks, the search answers from the old ones, and support:articles:status names it.
+ * article waits for its new chunks, the search answers from the old ones, and support:articles:status names it. After a
+ * change of the audience, only an app that can read the old and the new audience gets the old chunks (ADR 0047).
  */
 class IngestHelpArticle
 {

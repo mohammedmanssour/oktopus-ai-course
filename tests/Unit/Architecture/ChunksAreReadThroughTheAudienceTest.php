@@ -7,8 +7,9 @@ use PHPUnit\Framework\TestCase;
 
 /**
  * A chunk of a help article reaches a user only through the audience filter (ADR 0037). The chunk is the unit of the
- * search and of the prompt, and the audience is the access rule. A query of chunks with no filter can put a chunk of
- * an admin policy in the prompt of a rider. So the test permits a query of chunks in two lists of classes only:
+ * search and of the prompt, and the audience is the access rule. The scope readableIn() has two conditions: the audience
+ * of the chunk, and the current audience of its article (ADR 0047). A query of chunks with no filter, or with one of the
+ * two conditions only, can put a chunk of an admin policy in the prompt of a rider. So the test permits a query of chunks in two lists of classes only:
  *
  * - The classes that read chunks for a user. Each one must call the scope readableIn().
  * - The classes that have no user: the ingestion, which writes the chunks, and the status command and the measure
@@ -45,7 +46,7 @@ class ChunksAreReadThroughTheAudienceTest extends TestCase
     public function each_class_that_reads_chunks_for_a_user_calls_the_audience_filter(): void
     {
         foreach (self::ReadForAUser as $path) {
-            $this->assertTrue($this->calls((string) file_get_contents($this->root().'/'.$path), 'readableIn'), "{$path} reads chunks for a user and does not call readableIn().");
+            $this->assertTrue($this->calls((string) file_get_contents($this->root().'/'.$path), 'readableIn'), "{$path} reads chunks for a user and does not call readableIn(), which checks the audience of the chunk and of its article.");
         }
     }
 

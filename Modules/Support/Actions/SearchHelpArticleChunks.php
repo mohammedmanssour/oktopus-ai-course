@@ -25,9 +25,9 @@ use Modules\Users\Enums\Channel;
  *   the second search reads it from the cache.
  * - EmbedTexts makes the vector of the question, with the purpose Query. The query builder gets the vector, never
  *   the text: with a text, it would make its own request to the provider, with no input type and no limits.
- * - One SQL query reads the chunks: only the audiences of the channel (readableIn), only a vector of the current
- *   embedding model (searchable), and only a similarity at or above the minimum. A chunk of an admin policy is
- *   never in the result of the user app, also when it is the nearest chunk.
+ * - One SQL query reads the chunks: only the audiences of the channel, for the chunk and for its article (readableIn, ADR
+ *   0047), only a vector of the current embedding model (searchable), and only a similarity at or above the minimum. A
+ *   chunk of an admin policy is never in the result of the user app, also when it is the nearest chunk.
  * - The query does not read the vector column: a result has no vector. Each chunk has its article, for the slug and
  *   the title.
  * - When no chunk is near enough, the result is an empty list. It is a result, not an error.

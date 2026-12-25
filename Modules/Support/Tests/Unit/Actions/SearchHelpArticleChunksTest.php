@@ -138,12 +138,26 @@ class SearchHelpArticleChunksTest extends TestCase
     }
 
     #[Test]
-    public function the_filter_reads_the_audience_of_the_chunk(): void
+    public function an_old_chunk_of_an_article_that_was_an_admin_policy_is_not_in_the_result_of_a_rider(): void
     {
         $article = HelpArticle::factory()->forAudience(HelpArticleAudience::Rider)->create();
         $this->chunk($article, 0, [1, 0], 'An old chunk of the time when the article was an admin policy.', ['audience' => HelpArticleAudience::Admin]);
 
         $this->assertSame([], $this->search(channel: Channel::UserApp)->chunks);
+    }
+
+    /**
+     * The limit is 1, and the hidden chunk is the nearest. A filter after the query would give an empty result.
+     */
+    #[Test]
+    public function the_nearest_chunk_of_an_article_that_became_an_admin_policy_does_not_take_a_place_of_the_limit(): void
+    {
+        $policy = HelpArticle::factory()->forAudience(HelpArticleAudience::Admin)->create();
+        $this->chunk($policy, 0, [1, 0], 'A chunk of the time when the policy was a rider article.', ['audience' => HelpArticleAudience::Rider]);
+        $this->chunk(HelpArticle::factory()->create(), 0, [1, 0.2], 'A rider article.');
+
+        $this->assertSame(['A rider article.'], $this->contents($this->search(channel: Channel::UserApp, limit: 1)));
+        $this->assertSame(['A chunk of the time when the policy was a rider article.'], $this->contents($this->search(channel: Channel::AdminPanel, limit: 1)));
     }
 
     #[Test]

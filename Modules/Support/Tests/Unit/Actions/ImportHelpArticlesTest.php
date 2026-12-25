@@ -11,8 +11,10 @@ use Modules\Support\Enums\HelpArticleAudience;
 use Modules\Support\Exceptions\HelpArticleFileNotValidException;
 use Modules\Support\Models\HelpArticle;
 use Modules\Support\Models\HelpArticleChunk;
+use Modules\Users\Enums\Channel;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
 class ImportHelpArticlesTest extends TestCase
@@ -110,6 +112,26 @@ class ImportHelpArticlesTest extends TestCase
 
         $this->assertSame(['report-a-safety-problem'], $result->changed);
         $this->assertSame(HelpArticleAudience::AllUsers, HelpArticle::query()->sole()->audience);
+    }
+
+    /**
+     * The import changes the article, and the chunks keep the old audience until the ingestion (ADR 0047). In the two
+     * directions, a rider reads no chunk in that time.
+     */
+    #[Test]
+    #[TestWith(['rider', 'admin'])]
+    #[TestWith(['admin', 'rider'])]
+    public function after_a_new_audience_and_before_the_ingestion_a_rider_reads_no_chunk_of_the_article(string $before, string $after): void
+    {
+        $this->write('refund-policy', 'The refund policy', $before, 'The old text.');
+        $this->import();
+        $this->ingestEachArticle();
+
+        $this->write('refund-policy', 'The refund policy', $after, 'The new text.');
+        $this->import();
+
+        $this->assertSame([$before], HelpArticleChunk::query()->get()->map(fn (HelpArticleChunk $chunk): string => $chunk->audience->value)->all());
+        $this->assertSame(0, HelpArticleChunk::query()->readableIn(Channel::UserApp)->count());
     }
 
     #[Test]

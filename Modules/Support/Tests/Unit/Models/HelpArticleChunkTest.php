@@ -45,6 +45,36 @@ class HelpArticleChunkTest extends TestCase
         $this->assertSame($audiences, $read);
     }
 
+    /**
+     * Each pair of an audience of the chunk and an audience of its article (ADR 0047). The two differ from the import of
+     * a new audience to the end of the ingestion.
+     *
+     * @param  list<string>  $audiences
+     */
+    #[Test]
+    #[DataProvider('channels')]
+    public function a_channel_reads_a_chunk_only_when_the_audience_of_the_chunk_and_of_its_article_permit_it(Channel $channel, array $audiences): void
+    {
+        foreach (HelpArticleAudience::cases() as $ofChunk) {
+            foreach (HelpArticleAudience::cases() as $ofArticle) {
+                $article = HelpArticle::factory()->forAudience($ofArticle)->create();
+                HelpArticleChunk::factory()->for($article, 'article')->create(['audience' => $ofChunk, 'content' => "{$ofChunk->value} {$ofArticle->value}"]);
+            }
+        }
+
+        $expected = [];
+
+        foreach (HelpArticleAudience::cases() as $ofChunk) {
+            foreach (HelpArticleAudience::cases() as $ofArticle) {
+                if (in_array($ofChunk->value, $audiences, true) && in_array($ofArticle->value, $audiences, true)) {
+                    $expected[] = "{$ofChunk->value} {$ofArticle->value}";
+                }
+            }
+        }
+
+        $this->assertSame($expected, HelpArticleChunk::query()->readableIn($channel)->orderBy('id')->pluck('content')->all());
+    }
+
     #[Test]
     public function a_chunk_has_the_audience_and_the_hash_of_its_article(): void
     {

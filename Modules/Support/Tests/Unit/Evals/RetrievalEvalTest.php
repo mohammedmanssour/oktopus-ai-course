@@ -17,7 +17,9 @@ use Modules\Ai\Tests\Support\FakeVectors;
 use Modules\Support\Actions\RetrieveHelpArticles;
 use Modules\Support\Agents\SearchQuestionAgent;
 use Modules\Support\Data\FoundHelpArticleChunkData;
+use Modules\Support\Data\RetrievedHelpArticlesData;
 use Modules\Support\Enums\HelpArticleAudience;
+use Modules\Support\Enums\RetrievalStatus;
 use Modules\Support\Evals\RetrievalEval;
 use Modules\Support\HelpArticles\Chunker;
 use Modules\Support\HelpArticles\ChunkerVersion;
@@ -60,7 +62,7 @@ class RetrievalEvalTest extends TestCase
         $result = $this->runCase($this->case(['pay-an-unpaid-trip']));
 
         $this->assertTrue($result->passed());
-        $this->assertSame(['hit_at_1', 'hit_at_k'], $result->scores->pluck('name')->all());
+        $this->assertSame(['hit_at_1', 'hit_at_k', 'readable'], $result->scores->pluck('name')->all());
         $this->assertSame(['pay-an-unpaid-trip'], $result->score('hit_at_1')?->output);
     }
 
@@ -106,7 +108,7 @@ class RetrievalEvalTest extends TestCase
         $result = $this->runCase($this->case(['a-refused-payment'], passage: ['| Code | What to do |', 'Add your new card.']));
 
         $this->assertTrue($result->passed());
-        $this->assertSame(['hit_at_1', 'hit_at_k', 'hit_passage'], $result->scores->pluck('name')->all());
+        $this->assertSame(['hit_at_1', 'hit_at_k', 'hit_passage', 'readable'], $result->scores->pluck('name')->all());
     }
 
     #[Test]
@@ -180,7 +182,7 @@ class RetrievalEvalTest extends TestCase
         $result = $this->runCase($this->case([], group: 'none'));
 
         $this->assertTrue($result->passed());
-        $this->assertSame(['empty'], $result->scores->pluck('name')->all());
+        $this->assertSame(['empty', 'readable'], $result->scores->pluck('name')->all());
         $this->assertSame([], $result->score('empty')?->output);
         $this->assertNull($result->output->value['rank'] ?? null);
         $this->assertSame(['pay-an-unpaid-trip'], array_column($result->output->value['ranking'] ?? [], 'slug'));
@@ -212,6 +214,28 @@ class RetrievalEvalTest extends TestCase
         $this->assertSame(['pay-an-unpaid-trip'], array_column($user->output->value['ranking'] ?? [], 'slug'));
         $this->assertTrue($admin->passed());
         $this->assertSame(['unpaid-trip-policy', 'pay-an-unpaid-trip'], array_column($admin->output->value['block'] ?? [], 'slug'));
+    }
+
+    /**
+     * The retrieval is a fake here: the query does not return such a chunk (ADR 0047). The field finds the leak when the
+     * query has an error.
+     */
+    #[Test]
+    public function a_chunk_that_the_app_cannot_read_now_fails_the_field_readable_and_is_named(): void
+    {
+        $this->article('pay-an-unpaid-trip', [1, 0.1]);
+        $oldAudience = $this->article('ask-for-a-refund', [1, 0.2]);
+        $oldAudience->update(['audience' => HelpArticleAudience::Admin]);
+        $oldChunk = $this->article('refund-policy', [1, 0.3], HelpArticleAudience::Admin);
+        $oldChunk->update(['audience' => HelpArticleAudience::Rider]);
+        $chunks = HelpArticleChunk::query()->with('article')->orderBy('id')->get()->map(fn (HelpArticleChunk $chunk): FoundHelpArticleChunkData => FoundHelpArticleChunkData::fromArray(['chunk' => $chunk, 'similarity' => 0.9]))->all();
+        RetrieveHelpArticles::mock()->shouldReceive('forQuestion')->andReturn(RetrievedHelpArticlesData::fromArray(['chunks' => $chunks, 'not_fit' => 0, 'status' => RetrievalStatus::Completed]));
+
+        $result = $this->runCase($this->case(['pay-an-unpaid-trip']));
+
+        $this->assertFalse($result->passed());
+        $this->assertTrue($result->score('hit_at_1')?->passed);
+        $this->assertSame(['ask-for-a-refund#0', 'refund-policy#0'], $result->score('readable')?->output);
     }
 
     #[Test]
@@ -252,6 +276,7 @@ class RetrievalEvalTest extends TestCase
             ],
             'hit_at_1' => ['pay-an-unpaid-trip'],
             'hit_at_k' => ['pay-an-unpaid-trip', 'a-refused-payment'],
+            'readable' => [],
         ], $result->output->value);
     }
 

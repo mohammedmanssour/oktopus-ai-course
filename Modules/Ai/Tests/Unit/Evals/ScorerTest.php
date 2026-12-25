@@ -262,6 +262,19 @@ class ScorerTest extends TestCase
         $this->assertNull($scorer->score(['hit_at_k' => ['cancel-a-trip']], ['hit_at_k' => ['cancel-a-trip']]));
     }
 
+    #[Test]
+    public function a_scorer_with_one_expected_value_for_each_case_does_not_read_the_expected_values_of_the_case(): void
+    {
+        $scorer = Equals::field('readable')->expecting([]);
+
+        $passed = $scorer->score(['readable' => []], []);
+        $failed = $scorer->score(['readable' => ['refund-policy#0']], ['readable' => ['refund-policy#0']]);
+
+        $this->assertSame(['readable', [], [], true], [$passed?->name, $passed?->expected, $passed?->output, $passed?->passed]);
+        $this->assertSame([[], ['refund-policy#0'], false], [$failed?->expected, $failed?->output, $failed?->passed]);
+        $this->assertNull($scorer->score(['hit_at_k' => []], ['readable' => []]), 'An output without the key of the scorer has no score.');
+    }
+
     /**
      * @param  list<string>  $accepted
      * @param  list<string>  $output
