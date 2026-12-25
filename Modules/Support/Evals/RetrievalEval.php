@@ -21,6 +21,7 @@ use Modules\Support\Agents\SearchQuestionAgent;
 use Modules\Support\Data\FoundHelpArticleChunkData;
 use Modules\Support\Data\FoundHelpArticleData;
 use Modules\Support\Data\HelpArticleSearchData;
+use Modules\Support\Enums\HelpArticleAudience;
 use Modules\Support\Enums\RetrievalStatus;
 use Modules\Support\Enums\SearchQuestionMode;
 use Modules\Support\Exceptions\HelpArticleSearchUnavailableException;
@@ -52,9 +53,12 @@ use Modules\Users\Enums\Channel;
  *   when the chunker changes.
  * - `empty`: for a case that accepts no article, the block is empty. No article answers the question, so each
  *   chunk in the block is text that the model can use for a wrong answer, and tokens that the user pays for.
+ * - `readable`: the app of the case can read each chunk of the block now: the audience of the chunk and the current
+ *   audience of its article permit it (ADR 0047). It is not a score of the search. A chunk that fails is a leak, so
+ *   the field must pass for each case.
  *
- * A case scores `hit_at_1` and `hit_at_k` when it accepts an article, `hit_passage` when it also has a passage, and
- * `empty` when it accepts none.
+ * Each case scores `readable`. A case scores `hit_at_1` and `hit_at_k` when it accepts an article, `hit_passage` when it
+ * also has a passage, and `empty` when it accepts none.
  *
  * The run stores each chunk of the block with its slug, its position, and its similarity, the estimated tokens of the
  * block, and the chunks that did not fit. It also stores a ranking: a search of the 10 best articles with no minimum,
@@ -76,7 +80,7 @@ final class RetrievalEval implements AgentEval
     public const string DatasetPath = 'resources/evals/questions.json';
 
     /** @var list<string> */
-    public const array Fields = ['hit_at_1', 'hit_at_k', 'hit_passage', 'empty'];
+    public const array Fields = ['hit_at_1', 'hit_at_k', 'hit_passage', 'empty', 'readable'];
 
     /**
      * The groups of the question set. Read the score of each group alone: a score of the whole set hides the group
@@ -210,6 +214,7 @@ final class RetrievalEval implements AgentEval
             Check::includesOneOf('hit_at_k', $accepted, $slugs),
             ...self::passageCheck($case, $accepted, $block->chunks),
         ];
+        $checks[] = Check::equal('readable', [], self::notReadable($channel, $block->chunks));
 
         return CaseResult::scored($case->id, [
             'block' => array_map(fn (FoundHelpArticleChunkData $found): array => [
@@ -369,6 +374,29 @@ final class RetrievalEval implements AgentEval
         }
 
         return [$best];
+    }
+
+    /**
+     * The chunks that the app cannot read now, as `slug#position`. The check is in PHP and not in the query, so it also
+     * finds an error of the query.
+     *
+     * @param  list<FoundHelpArticleChunkData>  $chunks
+     * @return list<string>
+     */
+    private static function notReadable(Channel $channel, array $chunks): array
+    {
+        $audiences = HelpArticleAudience::readableIn($channel);
+        $found = [];
+
+        foreach ($chunks as $chunk) {
+            $article = $chunk->chunk->article;
+
+            if (! in_array($chunk->chunk->audience, $audiences, true) || ! in_array($article->audience, $audiences, true)) {
+                $found[] = "{$article->slug}#{$chunk->chunk->position}";
+            }
+        }
+
+        return $found;
     }
 
     /**

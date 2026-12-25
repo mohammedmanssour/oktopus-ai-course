@@ -15,7 +15,9 @@ use Modules\Ai\Tests\Support\FakeVectors;
 use Modules\Support\Actions\RetrieveHelpArticles;
 use Modules\Support\Agents\SearchQuestionAgent;
 use Modules\Support\Data\FoundHelpArticleChunkData;
+use Modules\Support\Data\RetrievedHelpArticlesData;
 use Modules\Support\Enums\HelpArticleAudience;
+use Modules\Support\Enums\RetrievalStatus;
 use Modules\Support\Evals\RetrievalEval;
 use Modules\Support\HelpArticles\Chunker;
 use Modules\Support\HelpArticles\ChunkerVersion;
@@ -58,7 +60,7 @@ class RetrievalEvalTest extends TestCase
         $result = (new RetrievalEval)->run($this->case(['pay-an-unpaid-trip']), null);
 
         $this->assertTrue($result->passed());
-        $this->assertSame(['hit_at_1', 'hit_at_k'], array_map(fn ($check): string => $check->field, $result->checks));
+        $this->assertSame(['hit_at_1', 'hit_at_k', 'readable'], array_map(fn ($check): string => $check->field, $result->checks));
         $this->assertSame(['pay-an-unpaid-trip'], $result->check('hit_at_1')?->actual);
     }
 
@@ -104,7 +106,7 @@ class RetrievalEvalTest extends TestCase
         $result = (new RetrievalEval)->run($this->case(['a-refused-payment'], passage: ['| Code | What to do |', 'Add your new card.']), null);
 
         $this->assertTrue($result->passed());
-        $this->assertSame(['hit_at_1', 'hit_at_k', 'hit_passage'], array_map(fn ($check): string => $check->field, $result->checks));
+        $this->assertSame(['hit_at_1', 'hit_at_k', 'hit_passage', 'readable'], array_map(fn ($check): string => $check->field, $result->checks));
     }
 
     #[Test]
@@ -178,7 +180,7 @@ class RetrievalEvalTest extends TestCase
         $result = (new RetrievalEval)->run($this->case([], group: 'none'), null);
 
         $this->assertTrue($result->passed());
-        $this->assertSame(['empty'], array_map(fn ($check): string => $check->field, $result->checks));
+        $this->assertSame(['empty', 'readable'], array_map(fn ($check): string => $check->field, $result->checks));
         $this->assertSame([], $result->check('empty')?->actual);
         $this->assertNull($result->answer['rank'] ?? null);
         $this->assertSame(['pay-an-unpaid-trip'], array_column($result->answer['ranking'] ?? [], 'slug'));
@@ -210,6 +212,28 @@ class RetrievalEvalTest extends TestCase
         $this->assertSame(['pay-an-unpaid-trip'], array_column($user->answer['ranking'] ?? [], 'slug'));
         $this->assertTrue($admin->passed());
         $this->assertSame(['unpaid-trip-policy', 'pay-an-unpaid-trip'], array_column($admin->answer['block'] ?? [], 'slug'));
+    }
+
+    /**
+     * The retrieval is a fake here: the query does not return such a chunk (ADR 0047). The field finds the leak when the
+     * query has an error.
+     */
+    #[Test]
+    public function a_chunk_that_the_app_cannot_read_now_fails_the_field_readable_and_is_named(): void
+    {
+        $this->article('pay-an-unpaid-trip', [1, 0.1]);
+        $oldAudience = $this->article('ask-for-a-refund', [1, 0.2]);
+        $oldAudience->update(['audience' => HelpArticleAudience::Admin]);
+        $oldChunk = $this->article('refund-policy', [1, 0.3], HelpArticleAudience::Admin);
+        $oldChunk->update(['audience' => HelpArticleAudience::Rider]);
+        $chunks = HelpArticleChunk::query()->with('article')->orderBy('id')->get()->map(fn (HelpArticleChunk $chunk): FoundHelpArticleChunkData => FoundHelpArticleChunkData::fromArray(['chunk' => $chunk, 'similarity' => 0.9]))->all();
+        RetrieveHelpArticles::mock()->shouldReceive('forQuestion')->andReturn(RetrievedHelpArticlesData::fromArray(['chunks' => $chunks, 'not_fit' => 0, 'status' => RetrievalStatus::Completed]));
+
+        $result = (new RetrievalEval)->run($this->case(['pay-an-unpaid-trip']), null);
+
+        $this->assertFalse($result->passed());
+        $this->assertTrue($result->check('hit_at_1')?->passed);
+        $this->assertSame(['ask-for-a-refund#0', 'refund-policy#0'], $result->check('readable')?->actual);
     }
 
     #[Test]

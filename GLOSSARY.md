@@ -257,7 +257,7 @@ A text that states rules of Oktopus for one audience, for example how a rider pa
 _Avoid_: FAQ, knowledge base entry, document (for one article)
 
 **Audience**:
-The readers of a help article: riders, drivers, all users, or admins. Each help article has one audience. The channel of a request decides which audiences it can read, so the user app never reads an admin policy.
+The readers of a help article: riders, drivers, all users, or admins. Each help article has one audience. The channel of a request decides which audiences it can read, so the user app never reads an admin policy. A chunk keeps the audience that its article had at the ingestion. A request reads a chunk only when that audience and the current audience of the article permit it.
 _Avoid_: Visibility, role (for the readers of an article)
 
 **Draft answer**:
@@ -313,7 +313,7 @@ The path from a source document to the rows that a search can find. It has five 
 _Avoid_: Indexing (alone), import (the import writes the article row from its file), sync
 
 **Stale article**:
-A help article whose chunks in the search came from an earlier text, an earlier chunker, or no ingestion. The search answers from its old chunks until the ingestion replaces them. An article is stale for the time of its job, and it is a failure when it stays stale above a maximum age.
+A help article whose chunks in the search came from an earlier text, an earlier chunker, or no ingestion. The search answers from its old chunks until the ingestion replaces them, but only for an app that can read the old and the new audience of the article. An article is stale for the time of its job, and it is a failure when it stays stale above a maximum age.
 _Avoid_: Dirty, outdated, out of sync
 
 **Chunk**:

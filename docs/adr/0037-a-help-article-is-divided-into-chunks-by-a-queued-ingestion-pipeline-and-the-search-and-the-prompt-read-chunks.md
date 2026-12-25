@@ -71,3 +71,7 @@ Since Module 12, Lesson 2, the chunker of the container is `MarkdownChunker`, no
 ## Note (ADR 0040)
 
 Since Module 12, Lesson 4, the store stage replaces the chunks of an article in one transaction, and a chunk whose text did not change makes no request. The three consequences about old positions, about a job that stops between two rows, and about paying again are corrected.
+
+## Note (ADR 0047)
+
+Since Module 14, Lesson 3, `HelpArticleChunk::readableIn()` also reads the current audience of the article. This record rejected a join with the article in place of the audience of the chunk. The filter now has the two: the copy in the chunk is old from the import of a new audience to the end of the ingestion.

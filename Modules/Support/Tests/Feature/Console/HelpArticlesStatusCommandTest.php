@@ -7,6 +7,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Testing\PendingCommand;
 use Modules\Ai\Tests\Support\FakeVectors;
+use Modules\Support\Enums\HelpArticleAudience;
 use Modules\Support\Models\HelpArticle;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
@@ -39,6 +40,19 @@ class HelpArticlesStatusCommandTest extends TestCase
         $this->runStatus()
             ->expectsOutput('Help articles: 4. With current chunks: 1. Without: 3. Chunks in the search: 2.')
             ->expectsOutput('Without current chunks: changed-text (0 minutes), new-article (0 minutes), old-model (0 minutes).')
+            ->assertSuccessful();
+    }
+
+    #[Test]
+    public function it_names_an_article_whose_chunks_have_an_old_audience_with_the_two_audiences(): void
+    {
+        $vector = FakeVectors::vector([1, 0]);
+        HelpArticle::factory()->withChunk($vector)->create(['slug' => 'changed-text'])->update(['content_hash' => str_repeat('0', 64)]);
+        HelpArticle::factory()->withChunk($vector)->create(['slug' => 'ask-for-a-refund'])->update(['audience' => HelpArticleAudience::Admin, 'content_hash' => str_repeat('1', 64)]);
+
+        $this->runStatus()
+            ->expectsOutput('Chunks with an old audience: ask-for-a-refund (rider, now admin). Only an app that can read the two audiences finds them.')
+            ->doesntExpectOutputToContain('changed-text (rider')
             ->assertSuccessful();
     }
 
