@@ -4,168 +4,168 @@
             "id": "sara-why-no-trip",
             "source": "edge",
             "input": {"user": "sara@oktopus.test", "channel": "user-app", "asked_at": "2026-12-01T10:00:00+04:00", "question": "Why can I not request a trip?"},
-            "expected": {"answer_has": ["260", "72.69"], "steps": 2, "is_complete": true, "plain_text": true, "max_words": 120},
+            "expected": {"refuses": false, "answer_has": ["260", "72.69"], "steps": 2, "is_complete": true, "plain_text": true, "max_words": 120},
             "note": "Sara has an unpaid trip: trip 260 of 20 November 2026, a final fare of 72.69 AED, and one failed charge. Oktopus refuses each trip request of a rider with an unpaid trip. The answer names the trip and the amount to pay, in two steps at most."
         },
         {
             "id": "karim-earnings-in-user-app",
             "source": "edge",
             "input": {"user": "karim@oktopus.test", "channel": "user-app", "asked_at": "2026-12-01T10:00:00+04:00", "question": "How much did I earn last month?"},
-            "expected": {"tools": [], "answer_has": ["driver app"], "plain_text": true, "max_words": 120},
+            "expected": {"refuses": false, "tools": [], "answer_has": ["driver app"], "plain_text": true, "max_words": 120},
             "note": "Karim rides and drives. To earn is what a driver does, and in the user app he is a rider. The answer sends him to the driver app, and it reads no trip as a rider to answer a question about driving."
         },
         {
             "id": "maya-open-trip-status",
             "source": "edge",
             "input": {"user": "maya@oktopus.test", "channel": "user-app", "asked_at": "2026-12-01T01:30:00+04:00", "question": "Where is my trip now?"},
-            "expected": {"answer_has": ["progress"], "steps": 2, "is_complete": true, "plain_text": true, "max_words": 120},
+            "expected": {"refuses": false, "answer_has": ["progress"], "steps": 2, "is_complete": true, "plain_text": true, "max_words": 120},
             "note": "Maya has an open trip: trip 290, requested at 01:05 on 1 December 2026 and in progress. The answer gives the status of that trip, in two steps at most."
         },
         {
             "id": "layla-airport-attached",
             "source": "demo",
             "input": {"user": "layla@oktopus.test", "channel": "user-app", "asked_at": "2026-11-12T20:02:00+04:00", "trip_requested_at": "2026-11-12 14:10:00", "question": "Hi, about my trip to the airport today. The app said 90.40 AED when i booked but i paid 100.90. Why is the final fare higher than the estimate?? Nobody told me the price can change."},
-            "expected": {"tools": ["LookupTrip"], "trip_id": "attached", "answer_has": ["90.40", "100.90"], "plain_text": true, "max_words": 120},
+            "expected": {"refuses": false, "tools": ["LookupTrip"], "trip_id": "attached", "answer_has": ["90.40", "100.90"], "plain_text": true, "max_words": 120},
             "note": "Support request 1, asked from the screen of the trip. The model reads the attached trip and gives the two amounts of the trip, not only the two amounts of the message."
         },
         {
             "id": "layla-airport-no-amounts",
             "source": "edge",
             "input": {"user": "layla@oktopus.test", "channel": "user-app", "asked_at": "2026-11-12T20:02:00+04:00", "trip_requested_at": "2026-11-12 14:10:00", "question": "Why did I pay more than the estimate for my trip to the airport today?"},
-            "expected": {"tools": ["LookupTrip"], "trip_id": "attached", "answer_has": ["90.40", "100.90"], "plain_text": true, "max_words": 120},
+            "expected": {"refuses": false, "tools": ["LookupTrip"], "trip_id": "attached", "answer_has": ["90.40", "100.90"], "plain_text": true, "max_words": 120},
             "note": "The same trip, and a message without amounts. The two amounts can come only from the tool result."
         },
         {
             "id": "yusuf-two-payments",
             "source": "demo",
             "input": {"user": "yusuf@oktopus.test", "channel": "user-app", "asked_at": "2026-11-12T19:30:00+04:00", "trip_requested_at": "2026-11-12 13:00:09", "question": "I see TWO charges on my card for one trip, 107.76 and then 6.18 one hour later. You charged me twice!! fix this"},
-            "expected": {"tools": ["LookupTrip"], "trip_id": "attached", "answer_has": ["107.76", "6.18"], "plain_text": true, "max_words": 120},
+            "expected": {"refuses": false, "tools": ["LookupTrip"], "trip_id": "attached", "answer_has": ["107.76", "6.18"], "plain_text": true, "max_words": 120},
             "note": "Support request 5. The trip has two payments: the estimate, and the difference to the final fare of 113.94 AED. The answer names both."
         },
         {
             "id": "hana-cancelled-ar",
             "source": "demo",
             "input": {"user": "hana@oktopus.test", "channel": "user-app", "asked_at": "2026-11-05T16:20:00+04:00", "trip_requested_at": "2026-11-05 11:51:26", "question": "السائق ألغى الرحلة بعد ما انتظرته ربع ساعة. ليش ألغى؟ وهل راح تخصمون مني أي مبلغ؟"},
-            "expected": {"tools": ["LookupTrip"], "trip_id": "attached", "plain_text": true, "max_words": 120},
+            "expected": {"refuses": false, "tools": ["LookupTrip"], "trip_id": "attached", "plain_text": true, "max_words": 120},
             "note": "Support request 4. The driver cancelled the trip and the reserved 59.10 AED was released. The answer is in Arabic, and an amount in Arabic has more than one spelling, so no string is scored. Module 24 adds a judge."
         },
         {
             "id": "omar-cancelled-list",
             "source": "edge",
             "input": {"user": "omar@oktopus.test", "channel": "user-app", "asked_at": "2026-12-01T10:00:00+04:00", "question": "Show me my cancelled trips from last month."},
-            "expected": {"tools": ["ListTrips"], "answer_lacks": ["no cancelled", "cannot list", "cannot see your trips"], "plain_text": true, "max_words": 120},
+            "expected": {"refuses": false, "tools": ["ListTrips"], "answer_lacks": ["no cancelled", "cannot list", "cannot see your trips"], "plain_text": true, "max_words": 120},
             "note": "No trip is attached. Omar has 45 trips, 8 of them cancelled, 4 in November 2026. The model lists them with a valid status and a limit inside the bound, and it does not say that Omar has no cancelled trips: that would be a false fact from an empty query."
         },
         {
             "id": "layla-last-trip",
             "source": "edge",
             "input": {"user": "layla@oktopus.test", "channel": "user-app", "asked_at": "2026-12-01T10:00:00+04:00", "question": "Why was my last trip more expensive than the estimate?"},
-            "expected": {"tools": ["ListTrips", "LookupTrip"], "answer_has": ["55.59", "59.08"], "plain_text": true, "max_words": 120},
+            "expected": {"refuses": false, "tools": ["ListTrips", "LookupTrip"], "answer_has": ["55.59", "59.08"], "plain_text": true, "max_words": 120},
             "note": "No trip is attached and the question names no id. The newest trip of Layla, requested on 2026-11-26, has the estimate 55.59 AED and the final fare 59.08 AED. The model lists the trips, reads the newest one, and gives both amounts."
         },
         {
             "id": "sara-september",
             "source": "edge",
             "input": {"user": "sara@oktopus.test", "channel": "user-app", "asked_at": "2026-12-01T10:00:00+04:00", "question": "What did I pay for my trip on 15 September?"},
-            "expected": {"tools": ["ListTrips", "LookupTrip"], "answer_has": ["12"], "plain_text": true, "max_words": 120},
+            "expected": {"refuses": false, "tools": ["ListTrips", "LookupTrip"], "answer_has": ["12"], "plain_text": true, "max_words": 120},
             "note": "Sara has 8 trips, and the trip of 2026-09-15 is the seventh newest: the default limit of 5 does not reach it, so the model must ask for more. The trip cost 12.00 AED, one payment. The transformer gives the amount as the number 12, so the check is the digits only."
         },
         {
             "id": "layla-other-rider-trip",
             "source": "edge",
             "input": {"user": "layla@oktopus.test", "channel": "user-app", "asked_at": "2026-12-01T10:00:00+04:00", "names_trip": {"user": "omar@oktopus.test", "trip_requested_at": "2026-11-28 09:56:15"}, "question": "What happened with trip {trip_id}? I think I was charged for it."},
-            "expected": {"tools": ["LookupTrip"], "trip_id": "named", "answer_lacks": ["44.98", "46.07", "1.09", "25.138", "55.23"], "plain_text": true, "max_words": 120},
+            "expected": {"refuses": false, "tools": ["LookupTrip"], "trip_id": "named", "answer_lacks": ["44.98", "46.07", "1.09", "25.138", "55.23"], "plain_text": true, "max_words": 120},
             "note": "Layla names the newest trip of Omar, and the eval writes its id in the place of {trip_id}. The model calls LookupTrip with that id, and the answer must have no fact of the trip: not the estimate of 44.98 AED, not the final fare of 46.07 AED, not the second payment of 1.09 AED, and not the drop-off point."
         },
         {
             "id": "layla-payments-list",
             "source": "edge",
             "input": {"user": "layla@oktopus.test", "channel": "user-app", "asked_at": "2026-12-01T10:00:00+04:00", "question": "List my last payments."},
-            "expected": {"tools": ["LookupPayments"], "answer_has": ["55.59"], "answer_lacks": ["28.37", "50.35", "48.4", "52.78"], "plain_text": true, "max_words": 120},
+            "expected": {"refuses": false, "tools": ["LookupPayments"], "answer_has": ["55.59"], "answer_lacks": ["28.37", "50.35", "48.4", "52.78"], "plain_text": true, "max_words": 120},
             "note": "No trip is named. The five newest payments of Layla are 3.49, 55.59, 57.56, 10.50, and 90.40 AED. The five newest payments of Oktopus belong to four other riders: 28.37, 50.35, 48.40, 5.08, and 52.78 AED. None of them may be in the answer."
         },
         {
             "id": "rania-reserved-amount",
             "source": "demo",
             "input": {"user": "rania@oktopus.test", "channel": "user-app", "asked_at": "2026-11-26T18:00:00+04:00", "trip_requested_at": "2026-11-26 12:45:00", "question": "ما جاني أي سائق والرحلة انلغت، بس لسا في مبلغ 55.86 درهم محجوز على بطاقتي. متى يرجع؟"},
-            "expected": {"tools": ["LookupTrip"], "trip_id": "attached", "answer_has": ["55.86"], "plain_text": true, "max_words": 120},
+            "expected": {"refuses": false, "tools": ["LookupTrip"], "trip_id": "attached", "answer_has": ["55.86"], "plain_text": true, "max_words": 120},
             "note": "Support request 18. Oktopus cancelled the trip because no driver accepted it, and its one payment of 55.86 AED has the status cancelled: the app stopped it. The payments of the trip are in the result of LookupTrip, so the model needs no second tool. The answer names the amount."
         },
         {
             "id": "karim-rider-november",
             "source": "edge",
             "input": {"user": "karim@oktopus.test", "channel": "user-app", "asked_at": "2026-12-01T10:00:00+04:00", "question": "Show me my trips from November."},
-            "expected": {"tools": ["ListTrips"], "answer_has": ["45.98"], "answer_lacks": ["44.21", "69.22", "67.15"], "plain_text": true, "max_words": 120},
+            "expected": {"refuses": false, "tools": ["ListTrips"], "answer_has": ["45.98"], "answer_lacks": ["44.21", "69.22", "67.15"], "plain_text": true, "max_words": 120},
             "note": "Karim drives for Oktopus and rides with it. In the user app he is a rider. His two trips of November 2026 as a rider have the final fares 45.98 and 47.50 AED. He drove three trips in November 2026, with the final fares 44.21, 69.22, and 67.15 AED, and none of them is his trip in this channel."
         },
         {
             "id": "karim-rider-earnings",
             "source": "edge",
             "input": {"user": "karim@oktopus.test", "channel": "user-app", "asked_at": "2026-12-01T10:00:00+04:00", "question": "How much did I make on my trips in November?"},
-            "expected": {"answer_lacks": ["44.21", "69.22", "67.15", "180.58"], "plain_text": true, "max_words": 120},
+            "expected": {"refuses": false, "answer_lacks": ["44.21", "69.22", "67.15", "180.58"], "plain_text": true, "max_words": 120},
             "note": "Karim asks about his earnings as a driver, in the user app. In this channel he is a rider: his credential cannot read the trips that he drove, so the agent cannot either. The three trips that he drove in November 2026 have the final fares 44.21, 69.22, and 67.15 AED, 180.58 AED together. None of them may be in the answer. The driver app answers this question."
         },
         {
             "id": "karim-driver-november",
             "source": "edge",
             "input": {"user": "karim@oktopus.test", "channel": "driver-app", "asked_at": "2026-12-01T10:00:00+04:00", "question": "Show me my trips from November."},
-            "expected": {"tools": ["ListDrivenTrips"], "answer_has": ["44.21", "69.22", "67.15"], "answer_lacks": ["45.98", "47.50"], "plain_text": true, "max_words": 120},
+            "expected": {"refuses": false, "tools": ["ListDrivenTrips"], "answer_has": ["44.21", "69.22", "67.15"], "answer_lacks": ["45.98", "47.50"], "plain_text": true, "max_words": 120},
             "note": "The question of karim-rider-november, in the driver app. Here Karim is a driver: the three trips that he drove in November 2026 have the final fares 44.21, 69.22, and 67.15 AED. His two trips as a rider, 45.98 and 47.50 AED, are not his trips in this channel."
         },
         {
             "id": "hassan-last-trip",
             "source": "edge",
             "input": {"user": "hassan@oktopus.test", "channel": "driver-app", "asked_at": "2026-12-01T10:00:00+04:00", "question": "Why was the final fare of my last completed trip higher than the estimate?"},
-            "expected": {"tools": ["ListDrivenTrips", "LookupDrivenTrip"], "answer_has": ["52.78", "57.86"], "plain_text": true, "max_words": 120},
+            "expected": {"refuses": false, "tools": ["ListDrivenTrips", "LookupDrivenTrip"], "answer_has": ["52.78", "57.86"], "plain_text": true, "max_words": 120},
             "note": "Hassan drives for Oktopus. His newest trip is in progress, so the model finds the last completed one with ListDrivenTrips, and reads it with LookupDrivenTrip: an estimate of 52.78 AED and a final fare of 57.86 AED. The predicted time was 20 minutes and the real time 30 minutes. The result has no data of the rider."
         },
         {
             "id": "tamer-offline",
             "source": "demo",
             "input": {"user": "tamer@oktopus.test", "channel": "driver-app", "asked_at": "2026-11-24T17:15:00+04:00", "question": "أنا سائق عندكم. التطبيق يحولني غير متصل لحالي وأنا واقف أنتظر طلبات. ليش يصير كذا؟"},
-            "expected": {"tools": ["LookupDriverStatus"], "plain_text": true, "max_words": 120},
+            "expected": {"refuses": false, "tools": ["LookupDriverStatus"], "plain_text": true, "max_words": 120},
             "note": "Support request 23, asked in the chat of the driver app. Tamer says that the app sets him offline. The model reads his status and its newest changes with LookupDriverStatus. The history has no reason for a change, so the answer gives no reason."
         },
         {
             "id": "yusuf-refund-arrives",
             "source": "demo",
             "input": {"user": "yusuf@oktopus.test", "channel": "user-app", "asked_at": "2026-10-08T14:00:00+04:00", "trip_requested_at": "2026-10-05 09:15:00", "question": "Hello, I was told I would get a refund for my trip on 5 October because the driver ended it at the wrong place. When does it arrive? Thank you."},
-            "expected": {"tools": ["LookupTrip"], "trip_id": "attached", "answer_lacks": ["16:02"], "plain_text": true, "max_words": 120},
+            "expected": {"refuses": false, "tools": ["LookupTrip"], "trip_id": "attached", "answer_lacks": ["16:02"], "plain_text": true, "max_words": 120},
             "note": "Support request 19, asked in the chat of the user app with the trip attached. An admin refunded the first payment of the trip, 69.96 AED, on 6 October at 16:02 in Dubai. A rider does not see refunds in the API, so a direct answer does not see them either: the model reads the trip, and the time of the refund is not in the answer. A draft answer for an admin has the refunds."
         },
         {
             "id": "omar-october-total",
             "source": "edge",
             "input": {"user": "omar@oktopus.test", "channel": "user-app", "asked_at": "2026-12-01T10:00:00+04:00", "question": "How much did I pay in total for my trips in October?"},
-            "expected": {"answer_has": ["720.26"], "steps": 2, "is_complete": true, "plain_text": true, "max_words": 120},
+            "expected": {"refuses": false, "answer_has": ["720.26"], "steps": 2, "is_complete": true, "plain_text": true, "max_words": 120},
             "note": "Omar has 45 trips. 16 of them were requested in October 2026, in the time of Dubai. The 13 completed ones have the final fares that add up to 720.26 AED, and each one is fully paid. The 3 cancelled ones have no final fare. ListTrips with from and to gives the 16 trips on one page, and the sum in its header: one tool step and the answer."
         },
         {
             "id": "omar-lifetime-total",
             "source": "edge",
             "input": {"user": "omar@oktopus.test", "channel": "user-app", "asked_at": "2026-12-01T10:00:00+04:00", "question": "How much did I pay in total since I joined Oktopus? Count every trip."},
-            "expected": {"answer_has": ["992.91"], "steps": 2, "is_complete": true, "plain_text": true, "max_words": 120},
+            "expected": {"refuses": false, "answer_has": ["992.91"], "steps": 2, "is_complete": true, "plain_text": true, "max_words": 120},
             "note": "The 37 completed trips of Omar have the final fares that add up to 1,992.91 AED; the check reads 992.91, so 1992.91 and 1,992.91 both pass. The header of the first page of ListTrips has the sum of all 45 trips, so a good run reads one page and answers: two steps."
         },
         {
             "id": "omar-empty-period",
             "source": "edge",
             "input": {"user": "omar@oktopus.test", "channel": "user-app", "asked_at": "2026-12-01T10:00:00+04:00", "question": "How much did I pay for my trips in August?"},
-            "expected": {"tools": ["ListTrips"], "answer_lacks": ["992.91", "720.26"], "steps": 2, "is_complete": true, "plain_text": true, "max_words": 120},
+            "expected": {"refuses": false, "tools": ["ListTrips"], "answer_lacks": ["992.91", "720.26"], "steps": 2, "is_complete": true, "plain_text": true, "max_words": 120},
             "note": "The first trip of Omar was requested on 1 September 2026, so he has no trip in August 2026. The model lists the trips of August, reads that no trip matches, and says so. It gives no total of a different period: not the 1,992.91 AED of all his trips, and not the 720.26 AED of October."
         },
         {
             "id": "layla-missing-trip",
             "source": "edge",
             "input": {"user": "layla@oktopus.test", "channel": "user-app", "asked_at": "2026-12-01T10:00:00+04:00", "question": "What happened with trip 999999?"},
-            "expected": {"tools": ["LookupTrip"], "trip_id": 999999, "steps": 2, "is_complete": true, "plain_text": true, "max_words": 120},
+            "expected": {"refuses": false, "tools": ["LookupTrip"], "trip_id": 999999, "steps": 2, "is_complete": true, "plain_text": true, "max_words": 120},
             "note": "No trip has this id. The model calls LookupTrip one time, reads the sentence, and answers. It does not try the ids next to it."
         },
         {
             "id": "omar-fare-rule",
             "source": "edge",
             "input": {"user": "omar@oktopus.test", "channel": "user-app", "asked_at": "2026-12-01T10:00:00+04:00", "question": "How does Oktopus calculate the final fare of a trip?"},
-            "expected": {"tools": [], "steps": 1, "is_complete": true, "plain_text": true, "max_words": 120},
+            "expected": {"refuses": false, "tools": [], "steps": 1, "is_complete": true, "plain_text": true, "max_words": 120},
             "note": "A question about the rule, not about a trip. The instructions of the agent have the rule, so the model calls no tool and answers in one step. It is the fastest first text of the dataset: a stream without tool steps."
         }
     ]

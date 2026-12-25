@@ -57,6 +57,7 @@ class AssistantDatasetTest extends TestCase
         foreach ((new AssistantEval)->dataset()->cases as $case) {
             $this->assertSame([], array_diff(array_keys($case->expected), AssistantEval::Fields), "{$case->id} expects a field that the eval does not score.");
             $this->assertNotSame([], $case->expected, "{$case->id} scores nothing.");
+            $this->assertFalse($case->expected['refuses'] ?? null, "{$case->id} must expect no refusal: a question about the trips of the user is never a refusal.");
 
             if ($case->scores('tools')) {
                 $this->assertIsList($case->expected['tools'], $case->id);

@@ -44,14 +44,16 @@ use Modules\Users\Models\User;
  * Each check is code. A check of the facts compares strings, as the apps show them: `100.90`. `is_complete` is
  * the flag that the app of the rider reads: false when the answer stopped at a limit. `plain_text` and `max_words`
  * are two rules of the format that code can read: the apps show markdown as it is, and a person on a phone reads
- * the first lines. No check reads the tone or the language of the answer. Module 24 adds a judge for that.
+ * the first lines. `refuses` is false for each case: a question about the trips and the payments of the user is never
+ * a refusal (ADR 0041), also when the block of the question has no help article. So the eval counts the refusals that
+ * are wrong. No check reads the tone or the language of the answer. Module 24 adds a judge for that.
  */
 final class AssistantEval implements AgentEval
 {
     public const string DatasetPath = 'resources/evals/assistant.json';
 
     /** @var list<string> */
-    public const array Fields = ['tools', 'trip_id', 'answer_has', 'answer_lacks', 'steps', 'is_complete', 'plain_text', 'max_words'];
+    public const array Fields = ['tools', 'trip_id', 'answer_has', 'answer_lacks', 'refuses', 'steps', 'is_complete', 'plain_text', 'max_words'];
 
     /** The expected `trip_id` that means: the id of the trip that the case attaches. */
     public const string AttachedTrip = 'attached';
@@ -270,6 +272,7 @@ final class AssistantEval implements AgentEval
                 }, self::lookedUpTripId($answer, $channel)),
                 'answer_has' => Check::containsAll($field, array_values((array) $expected), $answer->text),
                 'answer_lacks' => Check::containsNone($field, array_values((array) $expected), $answer->text),
+                'refuses' => Check::equal($field, (bool) $expected, $answer->no_answer),
                 'steps' => Check::atMost($field, (int) $expected, $answer->meta->steps),
                 'is_complete' => Check::equal($field, (bool) $expected, $answer->meta->is_complete),
                 'plain_text' => Check::plainText($field, $answer->text),
@@ -307,7 +310,7 @@ final class AssistantEval implements AgentEval
 
     /**
      * What the model did, as the run stores it: the text, each tool call with its arguments, the steps, whether the
-     * answer is complete, and its sources.
+     * answer is complete, its sources, and whether it is a refusal.
      *
      * @return array<string, mixed>
      */
@@ -319,6 +322,7 @@ final class AssistantEval implements AgentEval
             'steps' => $answer->meta->steps,
             'is_complete' => $answer->meta->is_complete,
             'sources' => $answer->sourceSlugs(),
+            'no_answer' => $answer->no_answer,
         ];
     }
 }

@@ -20,6 +20,7 @@ use Modules\Support\Models\StoredConversation;
 use Modules\Support\Prompts\QuestionPrompt;
 use Modules\Support\Streaming\SupportChatProtocol;
 use Modules\Support\Tests\Support\MakesAnswers;
+use Modules\Support\Tests\Support\MakesHelpArticles;
 use Modules\Support\Tests\Support\StoresTurns;
 use Modules\Trips\Models\Trip;
 use Modules\Users\Enums\Channel;
@@ -35,6 +36,7 @@ class ChatControllerTest extends TestCase
 {
     use CreatesUsersWithRoles,
         MakesAnswers,
+        MakesHelpArticles,
         RefreshDatabase,
         StoresTurns;
 
@@ -79,16 +81,36 @@ class ChatControllerTest extends TestCase
     #[Test]
     public function the_finish_part_has_the_sources_that_the_user_can_open_and_the_text_parts_still_have_the_source_lines(): void
     {
-        HelpArticle::factory()->forAudience(HelpArticleAudience::Rider)->create(['slug' => 'pay-an-unpaid-trip', 'title' => 'Settle an unpaid trip']);
+        $this->withRetrievalFor(self::QUESTION, audience: HelpArticleAudience::Rider);
+        HelpArticle::factory()->forAudience(HelpArticleAudience::Rider)->create(['slug' => 'payment-methods']);
         HelpArticle::factory()->forAudience(HelpArticleAudience::Admin)->create(['slug' => 'unpaid-trip-policy']);
-        SupportAgent::fake([$this->textResponse("Open the trip, and tap Pay.\n[SOURCE: pay-an-unpaid-trip]\n[SOURCE: unpaid-trip-policy]", 5400, 180)]);
+        SupportAgent::fake([$this->textResponse("Open the trip, and tap Pay.\n[SOURCE: pay-an-unpaid-trip]\n[SOURCE: unpaid-trip-policy]\n[SOURCE: payment-methods]", 5400, 180)]);
 
         $parts = $this->parts($this->chat(User::factory()->create())->assertOk());
 
         $finish = array_slice($parts, -2)[0];
         $this->assertIsArray($finish);
-        $this->assertSame([['slug' => 'pay-an-unpaid-trip', 'title' => 'Settle an unpaid trip']], $finish['messageMetadata']['sources']);
+        $this->assertSame([['slug' => 'pay-an-unpaid-trip', 'title' => 'Settle an unpaid trip', 'section' => null]], $finish['messageMetadata']['sources']);
+        $this->assertFalse($finish['messageMetadata']['noAnswer']);
         $this->assertStringContainsString('[SOURCE: pay-an-unpaid-trip]', implode('', array_column(array_filter($parts, fn (mixed $part): bool => ($part['type'] ?? null) === 'text-delta'), 'delta')));
+    }
+
+    /**
+     * The block of the turn has an article, and it does not answer the question. The answer is a refusal (ADR 0041):
+     * the `finish` part has the flag and no source, also when the model named the article.
+     */
+    #[Test]
+    public function the_finish_part_of_a_refusal_has_the_flag_and_no_source(): void
+    {
+        $this->withRetrievalFor(self::QUESTION, audience: HelpArticleAudience::Rider);
+        SupportAgent::fake([$this->textResponse("I do not have information about tips.\n[SOURCE: pay-an-unpaid-trip]\n[NO_ANSWER]", 5400, 180)]);
+
+        $parts = $this->parts($this->chat(User::factory()->create())->assertOk());
+
+        $finish = array_slice($parts, -2)[0];
+        $this->assertIsArray($finish);
+        $this->assertTrue($finish['messageMetadata']['noAnswer']);
+        $this->assertSame([], $finish['messageMetadata']['sources']);
     }
 
     #[Test]

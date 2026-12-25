@@ -337,8 +337,20 @@ The step that finds the text of the help articles for one question and gives it 
 _Avoid_: Lookup, fetch, grounding (for this step)
 
 **Source** (of an answer):
-The help article that an answer came from. The model names it with a marker on the last line of the answer, `[SOURCE: slug]`. Code removes the marker, and it shows the article only when the reader can open it in the app of the request. A source proves that the article exists. It does not prove that the answer agrees with the article.
+The help article that gives a rule of an answer. The model names it with a marker on the last line of the answer, `[SOURCE: slug]`. Code removes the marker, and it shows the article only when the reader can open it in the app of the request and the turn retrieved a chunk of it. A source of a new answer has the section of the nearest chunk of its article in the turn. A source proves that the model got the article for this answer. It does not prove that the answer agrees with the article.
 _Avoid_: Citation, reference, link (for this meaning)
+
+**Grounded answer**:
+An answer of the assistant in which each rule of Oktopus comes from a chunk that the retrieval of its turn put in the prompt, and whose sources are the articles of those chunks. A fact from a tool result is a fact of a trip or of a payment, and it needs no chunk. The reader can check a grounded answer against its sources.
+_Avoid_: Faithful answer, cited answer, RAG answer
+
+**Near chunk**:
+A chunk that is about the subject of a question and does not answer it, such as a chunk about the completion of a trip for a question about the payment of a driver. The search cannot tell a near chunk from a chunk that answers: the two have a high similarity. Only a reader of the text can.
+_Avoid_: Irrelevant chunk, noise, distractor
+
+**Refusal**:
+The answer of the assistant to a question about a rule of Oktopus that no chunk of its turn answers. It has one form: one sentence that says which information the assistant does not have, and the marker `[NO_ANSWER]` on the last line. It has no fact of a near chunk, no next step, and no source. Code removes the marker and sets `no_answer`, and the app shows the way to a support request. An answer to one part of a question is not a refusal. A safety report, and a message that is not about Oktopus, get their own short answers, and they are not refusals.
+_Avoid_: Fallback, abstention, "I don't know" answer, decline
 
 **Question set**:
 The eval dataset of the retrieval: questions in the words of a user, each in one app, with the help articles that answer it. A person writes the label of a question before the search runs, with a note that gives the reason. It is in version control and has a version, and the eval `retrieval` and the eval `answers` read it.

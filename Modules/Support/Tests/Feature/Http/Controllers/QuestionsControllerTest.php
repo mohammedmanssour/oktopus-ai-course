@@ -47,6 +47,7 @@ class QuestionsControllerTest extends TestCase
             ->assertExactJson(['data' => [
                 'text' => 'The final fare uses the real time of the trip.',
                 'is_complete' => true,
+                'no_answer' => false,
                 'usage' => ['input_tokens' => 65, 'output_tokens' => 596],
                 'tokens_left_today' => 19339,
                 'sources' => [],
@@ -54,15 +55,37 @@ class QuestionsControllerTest extends TestCase
     }
 
     #[Test]
-    public function an_answer_from_a_help_article_gives_its_sources_with_the_slug_and_the_title(): void
+    public function an_answer_from_a_help_article_gives_its_sources_with_the_slug_the_title_and_the_section(): void
     {
         $asked = $this->asked();
-        $asked->answer->sources = [SourceData::fromArray(['slug' => 'pay-an-unpaid-trip', 'title' => 'Settle an unpaid trip'])];
+        $asked->answer->sources = [
+            SourceData::fromArray(['slug' => 'pay-an-unpaid-trip', 'title' => 'Settle an unpaid trip', 'heading' => 'Pay in the app', 'anchor' => 'pay-in-the-app']),
+            SourceData::fromArray(['slug' => 'payment-methods', 'title' => 'Add a card and select your default card']),
+        ];
         AskQuestion::mock()->shouldReceive('handle')->once()->andReturn($asked);
 
         $this->ask(User::factory()->create())
             ->assertCreated()
-            ->assertJsonPath('data.sources', [['slug' => 'pay-an-unpaid-trip', 'title' => 'Settle an unpaid trip']]);
+            ->assertJsonPath('data.no_answer', false)
+            ->assertJsonPath('data.sources', [
+                ['slug' => 'pay-an-unpaid-trip', 'title' => 'Settle an unpaid trip', 'section' => ['heading' => 'Pay in the app', 'anchor' => 'pay-in-the-app']],
+                ['slug' => 'payment-methods', 'title' => 'Add a card and select your default card', 'section' => null],
+            ]);
+    }
+
+    #[Test]
+    public function a_refusal_has_the_flag_and_no_source(): void
+    {
+        $asked = $this->asked();
+        $asked->answer->text = 'I do not have information about tips.';
+        $asked->answer->no_answer = true;
+        AskQuestion::mock()->shouldReceive('handle')->once()->andReturn($asked);
+
+        $this->ask(User::factory()->create())
+            ->assertCreated()
+            ->assertJsonPath('data.text', 'I do not have information about tips.')
+            ->assertJsonPath('data.no_answer', true)
+            ->assertJsonPath('data.sources', []);
     }
 
     #[Test]

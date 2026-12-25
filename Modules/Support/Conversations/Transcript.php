@@ -6,6 +6,7 @@ use Illuminate\Support\Carbon;
 use Laravel\Ai\Approvals\PendingApproval;
 use Modules\Support\Data\SourceData;
 use Modules\Support\HelpArticles\AnswerSources;
+use Modules\Support\HelpArticles\TurnArticles;
 use Modules\Support\Prompts\QuestionPrompt;
 use Modules\Users\Enums\Channel;
 
@@ -25,10 +26,12 @@ use Modules\Users\Enums\Channel;
  *   for an approval has the state `approval-requested` with its reason (Module 19).
  *
  * Each message has `metadata`: the time, and for an answer, the status of the turn: `completed`, `failed`, or `paused`,
- * and the sources of the answer (ADR 0035). The stored answer has its source lines, as the model wrote them. The
- * transcript removes them from each text part, and a text part that had only a source line is not in the parts. It
- * reads the sources for the reader of the channel of the conversation, with one query for the page: a slug that the
- * reader cannot open is not a source.
+ * the sources of the answer (ADR 0035), and `noAnswer` for a refusal (ADR 0041). The stored answer has its markers, as
+ * the model wrote them. The transcript removes them from each text part, and a text part that had only a marker is
+ * not in the parts. It reads the sources for the reader of the channel of the conversation, with one query for the
+ * page: a slug that the reader cannot open is not a source. And it reads the help articles of each turn from the
+ * stored prompt of the turn (TurnArticles::ofPrompt()): a slug that the turn did not retrieve is not a source. A
+ * source of a stored turn has no section: the stored prompt does not have the rank of its chunks.
  *
  * @phpstan-type StoredRow object{id: string, role: string, content: string, steps: string, status: string, created_at: string}
  */
@@ -45,7 +48,11 @@ final class Transcript
     {
         $rows = array_values([...$rows]);
         $steps = array_map(self::stepsOf(...), $rows);
-        $sources = AnswerSources::readAll(array_map(fn (array $steps): string => implode("\n", array_column($steps, 'content')), $steps), $channel);
+        $sources = AnswerSources::readAll(
+            array_map(fn (array $steps): string => implode("\n", array_column($steps, 'content')), $steps),
+            $channel,
+            array_map(fn (int $index): TurnArticles => self::turnOf($rows, $index), array_keys($rows)),
+        );
 
         $messages = [];
 
@@ -66,12 +73,29 @@ final class Transcript
                     'metadata' => [
                         'createdAt' => $createdAt,
                         'status' => (string) $row->status,
-                        'sources' => array_map(fn (SourceData $source): array => ['slug' => $source->slug, 'title' => $source->title], $sources[$index]->sources),
+                        'sources' => array_map(fn (SourceData $source): array => $source->toResponse(), $sources[$index]->sources),
+                        'noAnswer' => $sources[$index]->noAnswer,
                     ],
                 ];
         }
 
         return $messages;
+    }
+
+    /**
+     * The help articles of the turn of an answer row: the articles in the block of its question, which is the row
+     * before it. A page of the transcript has an even number of rows, so it never has an answer without its question
+     * (SupportConversationStore::transcriptPage()). A row with no question before it has no article.
+     *
+     * @param  list<StoredRow>  $rows
+     */
+    private static function turnOf(array $rows, int $index): TurnArticles
+    {
+        $question = $rows[$index - 1] ?? null;
+
+        return $rows[$index]->role === 'user' || $question?->role !== 'user'
+            ? TurnArticles::none()
+            : TurnArticles::ofPrompt((string) $question->content);
     }
 
     /**

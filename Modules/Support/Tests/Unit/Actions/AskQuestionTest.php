@@ -16,8 +16,10 @@ use Modules\Support\Actions\RecordTokenUsage;
 use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Data\QuestionData;
 use Modules\Support\Data\RetrievedHelpArticlesData;
+use Modules\Support\Enums\HelpArticleAudience;
 use Modules\Support\Enums\RetrievalStatus;
 use Modules\Support\Exceptions\TokenBudgetExceededException;
+use Modules\Support\Models\HelpArticle;
 use Modules\Support\Models\QuestionTokenUsage;
 use Modules\Support\Prompts\QuestionPrompt;
 use Modules\Support\Tests\Support\MakesAnswers;
@@ -137,6 +139,38 @@ class AskQuestionTest extends TestCase
         );
 
         AskQuestion::make()->handle($user, $this->question());
+    }
+
+    /**
+     * The whole path, with the agent as the only fake: the retrieval puts the article in the block, the model names
+     * it and a second article, and the answer shows only the article of the turn (ADR 0041).
+     */
+    #[Test]
+    public function the_answer_shows_a_source_only_when_the_turn_retrieved_its_article(): void
+    {
+        $this->withRetrievalFor(self::QUESTION);
+        HelpArticle::factory()->forAudience(HelpArticleAudience::Rider)->create(['slug' => 'payment-methods']);
+        SupportAgent::fake([$this->textResponse("Open the trip, and tap Pay.\n[SOURCE: pay-an-unpaid-trip]\n[SOURCE: payment-methods]", 5400, 180)]);
+
+        $asked = AskQuestion::make()->handle(User::factory()->create(), $this->question());
+
+        $this->assertSame('Open the trip, and tap Pay.', $asked->answer->text);
+        $this->assertSame(['pay-an-unpaid-trip'], $asked->answer->sourceSlugs());
+        $this->assertSame(['payment-methods'], $asked->answer->unretrieved_sources);
+        $this->assertFalse($asked->answer->no_answer);
+    }
+
+    #[Test]
+    public function a_refusal_has_the_flag_and_no_source_also_when_the_block_has_a_near_article(): void
+    {
+        $this->withRetrievalFor(self::QUESTION);
+        SupportAgent::fake([$this->textResponse("I do not have information about tips.\n[SOURCE: pay-an-unpaid-trip]\n[NO_ANSWER]", 5400, 180)]);
+
+        $asked = AskQuestion::make()->handle(User::factory()->create(), $this->question());
+
+        $this->assertSame('I do not have information about tips.', $asked->answer->text);
+        $this->assertTrue($asked->answer->no_answer);
+        $this->assertSame([], $asked->answer->sources);
     }
 
     #[Test]

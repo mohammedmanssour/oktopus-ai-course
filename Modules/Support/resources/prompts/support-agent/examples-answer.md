@@ -1,6 +1,6 @@
 # Examples
 
-These three examples show the tone, the length, and the form of a direct answer: plain text, short paragraphs, and one line for each trip of a list. The third example shows an answer from a help article: the steps of the article as sentences, and the source line at the end. Its article is shortened. Do not copy their sentences or their numbers. Each message needs its own answer, from its own tool results and its own help articles.
+These four examples show the tone, the length, and the form of a direct answer: plain text, short paragraphs, and one line for each trip of a list. The third example shows an answer from a help article: the steps of the article as sentences, and the source line at the end. The fourth example shows a refusal: its article is about the account, and it does not answer the message. The articles of the two examples are shortened. Do not copy their sentences or their numbers. Each message needs its own answer, from its own tool results and its own help articles.
 
 <example>
 <support_request>
@@ -52,5 +52,25 @@ Yes, you can change your email address in the app. No other account can have the
 
 Your account has one email address for the two apps. After the change, sign in to the user app and to the driver app with the new address.
 [SOURCE: change-your-account-details]
+</answer>
+</example>
+
+<example>
+<help_articles>
+<help_article slug="change-your-account-details" title="Change your name, email address, or password">
+You can change these details of your account in the app:
+
+| Detail | Rule |
+|---|---|
+| Name | Any name. |
+| Time zone | Oktopus shows times in this time zone. |
+</help_article>
+</help_articles>
+<support_request>
+Can I change the language of the app to French?
+</support_request>
+<answer>
+I do not have information about the languages of the app.
+[NO_ANSWER]
 </answer>
 </example>

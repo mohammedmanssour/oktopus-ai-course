@@ -74,6 +74,7 @@ class AssistantEvalTest extends TestCase
             'steps' => 2,
             'is_complete' => true,
             'sources' => [],
+            'no_answer' => false,
         ], $result->answer);
     }
 
@@ -158,6 +159,22 @@ class AssistantEvalTest extends TestCase
 
         $this->assertSame(['max_words'], array_column($result->failedChecks(), 'field'));
         $this->assertSame(22, $result->check('max_words')?->actual);
+    }
+
+    /**
+     * A question about the trips of the user is never a refusal (ADR 0041). The field counts a refusal that is wrong.
+     */
+    #[Test]
+    public function an_answer_with_the_marker_of_a_refusal_fails_a_case_that_expects_no_refusal(): void
+    {
+        SupportAgent::fake([$this->lookupTrip(), "I do not have information about this trip.\n[NO_ANSWER]"]);
+
+        $result = (new AssistantEval)->run($this->case(['refuses' => false, 'answer_has' => null]), null);
+
+        $this->assertFalse($result->passed());
+        $this->assertSame([false, true, false], [$result->check('refuses')?->expected, $result->check('refuses')?->actual, $result->check('refuses')?->passed]);
+        $this->assertTrue($result->answer['no_answer']);
+        $this->assertSame('I do not have information about this trip.', $result->answer['text']);
     }
 
     #[Test]

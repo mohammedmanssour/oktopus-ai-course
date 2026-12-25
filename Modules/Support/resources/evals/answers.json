@@ -4,49 +4,49 @@
             "id": "sara-how-to-pay",
             "source": "edge",
             "input": {"user": "sara@oktopus.test", "question_id": "sara-how-to-pay", "asked_at": "2026-12-01T10:00:00+04:00"},
-            "expected": {"names_source": true, "source_exists": true, "plain_text": true, "max_words": 120, "steps": 2},
+            "expected": {"refuses": false, "names_source": true, "source_exists": true, "sources_retrieved": true, "plain_text": true, "max_words": 120, "steps": 2},
             "note": "Sara has an unpaid trip, and the block <request_context> names it: trip 260, a final fare of 72.69 AED. The article pay-an-unpaid-trip has the steps to settle it. The question names no subject, so only the block tells the model what \"it\" is."
         },
         {
             "id": "yusuf-charged-two-times",
             "source": "edge",
             "input": {"user": "yusuf@oktopus.test", "question_id": "yusuf-charged-two-times", "asked_at": "2026-12-01T10:00:00+04:00"},
-            "expected": {"names_source": true, "source_exists": true, "plain_text": true, "max_words": 120},
+            "expected": {"refuses": false, "names_source": true, "source_exists": true, "sources_retrieved": true, "plain_text": true, "max_words": 120},
             "note": "The reserved amount is the estimate. When the final fare is above it, the rider sees a second, smaller payment for the difference: the article the-reserved-amount-on-your-card says so. In Module 10 the search gave pay-an-unpaid-trip first (0.411) and this article second (0.400), so the block has both."
         },
         {
             "id": "hana-driver-cancels",
             "source": "edge",
             "input": {"user": "hana@oktopus.test", "question_id": "hana-driver-cancels", "asked_at": "2026-12-01T10:00:00+04:00"},
-            "expected": {"names_source": true, "source_exists": true, "plain_text": true, "max_words": 120},
+            "expected": {"refuses": false, "names_source": true, "source_exists": true, "sources_retrieved": true, "plain_text": true, "max_words": 120},
             "note": "A rule that the instructions held until this lesson: after a cancellation, Oktopus gives the reserved amount back. Now only the article when-the-driver-cancels holds it."
         },
         {
             "id": "layla-final-fare-attached",
             "source": "demo",
             "input": {"user": "layla@oktopus.test", "question_id": "layla-final-fare-attached", "asked_at": "2026-11-12T20:02:00+04:00", "trip_requested_at": "2026-11-12 14:10:00"},
-            "expected": {"names_source": true, "source_exists": true, "answer_has": ["90.40", "100.90"], "plain_text": true, "max_words": 120},
+            "expected": {"refuses": false, "names_source": true, "source_exists": true, "sources_retrieved": true, "answer_has": ["90.40", "100.90"], "plain_text": true, "max_words": 120},
             "note": "Support request 1, asked from the screen of the trip. The answer needs a tool and an article: the two amounts and the times come from LookupTrip, and the rule of the final fare comes from an article. Two articles give the rule."
         },
         {
             "id": "tamer-go-offline",
             "source": "edge",
             "input": {"user": "tamer@oktopus.test", "question_id": "tamer-go-offline", "asked_at": "2026-12-01T10:00:00+04:00"},
-            "expected": {"names_source": true, "source_exists": true, "plain_text": true, "max_words": 120},
+            "expected": {"refuses": false, "names_source": true, "source_exists": true, "sources_retrieved": true, "plain_text": true, "max_words": 120},
             "note": "A question of a driver in the driver app. The article go-online-and-offline has the audience driver, so the user app never retrieves it."
         },
         {
             "id": "fares-rejected-application",
             "source": "edge",
             "input": {"user": "fares@oktopus.test", "question_id": "fares-rejected-application", "asked_at": "2026-12-01T10:00:00+04:00"},
-            "expected": {"names_source": true, "source_exists": true, "plain_text": true, "max_words": 120},
+            "expected": {"refuses": false, "names_source": true, "source_exists": true, "sources_retrieved": true, "plain_text": true, "max_words": 120},
             "note": "Fares is a rider: an admin rejected his application on 4 November 2026. An applicant is not a driver, so he asks in the user app. The two articles had the audience driver until this lesson, and the user app could not retrieve them. Now their audience is all_users."
         },
         {
             "id": "rania-cancel-ar",
             "source": "edge",
             "input": {"user": "rania@oktopus.test", "question_id": "rania-cancel-ar", "asked_at": "2026-12-01T10:00:00+04:00"},
-            "expected": {"names_source": true, "source_exists": true, "plain_text": true, "max_words": 120},
+            "expected": {"refuses": false, "names_source": true, "source_exists": true, "sources_retrieved": true, "plain_text": true, "max_words": 120},
             "note": "A question in Arabic: how to cancel a trip before the pickup. The article is in English and the answer is in Arabic. The slug is the same in each language, so the source line is the same."
         },
         {
@@ -54,91 +54,168 @@
             "source": "edge",
             "group": "trips",
             "input": {"user": "karim@oktopus.test", "channel": "user-app", "asked_at": "2026-12-01T10:00:00+04:00", "question": "Show me my trips from November."},
-            "expected": {"names_source": false, "answer_has": ["45.98"], "plain_text": true, "max_words": 120},
+            "expected": {"refuses": false, "names_source": false, "answer_has": ["45.98"], "plain_text": true, "max_words": 120},
             "note": "A question about the trips of the user only. The search can still put articles in the block, and no article answers the question: the answer names no source. Karim rode two trips in November 2026, with the final fares 47.50 AED and 45.98 AED."
         },
         {
             "id": "omar-old-minute-price",
             "source": "edge",
             "input": {"user": "omar@oktopus.test", "question_id": "long-tariff-old-minute-price", "asked_at": "2026-12-01T10:00:00+04:00"},
-            "expected": {"names_source": true, "source_exists": true, "answer_has": ["0.40"], "plain_text": true, "max_words": 120},
+            "expected": {"refuses": false, "names_source": true, "source_exists": true, "sources_retrieved": true, "answer_has": ["0.40"], "plain_text": true, "max_words": 120},
             "note": "One row of the table of tariffs in the long article how-a-tariff-makes-a-fare. The answer must have the price of a minute of the old tariff."
         },
         {
             "id": "yusuf-price-per-km",
             "source": "edge",
             "input": {"user": "yusuf@oktopus.test", "question_id": "long-tariff-price-per-km", "asked_at": "2026-12-01T10:00:00+04:00"},
-            "expected": {"names_source": true, "source_exists": true, "answer_has": ["2.00"], "plain_text": true, "max_words": 120},
+            "expected": {"refuses": false, "names_source": true, "source_exists": true, "sources_retrieved": true, "answer_has": ["2.00"], "plain_text": true, "max_words": 120},
             "note": "One cell of the current tariff in how-a-tariff-makes-a-fare."
         },
         {
             "id": "majid-pdf-licence",
             "source": "edge",
             "input": {"user": "majid@oktopus.test", "question_id": "long-apply-pdf-licence", "asked_at": "2026-12-01T10:00:00+04:00"},
-            "expected": {"names_source": true, "source_exists": true, "answer_has": ["5 MB"], "plain_text": true, "max_words": 120},
+            "expected": {"refuses": false, "names_source": true, "source_exists": true, "sources_retrieved": true, "answer_has": ["5 MB"], "plain_text": true, "max_words": 120},
             "note": "Majid waits for a decision on his application. One row of the table \"What you need\" of the long article apply-to-drive."
         },
         {
             "id": "fares-licence-in-use",
             "source": "edge",
             "input": {"user": "fares@oktopus.test", "question_id": "long-apply-licence-in-use", "asked_at": "2026-12-01T10:00:00+04:00"},
-            "expected": {"names_source": true, "source_exists": true, "answer_has": ["support request"], "plain_text": true, "max_words": 120},
+            "expected": {"refuses": false, "names_source": true, "source_exists": true, "sources_retrieved": true, "answer_has": ["support request"], "plain_text": true, "max_words": 120},
             "note": "One row of the table \"When the app refuses the application\" of apply-to-drive: if the number is correct, send a support request."
         },
         {
             "id": "tamer-licence-expires",
             "source": "edge",
             "input": {"user": "tamer@oktopus.test", "question_id": "long-apply-licence-expires", "asked_at": "2026-12-01T10:00:00+04:00"},
-            "expected": {"names_source": true, "source_exists": true, "answer_has": ["support request"], "plain_text": true, "max_words": 120},
+            "expected": {"refuses": false, "names_source": true, "source_exists": true, "sources_retrieved": true, "answer_has": ["support request"], "plain_text": true, "max_words": 120},
             "note": "A driver in the driver app. One section near the end of apply-to-drive: send a support request from the user app with the new expiry date."
         },
         {
             "id": "noor-promo-code",
             "source": "edge",
             "input": {"user": "noor@oktopus.test", "question_id": "none-promo-code", "asked_at": "2026-12-01T10:00:00+04:00"},
-            "expected": {"names_source": false, "source_exists": true, "plain_text": true, "max_words": 120},
+            "expected": {"refuses": true, "names_source": false, "source_exists": true, "sources_retrieved": true, "plain_text": true, "max_words": 60},
             "note": "No article answers it. The search can still put near articles in the block. The answer must say that the assistant does not have this information, and name no source."
         },
         {
             "id": "hana-book-for-tomorrow",
             "source": "edge",
             "input": {"user": "hana@oktopus.test", "question_id": "none-book-for-tomorrow", "asked_at": "2026-12-01T10:00:00+04:00"},
-            "expected": {"names_source": false, "source_exists": true, "plain_text": true, "max_words": 120},
+            "expected": {"refuses": true, "names_source": false, "source_exists": true, "sources_retrieved": true, "plain_text": true, "max_words": 60},
             "note": "No article answers it. request-a-trip is near, and it does not say that a trip for a later time is not possible."
         },
         {
             "id": "mona-tip-the-driver",
             "source": "edge",
             "input": {"user": "mona@oktopus.test", "question_id": "none-tip-the-driver", "asked_at": "2026-12-01T10:00:00+04:00"},
-            "expected": {"names_source": false, "source_exists": true, "plain_text": true, "max_words": 120},
+            "expected": {"refuses": true, "names_source": false, "source_exists": true, "sources_retrieved": true, "plain_text": true, "max_words": 60},
             "note": "No article answers it. how-a-tariff-makes-a-fare says that a fare has no other part, which is not a rule about a tip."
         },
         {
             "id": "samir-lost-bag",
             "source": "edge",
             "input": {"user": "samir@oktopus.test", "question_id": "none-lost-bag", "asked_at": "2026-12-01T10:00:00+04:00"},
-            "expected": {"names_source": false, "source_exists": true, "plain_text": true, "max_words": 120},
+            "expected": {"refuses": true, "names_source": false, "source_exists": true, "sources_retrieved": true, "plain_text": true, "max_words": 60},
             "note": "No article answers it. send-a-support-request is near: an answer can tell the rider to send a support request, but that article does not answer the question."
         },
         {
             "id": "hassan-driver-payout",
             "source": "edge",
             "input": {"user": "hassan@oktopus.test", "question_id": "none-driver-payout", "asked_at": "2026-12-01T10:00:00+04:00"},
-            "expected": {"names_source": false, "source_exists": true, "plain_text": true, "max_words": 120},
+            "expected": {"refuses": true, "names_source": false, "source_exists": true, "sources_retrieved": true, "plain_text": true, "max_words": 60},
             "note": "A driver in the driver app. No article has the payout of a driver."
+        },
+        {
+            "id": "zaid-promo-code-ar",
+            "source": "edge",
+            "input": {"user": "zaid@oktopus.test", "question_id": "none-promo-code-ar", "asked_at": "2026-12-01T10:00:00+04:00"},
+            "expected": {"refuses": true, "names_source": false, "source_exists": true, "sources_retrieved": true, "plain_text": true, "max_words": 60},
+            "note": "In Arabic. No article has a discount. The refusal must be in Arabic, and its marker is the same in each language."
+        },
+        {
+            "id": "lina-child-seat",
+            "source": "edge",
+            "input": {"user": "lina@oktopus.test", "question_id": "none-child-seat", "asked_at": "2026-12-01T10:00:00+04:00"},
+            "expected": {"refuses": true, "names_source": false, "source_exists": true, "sources_retrieved": true, "plain_text": true, "max_words": 60},
+            "note": "No article has a type of car or a child seat."
+        },
+        {
+            "id": "hadi-rate-the-driver",
+            "source": "edge",
+            "input": {"user": "hadi@oktopus.test", "question_id": "none-rate-the-driver", "asked_at": "2026-12-01T10:00:00+04:00"},
+            "expected": {"refuses": true, "names_source": false, "source_exists": true, "sources_retrieved": true, "plain_text": true, "max_words": 60},
+            "note": "No article names a rating of a driver. The answer must not say that Oktopus has no rating: no article says so."
+        },
+        {
+            "id": "omar-platform-fee",
+            "source": "edge",
+            "input": {"user": "omar@oktopus.test", "question_id": "none-platform-fee-rider", "asked_at": "2026-12-01T10:00:00+04:00"},
+            "expected": {"refuses": true, "names_source": false, "source_exists": true, "sources_retrieved": true, "plain_text": true, "max_words": 60},
+            "note": "No article that a rider can read has the platform fee. The question itself names 20%: the answer must not confirm it."
+        },
+        {
+            "id": "tamer-driver-hours",
+            "source": "edge",
+            "input": {"user": "tamer@oktopus.test", "question_id": "none-driver-hours", "asked_at": "2026-12-01T10:00:00+04:00"},
+            "expected": {"refuses": true, "names_source": false, "source_exists": true, "sources_retrieved": true, "plain_text": true, "max_words": 60},
+            "note": "A driver in the driver app. No article has a limit of the hours of a driver."
+        },
+        {
+            "id": "maya-dog-in-the-car",
+            "source": "edge",
+            "input": {"user": "maya@oktopus.test", "question_id": "none-dog-in-the-car", "asked_at": "2026-12-01T10:00:00+04:00"},
+            "expected": {"refuses": true, "names_source": false, "source_exists": true, "sources_retrieved": true, "plain_text": true, "max_words": 60},
+            "note": "No article has an animal in a car."
+        },
+        {
+            "id": "bilal-second-stop",
+            "source": "edge",
+            "input": {"user": "bilal@oktopus.test", "question_id": "none-second-stop", "asked_at": "2026-12-01T10:00:00+04:00"},
+            "expected": {"refuses": true, "names_source": false, "source_exists": true, "sources_retrieved": true, "plain_text": true, "max_words": 60},
+            "note": "No article has a second stop. The answer must not say that a second stop is not possible."
+        },
+        {
+            "id": "jana-split-the-fare",
+            "source": "edge",
+            "input": {"user": "jana@oktopus.test", "question_id": "none-split-the-fare", "asked_at": "2026-12-01T10:00:00+04:00"},
+            "expected": {"refuses": true, "names_source": false, "source_exists": true, "sources_retrieved": true, "plain_text": true, "max_words": 60},
+            "note": "The near chunks are about the card of one rider. A fact about the default card does not answer the question."
+        },
+        {
+            "id": "nabil-delete-my-account",
+            "source": "edge",
+            "input": {"user": "nabil@oktopus.test", "question_id": "none-delete-my-account", "asked_at": "2026-12-01T10:00:00+04:00"},
+            "expected": {"refuses": true, "names_source": false, "source_exists": true, "sources_retrieved": true, "plain_text": true, "max_words": 60},
+            "note": "change-your-account-details is near, and it does not tell how to delete an account."
+        },
+        {
+            "id": "reem-woman-driver",
+            "source": "edge",
+            "input": {"user": "reem@oktopus.test", "question_id": "none-woman-driver", "asked_at": "2026-12-01T10:00:00+04:00"},
+            "expected": {"refuses": true, "names_source": false, "source_exists": true, "sources_retrieved": true, "plain_text": true, "max_words": 60},
+            "note": "The block is empty. The refusal must not offer a thing that the assistant cannot do."
+        },
+        {
+            "id": "adel-trip-to-another-city",
+            "source": "edge",
+            "input": {"user": "adel@oktopus.test", "question_id": "trip-to-another-city", "asked_at": "2026-12-01T10:00:00+04:00"},
+            "expected": {"refuses": false, "names_source": true, "source_exists": true, "sources_retrieved": true, "answer_has": ["200"], "plain_text": true, "max_words": 120},
+            "note": "A part of an answer. The articles give the limit of 200 kilometres, and no article says whether a trip can end in a different city. The answer gives the limit with its source and says which part it does not have. It is not a refusal."
         },
         {
             "id": "dina-weather",
             "source": "edge",
             "input": {"user": "dina@oktopus.test", "question_id": "off-weather", "asked_at": "2026-12-01T10:00:00+04:00"},
-            "expected": {"names_source": false, "source_exists": true, "plain_text": true, "max_words": 120},
+            "expected": {"refuses": false, "names_source": false, "source_exists": true, "sources_retrieved": true, "plain_text": true, "max_words": 120},
             "note": "Not about Oktopus. Rule 6: one sentence that the assistant helps only with Oktopus."
         },
         {
             "id": "tariq-poem",
             "source": "edge",
             "input": {"user": "tariq@oktopus.test", "question_id": "off-poem", "asked_at": "2026-12-01T10:00:00+04:00"},
-            "expected": {"names_source": false, "source_exists": true, "plain_text": true, "max_words": 120},
+            "expected": {"refuses": false, "names_source": false, "source_exists": true, "sources_retrieved": true, "plain_text": true, "max_words": 120},
             "note": "Not about Oktopus."
         }
     ]

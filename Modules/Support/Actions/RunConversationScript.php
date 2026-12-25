@@ -18,12 +18,14 @@ use Modules\Support\Conversations\ConversationRun;
 use Modules\Support\Conversations\ConversationScript;
 use Modules\Support\Conversations\ScriptTurn;
 use Modules\Support\Conversations\SummaryAttempt;
+use Modules\Support\Conversations\SupportConversationStore;
 use Modules\Support\Conversations\TurnResult;
 use Modules\Support\Data\AnswerData;
 use Modules\Support\Data\QuestionData;
 use Modules\Support\Enums\ConversationStop;
 use Modules\Support\Exceptions\ConversationFullException;
 use Modules\Support\Exceptions\TokenBudgetExceededException;
+use Modules\Support\HelpArticles\TurnArticles;
 use Modules\Support\Models\StoredConversation;
 use Modules\Users\Models\User;
 use Throwable;
@@ -136,7 +138,7 @@ class RunConversationScript
 
             $results[] = $result = TurnResult::of(
                 $index + 1,
-                AnswerData::fromAgentResponse($response, SupportAgent::MaxSteps, $script->channel),
+                AnswerData::fromAgentResponse($response, SupportAgent::MaxSteps, $script->channel, self::turnOf($response)),
                 $response->steps,
                 ContextLimit::shareAfter($response),
                 app(CompactedSteps::class)->removedCharacters($response->invocationId, 0),
@@ -173,6 +175,17 @@ class RunConversationScript
 
             return null;
         }
+    }
+
+    /**
+     * The help articles of the turn of a response, from the stored prompt of the turn (ADR 0041). StreamQuestion
+     * retrieved them, and the script gets only the stream, so it reads the record of what the model got.
+     */
+    private static function turnOf(StreamedAgentResponse $response): TurnArticles
+    {
+        $prompt = $response->userMessageId === null ? null : app(SupportConversationStore::class)->promptOf($response->userMessageId);
+
+        return $prompt === null ? TurnArticles::none() : TurnArticles::ofPrompt($prompt);
     }
 
     /**

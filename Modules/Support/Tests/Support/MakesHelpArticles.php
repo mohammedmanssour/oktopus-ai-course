@@ -2,6 +2,7 @@
 
 namespace Modules\Support\Tests\Support;
 
+use Illuminate\Support\Str;
 use Modules\Ai\Tests\Support\FakeVectors;
 use Modules\Support\Actions\SearchHelpArticles;
 use Modules\Support\Data\FoundHelpArticleChunkData;
@@ -40,7 +41,7 @@ trait MakesHelpArticles
     {
         $articleId ??= crc32($slug);
         $article = HelpArticle::factory()->make(['slug' => $slug, 'title' => $title, 'body' => $content])->forceFill(['id' => $articleId]);
-        $chunk = (new HelpArticleChunk)->forceFill(['help_article_id' => $articleId, 'position' => $position, 'content' => $content, 'audience' => $article->audience, 'heading' => $heading, 'section_position' => $section]);
+        $chunk = (new HelpArticleChunk)->forceFill(['help_article_id' => $articleId, 'position' => $position, 'content' => $content, 'audience' => $article->audience, 'heading' => $heading, 'anchor' => $heading === null ? null : Str::slug($heading), 'section_position' => $section]);
 
         return FoundHelpArticleChunkData::fromArray(['chunk' => $chunk->setRelation('article', $article), 'similarity' => $similarity]);
     }
@@ -48,11 +49,17 @@ trait MakesHelpArticles
     /**
      * Turns the retrieval on for one text: the table gets one article that the audience can read, with one searchable
      * chunk, and the text gets a vector near the vector of the chunk. TestCase turns the retrieval off for each other test.
+     * Each other text gets a vector that is far from the chunk: its block has no article.
+     *
+     * @param  list<string>  $otherTexts
      */
-    protected function withRetrievalFor(string $text, string $slug = 'pay-an-unpaid-trip', HelpArticleAudience $audience = HelpArticleAudience::AllUsers): HelpArticle
+    protected function withRetrievalFor(string $text, string $slug = 'pay-an-unpaid-trip', HelpArticleAudience $audience = HelpArticleAudience::AllUsers, array $otherTexts = []): HelpArticle
     {
         config(['support.articles.context.limit' => 5, 'support.articles.search.min_similarity' => 0.5]);
-        FakeVectors::fake([SearchHelpArticles::normalize($text) => [1, 0]]);
+        FakeVectors::fake([
+            SearchHelpArticles::normalize($text) => [1, 0],
+            ...array_fill_keys(array_map(SearchHelpArticles::normalize(...), $otherTexts), [0, 1]),
+        ]);
 
         return HelpArticle::factory()->forAudience($audience)->withChunk(FakeVectors::vector([1, 0.2]))->create([
             'slug' => $slug,

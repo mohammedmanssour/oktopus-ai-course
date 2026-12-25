@@ -56,6 +56,16 @@ class SupportConversationStore extends DatabaseConversationStore
     }
 
     /**
+     * The stored prompt of one question, by the id of its row. Null when the row is not there.
+     */
+    public function promptOf(string $messageId): ?string
+    {
+        $content = $this->table($this->messagesTable())->where('id', $messageId)->where('role', 'user')->value('content');
+
+        return $content === null ? null : (string) $content;
+    }
+
+    /**
      * One page of the rows of the conversation, the newest first, with a cursor for the older rows. A turn is two
      * rows, so a page of an even number of rows never cuts a turn.
      *

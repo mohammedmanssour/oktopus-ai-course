@@ -16,6 +16,7 @@ use Modules\Support\Actions\StreamAnswer;
 use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Data\AnswerData;
 use Modules\Support\Data\RetrievedHelpArticlesData;
+use Modules\Support\HelpArticles\TurnArticles;
 use Modules\Support\Prompts\QuestionPrompt;
 use Modules\Trips\Models\Trip;
 use Modules\Users\Enums\Channel;
@@ -31,8 +32,8 @@ use Throwable;
  * does not stop a run. Each question makes one request to the embedding provider, and a repeated run reads the cache.
  * The cost of a run does not count these requests: one costs less than $0.000001.
  *
- * The answer has the sources for the reader of the channel (ADR 0035): its text has no source line, as the user sees
- * it. A timeout or an error of the AI provider is a result with the error. Each other exception goes to the caller.
+ * The answer has the sources for the reader of the channel (ADR 0035), from the help articles of its prompt (ADR
+ * 0041): its text has no marker, as the user sees it. A timeout or an error of the AI provider is a result with the error. Each other exception goes to the caller.
  */
 final readonly class AssistantRun
 {
@@ -72,18 +73,18 @@ final readonly class AssistantRun
             return new self(null, null, null, $error->getMessage());
         }
 
-        return new self(self::answerOf($stream, $channel), $articles, $firstTextMs, null);
+        return new self(self::answerOf($stream, $channel, TurnArticles::ofRetrieved($articles)), $articles, $firstTextMs, null);
     }
 
     /**
      * The answer of a stream that was read to its end. then() on such a stream runs at once, with the whole run.
      */
-    private static function answerOf(StreamableAgentResponse $stream, Channel $channel): AnswerData
+    private static function answerOf(StreamableAgentResponse $stream, Channel $channel, TurnArticles $turn): AnswerData
     {
         $answer = null;
 
-        $stream->then(function (StreamedAgentResponse $response) use (&$answer, $channel): void {
-            $answer = AnswerData::fromAgentResponse($response, SupportAgent::MaxSteps, $channel);
+        $stream->then(function (StreamedAgentResponse $response) use (&$answer, $channel, $turn): void {
+            $answer = AnswerData::fromAgentResponse($response, SupportAgent::MaxSteps, $channel, $turn);
         });
 
         if (! $answer instanceof AnswerData) {

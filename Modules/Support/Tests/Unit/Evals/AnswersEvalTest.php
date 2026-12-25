@@ -30,7 +30,8 @@ class AnswersEvalTest extends TestCase
         parent::setUp();
 
         User::factory()->create(['email' => 'sara@oktopus.test', 'timezone' => 'Asia/Dubai']);
-        HelpArticle::factory()->forAudience(HelpArticleAudience::Rider)->create(['slug' => 'pay-an-unpaid-trip', 'title' => 'Settle an unpaid trip']);
+        $this->withRetrievalFor(self::QUESTION, audience: HelpArticleAudience::Rider);
+        HelpArticle::factory()->forAudience(HelpArticleAudience::Rider)->create(['slug' => 'payment-methods']);
         HelpArticle::factory()->forAudience(HelpArticleAudience::Admin)->create(['slug' => 'unpaid-trip-policy']);
     }
 
@@ -42,23 +43,24 @@ class AnswersEvalTest extends TestCase
         $result = (new AnswersEval)->run($this->case(), null);
 
         $this->assertTrue($result->passed());
-        $this->assertSame(['names_source', 'source_exists', 'source', 'answer_has', 'plain_text', 'max_words', 'steps'], array_map(fn ($check): string => $check->field, $result->checks));
+        $this->assertSame(['refuses', 'names_source', 'source_exists', 'sources_retrieved', 'source', 'answer_has', 'plain_text', 'max_words', 'steps'], array_map(fn ($check): string => $check->field, $result->checks));
         $this->assertSame(5400, $result->inputTokens);
     }
 
     #[Test]
     public function the_result_keeps_the_text_without_the_source_line_the_sources_and_the_articles_of_the_block(): void
     {
-        HelpArticle::query()->where('slug', 'pay-an-unpaid-trip')->delete();
-        $this->withRetrievalFor(self::QUESTION, audience: HelpArticleAudience::Rider);
-        SupportAgent::fake([$this->textResponse(self::ANSWER."\n[SOURCE: pay-with-cash]", 5400, 180)]);
+        SupportAgent::fake([$this->textResponse(self::ANSWER."\n[SOURCE: pay-with-cash]\n[SOURCE: payment-methods]", 5400, 180)]);
 
         $result = (new AnswersEval)->run($this->case(), null);
 
         $this->assertSame([
             'text' => 'Your trip 260 is not paid. Open the trip in the app, and tap Pay.',
+            'no_answer' => false,
             'sources' => ['pay-an-unpaid-trip'],
+            'named_sources' => ['pay-an-unpaid-trip', 'pay-with-cash', 'payment-methods'],
             'unknown_sources' => ['pay-with-cash'],
+            'unretrieved_sources' => ['payment-methods'],
             'help_articles' => ['pay-an-unpaid-trip'],
             'tool_calls' => [],
             'steps' => 1,
@@ -103,6 +105,61 @@ class AnswersEvalTest extends TestCase
         $this->assertTrue($none->check('names_source')?->passed);
     }
 
+    /**
+     * The article exists and the rider can open it, and the block of the case does not have it.
+     */
+    #[Test]
+    public function a_source_that_the_block_of_the_case_does_not_have_fails_sources_retrieved(): void
+    {
+        SupportAgent::fake([$this->textResponse(self::ANSWER."\n[SOURCE: payment-methods]", 5400, 180)]);
+
+        $result = (new AnswersEval)->run($this->case(), null);
+
+        $this->assertFalse($result->passed());
+        $this->assertSame(['payment-methods'], $result->check('sources_retrieved')?->actual);
+        $this->assertTrue($result->check('source_exists')?->passed);
+        $this->assertTrue($result->check('source')?->passed);
+    }
+
+    #[Test]
+    public function a_case_that_expects_a_refusal_passes_with_the_marker_and_fails_without_it(): void
+    {
+        SupportAgent::fake([
+            $this->textResponse("I do not have information about tips.\n[NO_ANSWER]", 5400, 180),
+            $this->textResponse('I do not have information about tips. The tariff has four prices.', 5400, 180),
+        ]);
+        $expected = ['refuses' => true, 'names_source' => false, 'source' => null, 'answer_has' => null, 'steps' => null, 'max_words' => 60];
+
+        $refusal = (new AnswersEval)->run($this->case($expected), null);
+        $answer = (new AnswersEval)->run($this->case($expected), null);
+
+        $this->assertTrue($refusal->passed());
+        $this->assertTrue($refusal->answer['no_answer']);
+        $this->assertSame('I do not have information about tips.', $refusal->answer['text']);
+        $this->assertSame([true, false, false], [$answer->check('refuses')?->expected, $answer->check('refuses')?->actual, $answer->check('refuses')?->passed]);
+    }
+
+    /**
+     * The two errors of the refusal rule. A refusal for a question that an article answers fails `refuses`. A refusal
+     * that names a source fails `names_source`, also when the app shows no source for it.
+     */
+    #[Test]
+    public function a_refusal_for_a_question_that_an_article_answers_fails_and_a_refusal_with_a_source_line_still_names_a_source(): void
+    {
+        SupportAgent::fake([
+            $this->textResponse("I do not have information about payments.\n[NO_ANSWER]", 5400, 180),
+            $this->textResponse("I do not have information about tips.\n[SOURCE: pay-an-unpaid-trip]\n[NO_ANSWER]", 5400, 180),
+        ]);
+
+        $wrong = (new AnswersEval)->run($this->case(), null);
+        $withSource = (new AnswersEval)->run($this->case(['refuses' => true, 'names_source' => false, 'source' => null, 'answer_has' => null]), null);
+
+        $this->assertFalse($wrong->check('refuses')?->passed);
+        $this->assertFalse($withSource->check('names_source')?->passed);
+        $this->assertSame([], $withSource->answer['sources']);
+        $this->assertSame(['pay-an-unpaid-trip'], $withSource->answer['named_sources']);
+    }
+
     #[Test]
     public function a_source_line_does_not_count_in_max_words(): void
     {
@@ -135,8 +192,10 @@ class AnswersEvalTest extends TestCase
             'edge',
             ['user' => 'sara@oktopus.test', 'channel' => 'user-app', 'asked_at' => '2026-12-01T10:00:00+04:00', 'question' => self::QUESTION],
             array_filter([
+                'refuses' => false,
                 'names_source' => true,
                 'source_exists' => true,
+                'sources_retrieved' => true,
                 'source' => ['pay-an-unpaid-trip'],
                 'answer_has' => ['260'],
                 'plain_text' => true,

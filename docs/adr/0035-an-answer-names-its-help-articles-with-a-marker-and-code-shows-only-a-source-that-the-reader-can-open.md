@@ -46,3 +46,7 @@ The runs, on 2026-12-23, with `claude-sonnet-5-5`:
 - The answer that needs a tool result and an article is the longest answer. The word limit fails most often there, as in ADR 0021.
 - A draft can copy the tags of an example. Nothing checks the draft text yet.
 - The conversation summary reads the stored answers with their markers. Nothing measured what it does with a fact from an article.
+
+## Note (ADR 0041)
+
+Since Module 13, code shows a source only when the reader can open the article and the turn retrieved a chunk of it. A source of a new answer has the section of its nearest chunk. Rule 12 now says that a source is an article that gives a fact of the answer, and that an article that the model read and that does not answer is not a source. A refusal has the marker `[NO_ANSWER]` and no source.

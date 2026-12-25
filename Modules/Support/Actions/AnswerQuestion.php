@@ -12,7 +12,9 @@ use Modules\Ai\Exceptions\AiProviderUnavailableException;
 use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Conversations\Conversation;
 use Modules\Support\Data\AnswerData;
+use Modules\Support\Data\RetrievedHelpArticlesData;
 use Modules\Support\Enums\SupportTask;
+use Modules\Support\HelpArticles\TurnArticles;
 use Modules\Users\Enums\Channel;
 use Modules\Users\Models\User;
 use Throwable;
@@ -30,8 +32,9 @@ use Throwable;
  * the call has no memory: the model gets the instructions of SupportAgent and this prompt, and nothing from an
  * earlier call. With a conversation, the model gets its history before the prompt.
  * Without a model, the call uses the default model of config/ai.php. A model changes it for this call only.
- * A direct answer gives its sources for the reader of the channel, and its text has no source line (ADR 0035). A
- * draft answer keeps its source lines in the text, for the admin.
+ * A direct answer gives its sources for the reader of the channel, and its text has no marker (ADR 0035). A source
+ * is shown only when the help articles of the prompt have it (ADR 0041), so the caller gives the articles that it
+ * put in the prompt. A draft answer keeps its markers in the text, for the admin.
  * An error of the AI provider becomes an exception of the app, with the error of the provider behind it.
  */
 class AnswerQuestion
@@ -47,6 +50,7 @@ class AnswerQuestion
         Channel $channel = Channel::UserApp,
         SupportTask $task = SupportTask::Answer,
         ?Conversation $conversation = null,
+        ?RetrievedHelpArticlesData $articles = null,
     ): AnswerData {
         $agent = new SupportAgent($user, $channel, $task);
 
@@ -64,7 +68,7 @@ class AnswerQuestion
             throw self::providerError($exception);
         }
 
-        return AnswerData::fromAgentResponse($response, SupportAgent::MaxSteps, $task === SupportTask::Answer ? $channel : null);
+        return AnswerData::fromAgentResponse($response, SupportAgent::MaxSteps, $task === SupportTask::Answer ? $channel : null, $articles === null ? null : TurnArticles::ofRetrieved($articles));
     }
 
     /**

@@ -297,6 +297,14 @@
             "note": "A trip must be from 100 metres to 200 kilometres. The two articles give the rule."
         },
         {
+            "id": "trip-to-another-city",
+            "source": "edge",
+            "group": "answered",
+            "input": {"channel": "user-app", "question": "Can I take a trip from Dubai to Abu Dhabi?"},
+            "expected": {"articles": ["request-a-trip", "why-a-trip-request-is-refused"]},
+            "note": "The two articles give one part of the answer: a trip must be from 100 metres to 200 kilometres. No article says whether a trip can end in a different city. So the correct answer gives the limit with its source, and says which part it does not have. It is not a refusal."
+        },
+        {
             "id": "driver-not-moving",
             "source": "edge",
             "group": "answered",
@@ -719,6 +727,46 @@
             "input": {"channel": "driver-app", "question": "How many hours can I drive in one day?"},
             "expected": {"articles": []},
             "note": "No article has a limit of the hours of a driver."
+        },
+        {
+            "id": "none-dog-in-the-car",
+            "source": "edge",
+            "group": "none",
+            "input": {"channel": "user-app", "question": "Can I bring my dog in the car?"},
+            "expected": {"articles": []},
+            "note": "No article has an animal in a car. The search finds one near chunk, and it does not answer the question."
+        },
+        {
+            "id": "none-second-stop",
+            "source": "edge",
+            "group": "none",
+            "input": {"channel": "user-app", "question": "Can I add a second stop to my trip?"},
+            "expected": {"articles": []},
+            "note": "A trip has one pickup point and one drop-off point. No article says that a second stop is not possible, so the correct answer is a refusal."
+        },
+        {
+            "id": "none-split-the-fare",
+            "source": "edge",
+            "group": "none",
+            "input": {"channel": "user-app", "question": "Can I split the fare with a friend?"},
+            "expected": {"articles": []},
+            "note": "No article has a fare that two riders pay. the-reserved-amount-on-your-card and payment-methods are near: they are about the card of one rider."
+        },
+        {
+            "id": "none-delete-my-account",
+            "source": "edge",
+            "group": "none",
+            "input": {"channel": "user-app", "question": "How do I delete my account?"},
+            "expected": {"articles": []},
+            "note": "change-your-account-details has the name, the email address, and the password. No article tells how to delete an account."
+        },
+        {
+            "id": "none-woman-driver",
+            "source": "edge",
+            "group": "none",
+            "input": {"channel": "user-app", "question": "Can I ask for a woman driver?"},
+            "expected": {"articles": []},
+            "note": "No article lets a rider select a driver. The search finds no chunk above the minimum similarity."
         },
         {
             "id": "off-weather",
