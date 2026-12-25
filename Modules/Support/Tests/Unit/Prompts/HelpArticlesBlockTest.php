@@ -8,8 +8,10 @@ use Modules\Support\Enums\RetrievalStatus;
 use Modules\Support\Prompts\HelpArticlesBlock;
 use Modules\Support\Prompts\UserText;
 use Modules\Support\Tests\Support\MakesHelpArticles;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
+use ValueError;
 
 class HelpArticlesBlockTest extends TestCase
 {
@@ -58,6 +60,54 @@ class HelpArticlesBlockTest extends TestCase
             '</help_article>',
             '</help_articles>',
         ]), $block);
+    }
+
+    /**
+     * Three articles, and the second nearest chunk is between two chunks of one article.
+     *
+     * @param  list<string>  $lines
+     */
+    #[Test]
+    #[DataProvider('orders')]
+    public function the_configuration_selects_the_order_of_the_chunks(string $order, array $lines): void
+    {
+        config(['support.articles.context.order' => $order]);
+
+        $articles = HelpArticlesBlock::articles([
+            $this->foundChunk('refund-policy', 'The third part.', position: 4, similarity: 0.7, title: 'Refunds'),
+            $this->foundChunk('payment-methods', 'Cards.', similarity: 0.6, title: 'Payments'),
+            $this->foundChunk('refund-policy', 'The first part.', position: 1, similarity: 0.5, title: 'Refunds'),
+            $this->foundChunk('refund-policy', 'The second part.', position: 2, similarity: 0.4, title: 'Refunds'),
+            $this->foundChunk('cancel-a-trip', 'You can cancel.', similarity: 0.3, title: 'Cancel'),
+        ]);
+
+        $this->assertSame($lines, array_values(array_filter(explode("\n", $articles), fn (string $line): bool => ! in_array($line, ['</help_article>', '[...]'], true))));
+    }
+
+    /**
+     * @return array<string, array{string, list<string>}>
+     */
+    public static function orders(): array
+    {
+        $refunds = '<help_article slug="refund-policy" title="Refunds">';
+        $payments = '<help_article slug="payment-methods" title="Payments">';
+        $cancel = '<help_article slug="cancel-a-trip" title="Cancel">';
+
+        return [
+            'each article one time' => ['article', [$refunds, 'The first part.', 'The second part.', 'The third part.', $payments, 'Cards.', $cancel, 'You can cancel.']],
+            'the nearest first' => ['best_first', [$refunds, 'The third part.', $payments, 'Cards.', $refunds, 'The first part.', 'The second part.', $cancel, 'You can cancel.']],
+            'the nearest last' => ['best_last', [$cancel, 'You can cancel.', $refunds, 'The second part.', 'The first part.', $payments, 'Cards.', $refunds, 'The third part.']],
+        ];
+    }
+
+    #[Test]
+    public function an_order_that_does_not_exist_is_an_error_and_not_a_default(): void
+    {
+        config(['support.articles.context.order' => 'random']);
+
+        $this->expectException(ValueError::class);
+
+        HelpArticlesBlock::articles([$this->foundChunk('payment-methods', 'Cards.')]);
     }
 
     #[Test]

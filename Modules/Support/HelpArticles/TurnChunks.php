@@ -2,8 +2,10 @@
 
 namespace Modules\Support\HelpArticles;
 
+use Modules\Support\Actions\RetrieveHelpArticles;
 use Modules\Support\Data\FoundHelpArticleChunkData;
 use Modules\Support\Data\RetrievedHelpArticlesData;
+use Modules\Support\Data\TurnSearchData;
 
 /**
  * The chunks of the help articles that one run of SupportAgent got, from the two ways of retrieval (ADR 0042):
@@ -16,6 +18,16 @@ use Modules\Support\Data\RetrievedHelpArticlesData;
  * turn from it (articles()). So the check of a source (AnswerSources, ADR 0041) knows each chunk that the model got,
  * and a source from a search is shown as a source from the block is.
  *
+ * The object holds the budget of the turn (ADR 0043). The block and the searches share one maximum of chunks
+ * (`support.articles.turn.max_chunks`) and one maximum of estimated tokens (`support.articles.turn.max_tokens`):
+ *
+ * - A chunk that the turn already has is not sent again. The two texts would be in each later step.
+ * - A new chunk goes in when it fits the budget, the nearest first. A chunk that does not fit is left out whole and
+ *   counted, and the next chunk gets its chance, as in the block.
+ *
+ * The block is in the prompt before the first search, so it is counted and never cut here. Its own maximum
+ * (`support.articles.context`) is not above the budget of the turn: a test holds it.
+ *
  * The object also counts the searches of the run. The SDK can build the tools of an agent more than one time in a
  * run, so the count cannot be in the tool. A search that failed and a search with no result count too: each one was
  * a request, and each one is a step.
@@ -25,7 +37,7 @@ use Modules\Support\Data\RetrievedHelpArticlesData;
  */
 final class TurnChunks
 {
-    /** @var list<list<FoundHelpArticleChunkData>> the chunks of each search of the run, in the sequence of the searches */
+    /** @var list<TurnSearchData> the result of each search of the run, in the sequence of the searches */
     private array $searches = [];
 
     /**
@@ -52,14 +64,47 @@ final class TurnChunks
     }
 
     /**
-     * Records one search of the model, with the chunks of its result. A search that failed, and a search that found
-     * nothing, has no chunk.
+     * The most chunks of one turn.
+     */
+    public static function maxChunks(): int
+    {
+        return (int) config('support.articles.turn.max_chunks');
+    }
+
+    /**
+     * The most estimated tokens of the chunks of one turn, with the tags of their articles.
+     */
+    public static function maxTokens(): int
+    {
+        return (int) config('support.articles.turn.max_tokens');
+    }
+
+    /**
+     * Records one search of the model, and gives the chunks that the model gets: the chunks that the turn does not
+     * have, as many as the budget of the turn can hold. A search that failed, and a search that found nothing, has no
+     * chunk.
      *
      * @param  list<FoundHelpArticleChunkData>  $chunks  the nearest first
      */
-    public function addSearch(array $chunks = []): void
+    public function addSearch(array $chunks = []): TurnSearchData
     {
-        $this->searches[] = $chunks;
+        $held = array_flip(array_map(self::key(...), $this->sent()));
+        $count = count($held);
+        $tokens = $this->tokens();
+        $new = $repeated = [];
+        $leftOut = 0;
+
+        foreach ($chunks as $found) {
+            if (isset($held[self::key($found)])) {
+                $repeated[] = $found;
+            } elseif ($count + count($new) < self::maxChunks() && $tokens + RetrieveHelpArticles::estimatedTokens([...$new, $found]) <= self::maxTokens()) {
+                $new[] = $found;
+            } else {
+                $leftOut++;
+            }
+        }
+
+        return $this->searches[] = TurnSearchData::fromArray(['new' => $new, 'repeated' => $repeated, 'left_out' => $leftOut]);
     }
 
     /**
@@ -71,12 +116,56 @@ final class TurnChunks
     }
 
     /**
+     * The estimated tokens of the chunks that the model got: the block, and the new chunks of each search.
+     */
+    public function tokens(): int
+    {
+        return array_sum(array_map(
+            fn (array $chunks): int => $chunks === [] ? 0 : RetrieveHelpArticles::estimatedTokens($chunks),
+            [$this->block, ...array_map(fn (TurnSearchData $search): array => $search->new, $this->searches)],
+        ));
+    }
+
+    /**
+     * The count of the chunks that a search found and that the turn already had. Without the budget, the model gets
+     * each of them two times.
+     */
+    public function repeated(): int
+    {
+        return array_sum(array_map(fn (TurnSearchData $search): int => count($search->repeated), $this->searches));
+    }
+
+    /**
+     * The count of the new chunks that did not fit the budget of the turn.
+     */
+    public function leftOut(): int
+    {
+        return array_sum(array_map(fn (TurnSearchData $search): int => $search->left_out, $this->searches));
+    }
+
+    /**
+     * The chunks of the turn by their place, each as the slug of its article and its position in the article:
+     * "when-the-driver-cancels#0". The first list is the block, and each next list has the new chunks of one search,
+     * the nearest first. An eval stores it, so a wrong answer shows which text the model had, and where.
+     *
+     * @return list<list<string>>
+     */
+    public function places(): array
+    {
+        return array_map(
+            fn (array $chunks): array => array_map(fn (FoundHelpArticleChunkData $found): string => $found->chunk->article->slug.'#'.$found->chunk->position, $chunks),
+            [$this->block, ...array_map(fn (TurnSearchData $search): array => $search->new, $this->searches)],
+        );
+    }
+
+    /**
      * The articles of the turn, for the check of a source: each article that has a chunk in the block or in the
-     * result of a search. The section of an article is the section of its chunk with the highest similarity.
+     * result of a search. The section of an article is the section of its chunk with the highest similarity. A
+     * repeated chunk counts with the similarity of its search: the model has its text.
      */
     public function articles(): TurnArticles
     {
-        $chunks = [...$this->block, ...array_merge([], ...$this->searches)];
+        $chunks = [...$this->block, ...$this->found()];
 
         usort($chunks, fn (FoundHelpArticleChunkData $a, FoundHelpArticleChunkData $b): int => $b->similarity <=> $a->similarity);
 
@@ -84,8 +173,8 @@ final class TurnChunks
     }
 
     /**
-     * The slugs of the articles that the searches found, each one time, in the sequence of the searches. An eval and
-     * the log line of an answer read them.
+     * The slugs of the articles that the searches found, each one time, in the sequence of the searches: the articles
+     * of the new chunks and of the repeated chunks of each search. An eval and the log line of an answer read them.
      *
      * @return list<string>
      */
@@ -93,7 +182,35 @@ final class TurnChunks
     {
         return array_values(array_unique(array_map(
             fn (FoundHelpArticleChunkData $found): string => $found->chunk->article->slug,
-            array_merge([], ...$this->searches),
+            $this->found(),
         )));
+    }
+
+    /**
+     * The chunks that the model got as text, each one time.
+     *
+     * @return list<FoundHelpArticleChunkData>
+     */
+    private function sent(): array
+    {
+        return array_merge($this->block, ...array_map(fn (TurnSearchData $search): array => $search->new, $this->searches));
+    }
+
+    /**
+     * The chunks that the searches found and that the model has: new and repeated.
+     *
+     * @return list<FoundHelpArticleChunkData>
+     */
+    private function found(): array
+    {
+        return array_merge([], ...array_map(fn (TurnSearchData $search): array => [...$search->new, ...$search->repeated], $this->searches));
+    }
+
+    /**
+     * The identity of a chunk in one turn: its article and its position in the article.
+     */
+    private static function key(FoundHelpArticleChunkData $found): string
+    {
+        return $found->chunk->help_article_id.'#'.$found->chunk->position;
     }
 }

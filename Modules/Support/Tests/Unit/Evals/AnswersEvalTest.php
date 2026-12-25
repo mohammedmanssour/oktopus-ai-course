@@ -15,6 +15,7 @@ use Modules\Support\Models\HelpArticle;
 use Modules\Support\Tests\Support\MakesAnswers;
 use Modules\Support\Tests\Support\MakesHelpArticles;
 use Modules\Users\Models\User;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
@@ -57,6 +58,8 @@ class AnswersEvalTest extends TestCase
 
         $result = (new AnswersEval)->run($this->case(), null);
 
+        $this->assertSame(AnswersEval::settings(), $result->answer['settings']);
+        $this->assertGreaterThan(0, $result->answer['chunk_tokens']);
         $this->assertSame([
             'text' => 'Your trip 260 is not paid. Open the trip in the app, and tap Pay.',
             'no_answer' => false,
@@ -69,7 +72,10 @@ class AnswersEvalTest extends TestCase
             'steps' => 1,
             'searches' => 0,
             'found_articles' => [],
-        ], $result->answer);
+            'chunks' => [['pay-an-unpaid-trip#0']],
+            'repeated_chunks' => 0,
+            'left_out_chunks' => 0,
+        ], array_diff_key($result->answer, ['settings' => true, 'chunk_tokens' => true]));
     }
 
     #[Test]
@@ -133,6 +139,41 @@ class AnswersEvalTest extends TestCase
         $this->assertSame(['when-the-driver-cancels'], $result->answer['found_articles']);
         $this->assertSame(['when-the-driver-cancels'], $result->answer['sources']);
         $this->assertSame([], $result->answer['unretrieved_sources']);
+        $this->assertSame([['pay-an-unpaid-trip#0'], ['when-the-driver-cancels#0']], $result->answer['chunks']);
+    }
+
+    /**
+     * Two runs with two settings of the chunks do not compare as one. So each setting is in the version.
+     */
+    #[Test]
+    #[DataProvider('settings')]
+    public function the_version_changes_with_each_setting_of_the_chunks_of_a_turn(string $key, mixed $value): void
+    {
+        $before = (new AnswersEval)->instructionsVersion();
+
+        $this->assertSame($before, (new AnswersEval)->instructionsVersion());
+
+        config(["support.articles.{$key}" => $value]);
+
+        $this->assertNotSame($before, (new AnswersEval)->instructionsVersion());
+    }
+
+    /**
+     * @return array<string, array{string, mixed}>
+     */
+    public static function settings(): array
+    {
+        return [
+            'the minimum similarity' => ['search.min_similarity', 0.91],
+            'the limit of the block' => ['context.limit', 9],
+            'the maximum of the block' => ['context.max_tokens', 901],
+            'the order' => ['context.order', 'best_last'],
+            'the switch of the tool' => ['tool.enabled', false],
+            'the limit of a search' => ['tool.limit', 9],
+            'the searches of a turn' => ['tool.max_searches', 9],
+            'the chunks of a turn' => ['turn.max_chunks', 99],
+            'the tokens of a turn' => ['turn.max_tokens', 9001],
+        ];
     }
 
     /**

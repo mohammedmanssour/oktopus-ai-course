@@ -10,11 +10,14 @@ use Modules\Ai\Evals\Check;
 use Modules\Ai\Evals\Dataset;
 use Modules\Ai\Evals\EvalCase;
 use Modules\Ai\Exceptions\DatasetNotValidException;
+use Modules\Support\Actions\RetrieveHelpArticles;
 use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Data\AnswerData;
 use Modules\Support\Data\RetrievedHelpArticlesData;
 use Modules\Support\Data\ToolCallData;
+use Modules\Support\Enums\ChunkOrder;
 use Modules\Support\HelpArticles\TurnChunks;
+use Modules\Support\Tools\FindHelpArticles;
 
 /**
  * Measures the answers from the help articles (ADR 0035): does the answer name a source, does each named source exist
@@ -53,7 +56,8 @@ use Modules\Support\HelpArticles\TurnChunks;
  *
  * The run stores the slugs of the block of each case next to the sources, and the slugs of the articles that the
  * searches of the model found. So a failure shows its cause: no search found the article, or the model got it and did
- * not name it.
+ * not name it. It also stores the chunks of the turn with their place (TurnChunks::places()), their estimated tokens,
+ * the count of the chunks that a search found again, and the count of the chunks above the budget (ADR 0043).
  *
  * Each check is code. No check reads whether the answer agrees with its article: Module 24 adds a judge for that.
  */
@@ -118,11 +122,36 @@ final class AnswersEval implements AgentEval
     }
 
     /**
-     * The version of the instructions of a direct answer in the user app, as for the eval `assistant`.
+     * The version of what made the answers: the instructions of a direct answer in the user app, and the settings of
+     * the chunks of a turn (ADR 0043). A different number or order of the chunks gives different answers from the same
+     * instructions, so two runs of two settings have two versions.
      */
     public function instructionsVersion(): string
     {
-        return (new SupportAgent)->instructionsVersion();
+        return substr(hash('sha256', json_encode([
+            'instructions' => (new SupportAgent)->instructionsVersion(),
+            ...self::settings(),
+        ], JSON_THROW_ON_ERROR)), 0, 8);
+    }
+
+    /**
+     * The settings of the chunks of a turn: the block, the search tool, and the budget of the two.
+     *
+     * @return array<string, bool|float|int|string>
+     */
+    public static function settings(): array
+    {
+        return [
+            'min_similarity' => (float) config('support.articles.search.min_similarity'),
+            'order' => ChunkOrder::configured()->value,
+            'block_limit' => RetrieveHelpArticles::limit(),
+            'block_max_tokens' => RetrieveHelpArticles::maxTokens(),
+            'tool' => (bool) config('support.articles.tool.enabled'),
+            'tool_limit' => FindHelpArticles::limit(),
+            'tool_max_searches' => FindHelpArticles::maxSearches(),
+            'turn_max_chunks' => TurnChunks::maxChunks(),
+            'turn_max_tokens' => TurnChunks::maxTokens(),
+        ];
     }
 
     /**
@@ -200,8 +229,8 @@ final class AnswersEval implements AgentEval
     /**
      * What the model did, as the run stores it: the text without the markers, whether it is a refusal, the sources
      * that the app shows, each slug that the answer names, the unknown and the unretrieved slugs, the slugs of the
-     * block, the tool calls, the steps, the count of the searches, and the slugs of the articles that the searches
-     * found.
+     * block, the tool calls, the steps, the count of the searches, the slugs of the articles that the searches found,
+     * the chunks of the turn by their place, and the settings of the chunks.
      *
      * @return array<string, mixed>
      */
@@ -219,6 +248,11 @@ final class AnswersEval implements AgentEval
             'steps' => $answer->meta->steps,
             'searches' => self::searches($answer),
             'found_articles' => $turn->foundSlugs(),
+            'chunks' => $turn->places(),
+            'chunk_tokens' => $turn->tokens(),
+            'repeated_chunks' => $turn->repeated(),
+            'left_out_chunks' => $turn->leftOut(),
+            'settings' => self::settings(),
         ];
     }
 

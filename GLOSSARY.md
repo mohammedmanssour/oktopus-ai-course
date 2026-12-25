@@ -341,8 +341,12 @@ The tool `FindHelpArticles`, with which the model searches the help articles in 
 _Avoid_: Agentic RAG, retrieval tool, knowledge tool, file search
 
 **Chunks of a turn**:
-Each chunk that the model got in one turn: the chunks of the block of its prompt, and the chunks of each result of the search tool. A source of an answer is shown only when its article has a chunk among them.
+Each chunk that the model got in one turn, one time: the chunks of the block of its prompt, and the new chunks of each result of the search tool. A source of an answer is shown only when its article has a chunk among them.
 _Avoid_: Context documents, retrieved set
+
+**Budget of a turn** (of the help articles):
+The most chunks, and the most estimated tokens of chunks, that the model gets in one turn: in the block and in each result of the search tool together. A chunk that the turn already has is not sent again, and it does not count two times. A new chunk that does not fit is left out whole and counted.
+_Avoid_: Token budget (the tokens of one user in one day), context limit (the input tokens of one step), context budget
 
 **Source** (of an answer):
 The help article that gives a rule of an answer. The model names it with a marker on the last line of the answer, `[SOURCE: slug]`. Code removes the marker, and it shows the article only when the reader can open it in the app of the request and the article has a chunk among the chunks of the turn. A source of a new answer has the section of the nearest chunk of its article in the turn. A source proves that the model got the article for this answer. It does not prove that the answer agrees with the article.

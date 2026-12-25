@@ -48,7 +48,9 @@ class FindHelpArticlesTest extends TestCase
         config([
             'support.articles.tool.limit' => 4,
             'support.articles.tool.max_searches' => 2,
-            'support.articles.context.max_tokens' => 2500,
+            'support.articles.context.max_tokens' => 1500,
+            'support.articles.turn.max_chunks' => 8,
+            'support.articles.turn.max_tokens' => 2500,
             'support.articles.search.min_similarity' => 0.5,
         ]);
         FakeVectors::fake([self::NORMALIZED => [1, 0], 'a second query about the trip' => [1, 0], 'a third query about the trip' => [1, 0]]);
@@ -273,10 +275,63 @@ class FindHelpArticlesTest extends TestCase
         $this->assertSame(['when-the-driver-cancels'], $turn->foundSlugs());
     }
 
+    /**
+     * Code retrieved a chunk before the prompt, and the model finds it again. The result has the new chunk, and it
+     * names the article of the other one.
+     */
+    #[Test]
+    public function a_search_after_a_block_returns_only_new_chunks(): void
+    {
+        $this->article('when-the-driver-cancels', [1, 0.1], 'It costs you nothing.');
+        config(['support.articles.context.limit' => 1]);
+        $turn = TurnChunks::ofRetrieved(RetrieveHelpArticles::make()->handle(Channel::UserApp, self::QUERY));
+        $this->article('when-no-driver-accepts', [1, 0.2], 'Request the trip again.', title: 'When no driver accepts your trip');
+
+        $result = $this->find(turn: $turn);
+
+        $this->assertSame(implode("\n", [
+            '<help_articles>',
+            '<help_article slug="when-no-driver-accepts" title="When no driver accepts your trip">',
+            'Request the trip again.',
+            '</help_article>',
+            'The search also found text that you already have above. It is not repeated here. Read it in these articles: when-the-driver-cancels.',
+            '</help_articles>',
+        ]), $result);
+        $this->assertSame('Help articles of that search: when-no-driver-accepts.', HelpArticlesBlock::searchAsOneLine($result));
+    }
+
+    #[Test]
+    public function a_search_that_finds_only_chunks_of_the_turn_names_their_articles_and_sends_no_text(): void
+    {
+        $turn = TurnChunks::none();
+        $this->article('when-the-driver-cancels', [1, 0.1], 'It costs you nothing.');
+        $this->find(turn: $turn);
+
+        $second = $this->find(query: 'A second query about the trip', turn: $turn);
+
+        $this->assertStringContainsString('Read it in these articles: when-the-driver-cancels.', $second);
+        $this->assertStringNotContainsString('It costs you nothing.', $second);
+        $this->assertTrue($turn->articles()->has('when-the-driver-cancels'));
+    }
+
+    #[Test]
+    public function above_the_budget_of_the_turn_the_result_says_how_many_chunks_are_left_out(): void
+    {
+        config(['support.articles.turn.max_chunks' => 1]);
+        $this->article('when-the-driver-cancels', [1, 0.1]);
+        $this->article('cancel-a-trip', [1, 0.2]);
+        $this->article('request-a-trip', [1, 0.3]);
+
+        $result = $this->find();
+
+        $this->assertSame(['when-the-driver-cancels'], HelpArticlesBlock::slugs($result));
+        $this->assertStringContainsString('Parts that were found and not sent: 2.', $result);
+    }
+
     #[Test]
     public function the_largest_result_is_below_the_maximum_of_characters(): void
     {
-        config(['support.articles.tool.limit' => 40]);
+        config(['support.articles.tool.limit' => 40, 'support.articles.turn.max_chunks' => 40, 'support.articles.context.max_tokens' => 2500, 'support.articles.turn.max_tokens' => 3500]);
 
         // Each chunk has 1,000 characters, so the maximum of tokens of a result decides the count, not the limit.
         foreach (range(1, 12) as $number) {
@@ -285,7 +340,7 @@ class FindHelpArticlesTest extends TestCase
 
         $result = $this->find();
 
-        $this->assertGreaterThan(5000, mb_strlen($result));
+        $this->assertGreaterThan(5000, mb_strlen($result), 'The result has '.mb_strlen($result).' characters.');
         $this->assertLessThanOrEqual(FindHelpArticles::MaxResultCharacters, mb_strlen($result));
         $this->assertLessThan(12, count(HelpArticlesBlock::slugs($result)));
     }

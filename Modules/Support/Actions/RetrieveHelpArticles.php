@@ -12,6 +12,7 @@ use Modules\Support\Data\HelpArticleSearchData;
 use Modules\Support\Data\RetrievedHelpArticlesData;
 use Modules\Support\Enums\RetrievalStatus;
 use Modules\Support\Exceptions\HelpArticleSearchUnavailableException;
+use Modules\Support\HelpArticles\TurnChunks;
 use Modules\Support\Prompts\HelpArticlesBlock;
 use Modules\Users\Enums\Channel;
 
@@ -117,12 +118,13 @@ class RetrieveHelpArticles
     }
 
     /**
-     * The estimated tokens that the block of a question can have at most: the space that an estimate reserves
+     * The estimated tokens that the help articles of a turn can have at most, in the block and in the results of the
+     * searches together: the budget of the turn (TurnChunks, ADR 0043). It is the space that an estimate reserves
      * before the question is known (ContextLimit::estimateBeforeQuestion()). 0 when the retrieval is off.
      */
     public static function reservedTokens(): int
     {
-        return self::limit() === 0 ? 0 : self::maxTokens();
+        return self::limit() === 0 ? 0 : TurnChunks::maxTokens();
     }
 
     /**

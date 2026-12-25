@@ -49,6 +49,8 @@ class ConversationEvalTest extends TestCase
     #[Test]
     public function a_conversation_that_reaches_its_last_turn_below_the_limit_passes_with_the_tokens_of_each_turn(): void
     {
+        // A limit that the 25 short turns of this test fill enough for a summary.
+        config(['support.conversations.context_limit' => 14500]);
         SupportAgent::fake(fn (): object => $this->textResponse(self::AnswerText, 5400, 180));
 
         $result = $this->eval()->run($this->case(['reaches_turn' => 25, 'max_step_input_tokens' => 12000]), null);

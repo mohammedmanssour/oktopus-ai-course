@@ -82,12 +82,34 @@ class LogAnswerTest extends TestCase
             $this->assertSame(['pay-an-unpaid-trip'], $context['help_articles']);
             $this->assertSame(2, $context['help_article_searches']);
             $this->assertSame(['when-the-driver-cancels'], $context['help_articles_found']);
+            $this->assertGreaterThan(0, $context['help_article_tokens']);
+            $this->assertSame([0, 0], [$context['help_article_chunks_repeated'], $context['help_article_chunks_left_out']]);
             $this->assertStringNotContainsString('costs you nothing', (string) json_encode($context));
 
             return true;
         }));
 
         LogAnswer::make()->handle($user, $this->answer(65, 596), $this->retrieved(), $turn);
+    }
+
+    /**
+     * The count of the chunks above the budget is the sign of a budget that is too small (ADR 0043).
+     */
+    #[Test]
+    public function the_line_counts_the_repeated_chunks_and_the_chunks_above_the_budget_of_the_turn(): void
+    {
+        config(['support.articles.turn.max_chunks' => 2]);
+        $turn = TurnChunks::ofRetrieved($this->retrieved(['cancel-a-trip' => 'You can cancel.']));
+        $turn->addSearch([
+            $this->foundChunk('cancel-a-trip', 'You can cancel.'),
+            $this->foundChunk('when-the-driver-cancels', 'The cancellation costs you nothing.'),
+            $this->foundChunk('request-a-trip', 'Select a pickup point.'),
+        ]);
+        Log::shouldReceive('info')->once()->with('The model answered a question.', Mockery::on(
+            fn (array $context): bool => [$context['help_article_chunks_repeated'], $context['help_article_chunks_left_out']] === [1, 1],
+        ));
+
+        LogAnswer::make()->handle(User::factory()->create(), $this->answer(65, 596), turn: $turn);
     }
 
     #[Test]

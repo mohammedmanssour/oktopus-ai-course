@@ -61,3 +61,7 @@ Since Module 12, the block holds chunks, not whole articles. `support.articles.c
 ## Note (ADR 0042)
 
 Since Module 13, Lesson 2, the block is not the only retrieval of a turn. The model can search the help articles with the tool `FindHelpArticles`, for a question whose subject is in a tool result. The tool reads the same chunk search as the block, with the audience of the channel. The block of each question stays.
+
+## Note (ADR 0043)
+
+Since Module 13, Lesson 3, the block has 8 chunks, and it shares one budget with the search tool: 12 chunks and 3,500 estimated tokens for one turn. The maximum of the block stays 2,500 tokens, so that a search has room. The context limit of a conversation reserves the budget of the turn, not the maximum of the block, and it is 20,500.

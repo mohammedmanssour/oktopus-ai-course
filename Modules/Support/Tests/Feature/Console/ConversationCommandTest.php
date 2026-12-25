@@ -48,10 +48,10 @@ class ConversationCommandTest extends TestCase
             ->expectsOutputToContain('2 turns of omar@oktopus.test in the user app, from 2026-12-01 10:00.')
             ->expectsOutputToContain('Model: claude-sonnet-5-5. For one million tokens: input $2.00, output $10.00, read from the cache $0.10, written to the cache $2.50')
             ->expectsOutputToContain('Cost limit of this run: $1.0000.')
-            ->expectsOutputToContain('Context limit: 14,500 input tokens for one step. The client warns the user from 80% of it.')
+            ->expectsOutputToContain('Context limit: 20,500 input tokens for one step. The client warns the user from 80% of it.')
             ->expectsOutputToContain(sprintf(self::Format, 'Turn', 'Steps', 'First step', 'Input', 'Cached', 'Output', 'Cost', 'Limit', 'Summary', 'Tools'))
-            ->expectsOutputToContain(sprintf(self::Format, '1', '1', '4,811', '4,811', '0.0%', '246', '$0.0121', '35%', '-', '-'))
-            ->expectsOutputToContain(sprintf(self::Format, '2', '1', '5,380', '5,380', '0.0%', '290', '$0.0137', '39%', '-', '-'))
+            ->expectsOutputToContain(sprintf(self::Format, '1', '1', '4,811', '4,811', '0.0%', '246', '$0.0121', '25%', '-', '-'))
+            ->expectsOutputToContain(sprintf(self::Format, '2', '1', '5,380', '5,380', '0.0%', '290', '$0.0137', '28%', '-', '-'))
             ->expectsOutputToContain('Turns: 2 of 2. Steps: 2. Input tokens: 10,191. Output tokens: 536. Cost: $0.0257.')
             ->expectsOutputToContain('Prompt cache: 0 input tokens read (cache rate 0.0%), and 0 written.')
             ->expectsOutputToContain('No turn passed the soft threshold of the context limit.')
@@ -144,9 +144,9 @@ class ConversationCommandTest extends TestCase
         ConversationSummaryAgent::fake(fn (): array => ['notes' => [['turn' => 1, 'source' => 'tool', 'tool' => 'ListTrips', 'text' => 'The rider paid 1992.91 AED.']], 'wishes' => [], 'open_questions' => [], 'text' => 'The rider asks about the trips.']);
 
         $this->conversation(['--turns' => '3', '--keep' => true, '--force' => true])
-            ->expectsOutputToContain(sprintf(self::Format, '1', '1', '4,811', '4,811', '0.0%', '246', '$0.0121', '35%', '-', '-'))
-            ->expectsOutputToContain(sprintf(self::Format, '2', '1', '4,811', '4,811', '0.0%', '246', '$0.0121', '35%', '1-1', '-'))
-            ->expectsOutputToContain(sprintf(self::Format, '3', '1', '4,811', '4,811', '0.0%', '246', '$0.0121', '35%', '1-2', '-'))
+            ->expectsOutputToContain(sprintf(self::Format, '1', '1', '4,811', '4,811', '0.0%', '246', '$0.0121', '25%', '-', '-'))
+            ->expectsOutputToContain(sprintf(self::Format, '2', '1', '4,811', '4,811', '0.0%', '246', '$0.0121', '25%', '1-1', '-'))
+            ->expectsOutputToContain(sprintf(self::Format, '3', '1', '4,811', '4,811', '0.0%', '246', '$0.0121', '25%', '1-2', '-'))
             ->expectsOutputToContain('Conversation summaries: 2, 2 stored.')
             ->expectsOutputToContain('Conversation notes: 1 stored. Code changed the source of 1, and dropped 1.')
             ->assertSuccessful();
