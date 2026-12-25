@@ -181,6 +181,18 @@ return [
     ],
 
     'articles' => [
+        /*
+         * How the assistant gets the help articles of a message (RetrievalMode, ADR 0046): `block` (code searches before
+         * the prompt, for each message), `tool` (the model searches when it decides to), or `block_and_tool`. The mode
+         * selects the block, the search tool, and the lines of the instructions together.
+         *
+         * Measured on 2026-12-25 with the 39 cases of the eval answers, one run of each mode (runs 157 to 159). `source`:
+         * 17 of 21 with `block`, 20 with `tool`, and 21 with `block_and_tool`. Cost of one question with an equal prompt
+         * cache: $0.0062, $0.0071, and $0.0067. Median time to the first text: 0.8, 3.6, and 1.3 seconds. The default is
+         * the cheapest mode that loses no source. Measure again when the model, the search, or the questions change.
+         */
+        'mode' => env('SUPPORT_ARTICLE_MODE', 'block_and_tool'),
+
         'search' => [
             /*
              * The lowest similarity of a chunk of a help article that a search returns (ADR 0033 and ADR 0037). Below
@@ -392,15 +404,9 @@ return [
 
         /*
          * The search tool of the assistant (FindHelpArticles, ADR 0042): the model searches the help articles with
-         * its own query, after a tool result gave it the subject of the question. The block of each prompt stays.
+         * its own query. `mode` above says if the assistant has it.
          */
         'tool' => [
-            /*
-             * Off: no tool set has the tool, and the instructions do not name it. The assistant then has the block of
-             * each question only. Module 14 compares the two settings.
-             */
-            'enabled' => (bool) env('SUPPORT_ARTICLE_TOOL_ENABLED', true),
-
             /*
              * The most chunks of one result. Each chunk of a tool result costs tokens in each later step of the
              * turn. 4 is the limit of the block (`context.limit`), which the question set measured. The default of

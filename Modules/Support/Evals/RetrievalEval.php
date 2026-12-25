@@ -166,7 +166,7 @@ final class RetrievalEval implements AgentEval
         $history = self::history($case);
 
         if (RetrieveHelpArticles::limit() === 0) {
-            return Output::error('The retrieval is off: support.articles.context.limit is 0.');
+            return Output::error('The block is off: support.articles.context.limit is 0, or support.articles.mode is tool.');
         }
 
         $search = WriteSearchQuestion::make()->handle($question, $history);

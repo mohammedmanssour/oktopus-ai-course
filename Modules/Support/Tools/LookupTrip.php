@@ -40,7 +40,7 @@ use Modules\Users\Models\User;
  * result gets the chunks that the turn does not have (ADR 0044). The model does not decide this search: with a near
  * article in the block, it did not search. The chunks count in the budget of the turn (TurnChunks), and they are not
  * a search of the model. The tool does this only when it has the chunks of the turn: ToolSet gives them when the
- * search tool is on.
+ * retrieval mode has the search tool (ADR 0046).
  */
 final class LookupTrip implements Tool
 {

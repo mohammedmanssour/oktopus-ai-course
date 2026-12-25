@@ -171,7 +171,7 @@ class AnswersEvalTest extends TestCase
             'the limit of the block' => ['context.limit', 9],
             'the maximum of the block' => ['context.max_tokens', 901],
             'the order' => ['context.order', 'best_last'],
-            'the switch of the tool' => ['tool.enabled', false],
+            'the mode of the retrieval' => ['mode', 'block'],
             'the limit of a search' => ['tool.limit', 9],
             'the searches of a turn' => ['tool.max_searches', 9],
             'the chunks of a turn' => ['turn.max_chunks', 99],

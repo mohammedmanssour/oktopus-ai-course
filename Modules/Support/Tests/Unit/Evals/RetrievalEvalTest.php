@@ -285,14 +285,16 @@ class RetrievalEvalTest extends TestCase
     }
 
     #[Test]
-    public function with_the_retrieval_off_a_case_is_an_error_and_makes_no_request(): void
+    #[TestWith(['support.articles.context.limit', 0])]
+    #[TestWith(['support.articles.mode', 'tool'])]
+    public function with_the_block_off_a_case_is_an_error_and_makes_no_request(string $key, int|string $value): void
     {
-        config(['support.articles.context.limit' => 0]);
+        config([$key => $value]);
         EmbedTexts::mock()->shouldNotReceive('handle');
 
         $result = $this->runCase($this->case(['pay-an-unpaid-trip']));
 
-        $this->assertSame('The retrieval is off: support.articles.context.limit is 0.', $result->output->error);
+        $this->assertSame('The block is off: support.articles.context.limit is 0, or support.articles.mode is tool.', $result->output->error);
     }
 
     #[Test]

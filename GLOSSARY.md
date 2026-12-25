@@ -336,6 +336,10 @@ _Avoid_: Prefix, breadcrumb, chunk title, metadata (for this text)
 The step that finds the text of the help articles for one question and gives it to the model with the question. Code does it before the prompt: it searches with the text of the user, with the access rule of the search, and it puts the best chunks in the prompt as a block of data. The model can do it a second time in the run, with the search tool. A search gives its results to a person. Retrieval gives them to the model.
 _Avoid_: Lookup, fetch, grounding (for this step)
 
+**Retrieval mode**:
+How the assistant gets the help articles of a message: `block` (code searches before the prompt), `tool` (the model searches with the search tool when it decides to), or `block_and_tool`. The mode selects the block, the search tool, and the lines of the instructions about the search together. It does not change the access rule: each search has the audience of the channel.
+_Avoid_: Agentic RAG, naive RAG, retrieval strategy, search mode (the search question has its own modes)
+
 **Follow-up question**:
 A message that has a meaning only with the turn before it, such as "And if I do it?". The model reads the history, so it knows the subject. A search with the words of the message does not.
 _Avoid_: Second question (it can name its subject), contextual query, multi-turn query

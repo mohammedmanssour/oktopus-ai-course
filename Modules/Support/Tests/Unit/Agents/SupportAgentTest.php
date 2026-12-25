@@ -170,7 +170,7 @@ class SupportAgentTest extends TestCase
     public function the_description_of_each_tool_of_the_user_app_names_the_other_tools(): void
     {
         // The search tool is in each app, so its description names no tool of one app, and no tool names it: the
-        // part `tools-articles` of the instructions says when to search.
+        // part `tools-articles-block-and-tool` of the instructions says when to search.
         $tools = array_values(array_filter([...(new SupportAgent(User::factory()->make()))->tools()], fn (object $tool): bool => ! $tool instanceof FindHelpArticles));
         $names = array_map(class_basename(...), $tools);
 

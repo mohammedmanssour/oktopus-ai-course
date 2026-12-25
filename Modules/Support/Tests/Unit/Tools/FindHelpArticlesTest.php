@@ -78,6 +78,22 @@ class FindHelpArticlesTest extends TestCase
     }
 
     /**
+     * The description and the instructions say the same thing about the search of code. With the mode `tool`, there is none.
+     */
+    #[Test]
+    public function with_the_mode_tool_its_description_and_its_argument_name_no_block_and_no_earlier_search(): void
+    {
+        config(['support.articles.mode' => 'tool']);
+        $tool = new FindHelpArticles(Channel::UserApp, TurnChunks::none());
+        $schema = (new ObjectSchema($tool->schema(new JsonSchemaTypeFactory)))->toSchema();
+
+        $this->assertStringContainsString('Code did not search for the newest message.', $tool->description());
+        $this->assertStringContainsString('Call this tool before you answer when the answer needs a rule of Oktopus', $tool->description());
+        $this->assertStringNotContainsString('already searched', $tool->description());
+        $this->assertStringNotContainsString('tool result', (string) json_encode($schema));
+    }
+
+    /**
      * The description is a part of the cached start of each request (ADR 0025), and the driver app has the tool too.
      * So it names no tool of one app.
      */

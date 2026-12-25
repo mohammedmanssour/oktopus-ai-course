@@ -14,7 +14,7 @@ For a cancelled trip, code searches the help articles, and the result of the tri
 - **The budget of the turn applies.** The chunks go through `TurnChunks`. A chunk that the turn already has is not sent again, and a chunk above the budget is left out. When no chunk is new, the result is the trip only.
 - **It is not a search of the model.** `TurnChunks::addSearch()` has the argument `byCode`. The model can still search 2 times, and the log counts only its searches.
 - **A source is shown as before.** The chunks are chunks of the turn, so the check of a source (ADR 0041) knows them.
-- **Only with the search tool on.** `ToolSet` gives the trip tool the `TurnChunks` of the run when `support.articles.tool.enabled` is on. With the tool off, the result is the result of ADR 0019.
+- **Only with the search tool on.** `ToolSet` gives the trip tool the `TurnChunks` of the run when `support.articles.tool.enabled` is on (since ADR 0046: when the retrieval mode has the search tool). With the tool off, the result is the result of ADR 0019.
 - **The maximum of a result** goes from 1,400 to 3,900 characters (`LookupTrip::MaxResultCharacters`).
 
 Measured on 2026-12-25 with `claude-sonnet-5-5` and the eval `answers`:

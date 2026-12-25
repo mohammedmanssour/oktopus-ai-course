@@ -9,6 +9,7 @@ use Laravel\Ai\Tools\Request;
 use Laravel\Ai\Tools\SimilaritySearch;
 use Modules\Support\Actions\RetrieveHelpArticles;
 use Modules\Support\Data\RetrievedHelpArticlesData;
+use Modules\Support\Enums\RetrievalMode;
 use Modules\Support\Enums\RetrievalStatus;
 use Modules\Support\HelpArticles\TurnChunks;
 use Modules\Support\Prompts\HelpArticlesBlock;
@@ -16,9 +17,13 @@ use Modules\Users\Enums\Channel;
 
 /**
  * The search tool of the help articles (ADR 0042): SupportAgent searches the help articles with a query that the
- * model writes. Code already searches before each prompt, with the words of the user (RetrieveHelpArticles, ADR
- * 0034). This tool is the second search, for a question whose subject is not in the words of the user: a tool result
- * gave it, such as a trip that the driver cancelled.
+ * model writes. The retrieval mode gives its role (RetrievalMode, ADR 0046):
+ *
+ * - `block_and_tool`: code already searched before the prompt, with the words of the user (RetrieveHelpArticles, ADR
+ *   0034). This tool is the second search, for a question whose subject is not in the words of the user: a tool result
+ *   gave it, such as a trip that the driver cancelled.
+ * - `tool`: code did not search. This tool is the only search, so its description tells the model to call it before it
+ *   states a rule.
  *
  * It is the SimilaritySearch tool of the SDK, with its own closure and its own result. The form of the documentation,
  * `SimilaritySearch::usingModel(HelpArticleChunk::class, 'embedding')`, does not fit Oktopus:
@@ -96,13 +101,18 @@ final class FindHelpArticles extends SimilaritySearch
 
     /**
      * The model reads this text with the instructions: it says what the tool returns, when to call it, and how to
-     * write the query. It has no value that changes with the user or the request (ADR 0025).
+     * write the query. It has no value that changes with the user or the request (ADR 0025). It changes with the
+     * retrieval mode, as the instructions do: a tool that says "code already searched" is false with no block.
      */
     public function description(): string
     {
         return 'Searches the help articles of Oktopus with a query that you write, and returns the parts of the articles that are nearest to the query, '
-            .'in a block <help_articles>. Code already searched with the words of the newest message: the block of that message has the result. '
-            .'Call this tool when a tool result gave you the subject of the message, and the block does not give the rule for that subject. '
+            .'in a block <help_articles>. '
+            .(RetrievalMode::configured()->hasBlock()
+                ? 'Code already searched with the words of the newest message: the block of that message has the result. '
+                    .'Call this tool when a tool result gave you the subject of the message, and the block does not give the rule for that subject. '
+                : 'Code did not search for the newest message. '
+                    .'Call this tool before you answer when the answer needs a rule of Oktopus, a reason, a cost, or a step in the app. ')
             .'You can search '.self::maxSearches().' times for one message.';
     }
 
@@ -113,7 +123,8 @@ final class FindHelpArticles extends SimilaritySearch
     {
         return [
             'query' => $schema->string()->description(
-                'One full question in English, in the words of a rider or a driver, with the subject that the tool result gave: "Why is the final fare of my trip higher than the estimate?". '
+                'One full question in English, in the words of a rider or a driver, with '
+                .(RetrievalMode::configured()->hasBlock() ? 'the subject that the tool result gave' : 'its subject').': "Why is the final fare of my trip higher than the estimate?". '
                 .'Write no id, no name, no date, and no amount.'
             )->required(),
         ];

@@ -28,10 +28,10 @@ class SupportInstructionsTest extends TestCase
     public static function combinations(): array
     {
         return [
-            'user app, answer' => [Channel::UserApp, SupportTask::Answer, ['role', 'rules', 'knowledge', 'tools', 'tools-articles', 'tools-user-app', 'rules-answer', 'examples-answer', 'format-answer']],
-            'driver app, answer' => [Channel::DriverApp, SupportTask::Answer, ['role', 'rules', 'knowledge', 'tools', 'tools-articles', 'tools-driver-app', 'rules-answer', 'examples-answer', 'format-answer']],
-            'user app, draft' => [Channel::UserApp, SupportTask::Draft, ['role', 'rules', 'knowledge', 'tools', 'tools-articles', 'tools-user-app', 'tools-draft-user-app', 'rules-draft', 'examples-draft', 'format-draft']],
-            'driver app, draft' => [Channel::DriverApp, SupportTask::Draft, ['role', 'rules', 'knowledge', 'tools', 'tools-articles', 'tools-driver-app', 'tools-draft-driver-app', 'rules-draft', 'examples-draft', 'format-draft']],
+            'user app, answer' => [Channel::UserApp, SupportTask::Answer, ['role', 'rules', 'knowledge', 'tools', 'tools-articles-block-and-tool', 'tools-user-app', 'rules-answer', 'examples-answer', 'format-answer']],
+            'driver app, answer' => [Channel::DriverApp, SupportTask::Answer, ['role', 'rules', 'knowledge', 'tools', 'tools-articles-block-and-tool', 'tools-driver-app', 'rules-answer', 'examples-answer', 'format-answer']],
+            'user app, draft' => [Channel::UserApp, SupportTask::Draft, ['role', 'rules', 'knowledge', 'tools', 'tools-articles-block-and-tool', 'tools-user-app', 'tools-draft-user-app', 'rules-draft', 'examples-draft', 'format-draft']],
+            'driver app, draft' => [Channel::DriverApp, SupportTask::Draft, ['role', 'rules', 'knowledge', 'tools', 'tools-articles-block-and-tool', 'tools-driver-app', 'tools-draft-driver-app', 'rules-draft', 'examples-draft', 'format-draft']],
         ];
     }
 
@@ -155,7 +155,7 @@ class SupportInstructionsTest extends TestCase
     public function each_combination_has_the_lines_of_the_search_tool(Channel $channel, SupportTask $task): void
     {
         $text = SupportInstructions::for($channel, $task)->text;
-        $part = trim((string) file_get_contents(SupportInstructions::path('tools-articles')));
+        $part = trim((string) file_get_contents(SupportInstructions::path('tools-articles-block-and-tool')));
 
         $this->assertStringContainsString($part, $text);
         $this->assertStringContainsString('Call FindHelpArticles when a tool result gave you the subject of the message, and the block does not give the rule for that subject.', $part);
@@ -170,25 +170,45 @@ class SupportInstructionsTest extends TestCase
     }
 
     /**
-     * Instructions that name a tool that the model does not have make the model call it. So the switch of the tool
-     * removes its part too, and the version of each combination changes.
+     * Instructions that name a tool that the model does not have make the model call it. So the mode `block` removes the
+     * lines of the tool too, and the version of each combination changes.
      */
     #[Test]
     #[DataProvider('channelsAndTasks')]
-    public function with_the_search_tool_off_no_combination_has_its_lines_and_the_version_changes(Channel $channel, SupportTask $task): void
+    public function with_the_mode_block_no_combination_has_the_lines_of_the_search_tool_and_the_version_changes(Channel $channel, SupportTask $task): void
     {
         $with = SupportInstructions::for($channel, $task);
 
-        config(['support.articles.tool.enabled' => false]);
+        config(['support.articles.mode' => 'block']);
         $without = SupportInstructions::for($channel, $task);
 
-        $this->assertNotContains('tools-articles', $without->parts);
+        $this->assertSame([], preg_grep('/^tools-articles/', $without->parts));
         $this->assertStringNotContainsString('- FindHelpArticles ', $without->text);
         $this->assertNotSame($with->version(), $without->version());
 
         foreach (ToolSet::for(User::factory()->make(), $channel, $task) as $tool) {
             $this->assertStringContainsString('- '.ToolNameResolver::resolve($tool).' ', $without->text);
         }
+    }
+
+    /**
+     * With no block, a line that says "code already searched" tells the model that a search ran. The model then refuses
+     * a question that an article answers. So the mode `tool` has its own lines, and none of the lines of a block.
+     */
+    #[Test]
+    #[DataProvider('channelsAndTasks')]
+    public function with_the_mode_tool_each_combination_says_that_code_did_not_search(Channel $channel, SupportTask $task): void
+    {
+        $with = SupportInstructions::for($channel, $task);
+
+        config(['support.articles.mode' => 'tool', 'support.conversations.search_question.mode' => 'written']);
+        $tool = SupportInstructions::for($channel, $task);
+
+        $this->assertSame(array_map(fn (string $part): string => str_replace('block-and-tool', 'tool', $part), $with->parts), $tool->parts);
+        $this->assertStringContainsString('Code did not search the help articles for the newest message', $tool->text);
+        $this->assertStringContainsString('Write that you do not have a rule only after a search for it.', $tool->text);
+        $this->assertStringNotContainsString('Code already searched', $tool->text);
+        $this->assertNotSame($with->version(), $tool->version());
     }
 
     /**
@@ -339,7 +359,7 @@ class SupportInstructionsTest extends TestCase
     public function each_part_file_is_used_by_one_combination_or_more(): void
     {
         $used = array_unique(array_merge(...array_map(fn (array $combination): array => $combination[2], array_values(self::combinations()))));
-        $used[] = 'rules-search-question';
+        array_push($used, 'rules-search-question', 'tools-articles-tool');
         $files = array_map(
             fn (string $path): string => pathinfo($path, PATHINFO_FILENAME),
             File::glob(module_path('Support', SupportInstructions::Directory.'/*.md')),
