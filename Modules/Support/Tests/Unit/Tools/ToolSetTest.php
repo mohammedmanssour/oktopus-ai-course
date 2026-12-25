@@ -8,6 +8,7 @@ use Laravel\Ai\Tools\ToolNameResolver;
 use Modules\Support\Enums\SupportTask;
 use Modules\Support\HelpArticles\TurnChunks;
 use Modules\Support\Tools\FindHelpArticles;
+use Modules\Support\Tools\LookupTrip;
 use Modules\Support\Tools\ToolSet;
 use Modules\Users\Enums\Channel;
 use Modules\Users\Models\User;
@@ -126,6 +127,30 @@ class ToolSetTest extends TestCase
                 $this->assertSame($turn, (new ReflectionProperty($search[0], 'turn'))->getValue($search[0]));
             }
         }
+    }
+
+    /**
+     * The trip tool of a rider puts chunks in its result (ADR 0044). It must count them in the same object as the
+     * search tool: one budget for the turn, and no chunk two times. With the search tool off, it gives the trip only.
+     */
+    #[Test]
+    public function the_trip_tool_of_a_rider_shares_the_chunks_of_the_run_with_the_search_tool(): void
+    {
+        $user = User::factory()->make();
+        $turnOf = fn (object $tool): ?TurnChunks => (new ReflectionProperty($tool, 'turn'))->getValue($tool);
+
+        foreach ([TurnChunks::none(), null] as $turn) {
+            $set = ToolSet::for($user, Channel::UserApp, SupportTask::Answer, $turn);
+
+            $this->assertInstanceOf(LookupTrip::class, $set[0]);
+            $this->assertInstanceOf(TurnChunks::class, $turnOf($set[0]));
+            $this->assertSame($turnOf($set[3]), $turnOf($set[0]));
+            $this->assertSame($turn ?? $turnOf($set[0]), $turnOf($set[0]));
+        }
+
+        config(['support.articles.tool.enabled' => false]);
+
+        $this->assertNull($turnOf(ToolSet::for($user, Channel::UserApp, SupportTask::Answer, TurnChunks::none())[0]));
     }
 
     #[Test]

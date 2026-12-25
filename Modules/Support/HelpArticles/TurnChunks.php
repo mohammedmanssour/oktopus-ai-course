@@ -40,6 +40,9 @@ final class TurnChunks
     /** @var list<TurnSearchData> the result of each search of the run, in the sequence of the searches */
     private array $searches = [];
 
+    /** The searches that code made for a tool result (ADR 0044). They are in the list above, and the model did not make them. */
+    private int $byCode = 0;
+
     /**
      * @param  list<FoundHelpArticleChunkData>  $block  the chunks of the block, the nearest first
      */
@@ -84,10 +87,14 @@ final class TurnChunks
      * have, as many as the budget of the turn can hold. A search that failed, and a search that found nothing, has no
      * chunk.
      *
+     * A search that code made for a tool result has the same budget, and it is not a search of the model (ADR 0044).
+     *
      * @param  list<FoundHelpArticleChunkData>  $chunks  the nearest first
      */
-    public function addSearch(array $chunks = []): TurnSearchData
+    public function addSearch(array $chunks = [], bool $byCode = false): TurnSearchData
     {
+        $this->byCode += (int) $byCode;
+
         $held = array_flip(array_map(self::key(...), $this->sent()));
         $count = count($held);
         $tokens = $this->tokens();
@@ -108,11 +115,11 @@ final class TurnChunks
     }
 
     /**
-     * The count of the searches of the run.
+     * The count of the searches that the model made in the run.
      */
     public function searches(): int
     {
-        return count($this->searches);
+        return count($this->searches) - $this->byCode;
     }
 
     /**

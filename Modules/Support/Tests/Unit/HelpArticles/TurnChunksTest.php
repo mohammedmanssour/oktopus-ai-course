@@ -105,6 +105,23 @@ class TurnChunksTest extends TestCase
         $this->assertSame(['when-no-driver-accepts', 'when-the-driver-cancels'], $turn->foundSlugs());
     }
 
+    /**
+     * A tool can search for the model (ADR 0044). Its chunks use the budget, and the model keeps its searches.
+     */
+    #[Test]
+    public function a_search_by_code_holds_its_chunks_and_is_not_a_search_of_the_model(): void
+    {
+        $turn = TurnChunks::none();
+
+        $byCode = $turn->addSearch([$this->foundChunk('cancel-a-trip', 'You can cancel.')], byCode: true);
+        $byModel = $turn->addSearch([$this->foundChunk('cancel-a-trip', 'You can cancel.')]);
+
+        $this->assertSame(['cancel-a-trip#0'], $this->names($byCode->new));
+        $this->assertSame(['cancel-a-trip#0'], $this->names($byModel->repeated));
+        $this->assertSame(1, $turn->searches());
+        $this->assertSame([[], ['cancel-a-trip#0'], []], $turn->places());
+    }
+
     #[Test]
     public function a_second_search_does_not_give_a_chunk_of_the_first_search_again(): void
     {
