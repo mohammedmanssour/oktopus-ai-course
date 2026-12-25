@@ -17,7 +17,7 @@ use Modules\Support\Models\HelpArticle;
  *
  * The import does not write chunks, and it makes no request to an AI provider. A new article has no chunk, and a
  * changed article keeps the chunks of its old text, until IngestHelpArticle writes the chunks of the new text (ADR
- * 0037). A deleted row deletes its chunks: the foreign key of `help_article_chunks` does it in this transaction.
+ * 0040). A deleted row deletes its chunks: the foreign key of `help_article_chunks` does it in this transaction.
  *
  * The action reads and checks each file before it writes. One file that is not valid stops the import, and the
  * table does not change. A folder with no file also stops it: an empty folder is an error of the deploy, not a

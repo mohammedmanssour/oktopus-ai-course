@@ -200,20 +200,34 @@ class EmbedTextsTest extends TestCase
     }
 
     #[Test]
-    public function a_repeated_query_is_read_from_the_cache_and_a_document_is_sent_each_time(): void
+    public function a_repeated_text_is_read_from_the_cache_and_the_two_purposes_have_different_keys(): void
     {
         $inputTypes = $this->recordRequests();
 
         $first = EmbedTexts::make()->handle(['How do I pay it?'], EmbeddingPurpose::Query);
         $second = EmbedTexts::make()->handle(['How do I pay it?'], EmbeddingPurpose::Query);
-        EmbedTexts::make()->handle(['How do I pay it?'], EmbeddingPurpose::Document);
-        EmbedTexts::make()->handle(['How do I pay it?'], EmbeddingPurpose::Document);
+        $document = EmbedTexts::make()->handle(['How do I pay it?'], EmbeddingPurpose::Document);
+        $again = EmbedTexts::make()->handle(['How do I pay it?'], EmbeddingPurpose::Document);
 
-        $this->assertSame(['query', 'document', 'document'], $inputTypes->getArrayCopy());
+        $this->assertSame(['query', 'document'], $inputTypes->getArrayCopy());
+        $this->assertSame([1, 0, 1, 0], [$first->sent, $second->sent, $document->sent, $again->sent]);
+        $this->assertSame([40, 0], [$document->tokens, $again->tokens]);
         $this->assertEquals($first->vectors, $second->vectors);
         $this->assertSame(40, $first->tokens);
         $this->assertSame(0, $second->tokens);
         $this->assertSame(0.0, $second->cost_usd);
+    }
+
+    #[Test]
+    public function only_the_texts_that_are_not_in_the_cache_are_sent_and_the_vectors_keep_the_sequence_of_the_texts(): void
+    {
+        FakeVectors::fake(['first' => [1, 0], 'second' => [0, 1], 'third' => [1, 1]]);
+        EmbedTexts::make()->handle(['second'], EmbeddingPurpose::Document);
+
+        $embedded = EmbedTexts::make()->handle(['first', 'second', 'third'], EmbeddingPurpose::Document);
+
+        $this->assertSame(2, $embedded->sent);
+        $this->assertEquals([FakeVectors::vector([1, 0]), FakeVectors::vector([0, 1]), FakeVectors::vector([1, 1])], $embedded->vectors);
     }
 
     #[Test]

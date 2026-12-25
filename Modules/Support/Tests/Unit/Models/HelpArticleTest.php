@@ -93,12 +93,11 @@ class HelpArticleTest extends TestCase
     }
 
     #[Test]
-    public function one_chunk_of_the_current_text_makes_the_chunks_of_an_article_current(): void
+    public function a_chunk_with_no_text_hash_is_from_before_the_replace_and_is_not_current(): void
     {
-        $article = HelpArticle::factory()->withChunk(FakeVectors::vector([1, 0]))->create();
-        HelpArticleChunk::factory()->for($article, 'article')->at(1)->create(['article_hash' => str_repeat('0', 64)]);
+        HelpArticle::factory()->withChunk(FakeVectors::vector([1, 0]))->create()->chunks()->update(['text_hash' => null]);
 
-        $this->assertSame(1, HelpArticle::query()->withCurrentChunks()->count());
+        $this->assertSame(0, HelpArticle::query()->withCurrentChunks()->count());
     }
 
     private function oneArticleForEachAudience(): void

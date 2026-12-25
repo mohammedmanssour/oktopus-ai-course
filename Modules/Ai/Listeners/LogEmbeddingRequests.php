@@ -20,8 +20,12 @@ class LogEmbeddingRequests
     /** @var array<string, float> the start time of each request, in seconds, by invocation id */
     private array $startedAt = [];
 
+    /** The texts that went to the provider in this scope. The SDK does not send a text that is in its cache. */
+    public int $texts = 0;
+
     public function started(GeneratingEmbeddings $event): void
     {
+        $this->texts += count($event->prompt->inputs);
         $this->startedAt[$event->invocationId] = microtime(true);
     }
 

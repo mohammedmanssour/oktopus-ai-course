@@ -230,8 +230,8 @@ return [
         'chunks' => [
             /*
              * The most estimated tokens of one chunk (MarkdownChunker, ADR 0038), in the unit of `context.max_tokens`
-             * below. After a change of this value or of the next one, run support:articles:ingest immediately: a search
-             * does not find a chunk of an old value (HelpArticleChunk::searchable(), ADR 0039).
+             * below. After a change of this value or of the next one, run support:articles:ingest: until then,
+             * the search reads the chunks of the old value (ADR 0040).
              *
              * Measured on 2026-12-24 with the question set (95 questions, 62 with a passage, minimum similarity 0.35,
              * limit 5, support:articles:measure --chunk-max --chunk-min). 150 cuts 4 passages apart: hit at the passage
@@ -259,6 +259,13 @@ return [
              * the ingestion takes 300 at most, and a large import cannot make the search of a user fail.
              */
             'requests_per_minute' => (int) env('SUPPORT_ARTICLE_INGESTIONS_PER_MINUTE', 300),
+
+            /*
+             * The most minutes that the search may answer from the old chunks of a changed article (ADR 0040). Above
+             * it, support:articles:status fails and writes a warning. The four tries of a job and their delays take
+             * 12.5 minutes, so 30 minutes is a job that failed or a queue that does not run.
+             */
+            'max_stale_minutes' => 30,
         ],
 
         /*

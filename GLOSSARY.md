@@ -312,6 +312,10 @@ _Avoid_: Threshold (alone), cutoff, confidence
 The path from a source document to the rows that a search can find. It has five stages: load, clean, chunk, embed, and store. In Oktopus, the document is a help article, and one queued job runs the five stages for one article.
 _Avoid_: Indexing (alone), import (the import writes the article row from its file), sync
 
+**Stale article**:
+A help article whose chunks in the search came from an earlier text, an earlier chunker, or no ingestion. The search answers from its old chunks until the ingestion replaces them. An article is stale for the time of its job, and it is a failure when it stays stale above a maximum age.
+_Avoid_: Dirty, outdated, out of sync
+
 **Chunk**:
 A part of the text of a help article that has its own vector and goes into a prompt alone. The chunk is the unit of the search and of the prompt. The article stays the unit of the access rule and of the source of an answer.
 _Avoid_: Segment, fragment, snippet, document (for a part)

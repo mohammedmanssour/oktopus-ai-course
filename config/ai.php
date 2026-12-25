@@ -42,6 +42,11 @@ return [
             // key is a hash of the model, the dimensions, the options, and the text, so a change of the model
             // makes new keys: this lifetime is a storage decision only. The cache holds the vector, not the text.
             'query_seconds' => (int) env('AI_EMBEDDING_QUERY_CACHE_SECONDS', 60 * 60 * 24 * 7),
+
+            // The same for the vector of a document (EmbeddingPurpose::Document, ADR 0040). The rows of the chunks hold
+            // the vectors that the search reads. This cache is for the text that has no row: a job that failed after
+            // its request, an article that returns to an earlier text, and a measurement of a chunk size.
+            'document_seconds' => (int) env('AI_EMBEDDING_DOCUMENT_CACHE_SECONDS', 60 * 60 * 24 * 30),
         ],
     ],
 

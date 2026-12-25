@@ -29,13 +29,13 @@ enum EmbeddingPurpose: string
     }
 
     /**
-     * True when the vector of a text of this purpose is read from the cache, and written to it (ADR 0033). Users
-     * ask the same questions, so a repeated query makes no request. A document is not cached: its vector is stored
-     * in its row, and a document that changed must be sent again.
+     * The seconds that the vector of a text of this purpose stays in the cache. Users ask the same questions, so a
+     * repeated query makes no request (ADR 0033). A job that failed after its request runs again, so a repeated
+     * document makes no request either (ADR 0040).
      */
-    public function isCached(): bool
+    public function cacheSeconds(): int
     {
-        return $this === self::Query;
+        return (int) config("ai.caching.embeddings.{$this->value}_seconds");
     }
 
     /**

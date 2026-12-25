@@ -40,10 +40,10 @@ class IngestHelpArticlesCommandTest extends TestCase
         HelpArticle::factory()->create(['slug' => 'second-new-article', 'body' => str_repeat('Open the trip in the app. ', 60)]);
 
         $this->ingest()
-            ->expectsOutputToContain('new-article                                     1 chunks       0 tokens')
-            ->expectsOutputToContain('second-new-article                              2 chunks       0 tokens')
+            ->expectsOutputToContain('new-article                                     1 chunks    0 kept    1 embedded       0 tokens')
+            ->expectsOutputToContain('second-new-article                              2 chunks    0 kept    2 embedded       0 tokens')
             ->doesntExpectOutputToContain('current  ')
-            ->expectsOutputToContain('Help articles ingested: 2. Chunks: 3. Requests: 2. Tokens: 0. Cost: $0.000000. Time:')
+            ->expectsOutputToContain('Help articles ingested: 2. Chunks: 3. Kept: 0. Embedded: 3. Requests: 2. Tokens: 0. Cost: $0.000000. Time:')
             ->assertSuccessful();
 
         $this->assertSame(2, $this->requests);
@@ -69,20 +69,22 @@ class IngestHelpArticlesCommandTest extends TestCase
         HelpArticle::factory()->create(['slug' => 'new-article']);
 
         $this->ingest(['slug' => 'refund-policy'])
-            ->expectsOutputToContain('Help articles ingested: 1. Chunks: 1. Requests: 1.')
+            ->expectsOutputToContain('Help articles ingested: 1. Chunks: 1. Kept: 0. Embedded: 1. Requests: 1.')
             ->assertSuccessful();
 
         $this->assertEqualsWithDelta(FakeVectors::vector([1, 0]), HelpArticleChunk::query()->sole()->embedding, 1e-6);
     }
 
     #[Test]
-    public function with_all_it_ingests_each_article_again(): void
+    public function with_all_it_ingests_each_article_again_and_a_run_with_no_change_makes_no_request(): void
     {
-        HelpArticle::factory()->withChunk(FakeVectors::vector([0, 1]))->count(2)->create();
+        HelpArticle::factory()->create(['body' => 'Open the trip.']);
+        HelpArticle::factory()->create(['body' => 'Select a card.']);
 
-        $this->ingest(['--all' => true])
-            ->expectsOutputToContain('Help articles ingested: 2. Chunks: 2. Requests: 2.')
-            ->assertSuccessful();
+        $this->ingest()->expectsOutputToContain('Chunks: 2. Kept: 0. Embedded: 2. Requests: 2.')->assertSuccessful();
+        $this->ingest(['--all' => true])->expectsOutputToContain('Help articles ingested: 2. Chunks: 2. Kept: 2. Embedded: 0. Requests: 0.')->assertSuccessful();
+
+        $this->assertSame(2, $this->requests);
     }
 
     #[Test]
@@ -112,8 +114,8 @@ class IngestHelpArticlesCommandTest extends TestCase
     #[Test]
     public function an_error_of_the_ai_provider_fails_the_command_and_keeps_the_articles_before_it(): void
     {
-        HelpArticle::factory()->create(['slug' => 'a-first-article']);
-        HelpArticle::factory()->create(['slug' => 'b-second-article']);
+        HelpArticle::factory()->create(['slug' => 'a-first-article', 'body' => 'Open the trip.']);
+        HelpArticle::factory()->create(['slug' => 'b-second-article', 'body' => 'Select a card.']);
         Embeddings::fake(function (EmbeddingsPrompt $prompt): array {
             if (++$this->requests === 2) {
                 throw ProviderOverloadedException::forProvider('voyageai');

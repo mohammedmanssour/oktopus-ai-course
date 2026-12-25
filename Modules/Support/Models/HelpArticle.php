@@ -80,8 +80,8 @@ class HelpArticle extends Model
     /**
      * Only the help articles with current chunks: the article has a chunk that came from its current text, with a
      * vector of the current embedding model, and from the current chunker with its current settings (ChunkerVersion).
-     * IngestHelpArticle writes each chunk of an article with the hash of the text that it read, so one such chunk shows
-     * that the ingestion of this text ran.
+     * IngestHelpArticle replaces all chunks of an article in one transaction (ADR 0040), so one such chunk shows that
+     * the ingestion of this text ran. A row with no text hash is from before that rule, and it is not current.
      *
      * @param  Builder<self>  $query
      */
@@ -110,6 +110,7 @@ class HelpArticle extends Model
     {
         $chunks->where('embedding_model', EmbedTexts::model())
             ->where('chunker', ChunkerVersion::current())
+            ->whereNotNull('text_hash')
             ->whereColumn('help_article_chunks.article_hash', 'help_articles.content_hash');
     }
 

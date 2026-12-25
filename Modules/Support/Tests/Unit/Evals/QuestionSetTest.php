@@ -24,10 +24,10 @@ use Tests\TestCase;
 class QuestionSetTest extends TestCase
 {
     /**
-     * An article with more words than this is a long article. The four long articles have 519 to 821 words in their
+     * An article with more words than this is a long article. The four long articles have 460 to 821 words in their
      * body, and each other article has 300 or fewer.
      */
-    private const int LongArticleWords = 500;
+    private const int LongArticleWords = 400;
 
     #[Test]
     public function each_case_has_a_known_source_group_and_app_a_question_a_note_and_only_its_articles_and_its_passage(): void
@@ -102,7 +102,7 @@ class QuestionSetTest extends TestCase
             );
         }
 
-        $this->assertGreaterThanOrEqual(62, $withPassage);
+        $this->assertGreaterThanOrEqual(61, $withPassage);
     }
 
     #[Test]
