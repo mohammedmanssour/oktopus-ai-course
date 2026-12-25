@@ -8,6 +8,7 @@ use Lorisleiva\Actions\Concerns\AsObject;
 use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Conversations\Conversation;
 use Modules\Support\Enums\SupportTask;
+use Modules\Support\HelpArticles\TurnChunks;
 use Modules\Users\Enums\Channel;
 use Modules\Users\Models\User;
 
@@ -26,6 +27,9 @@ use Modules\Users\Models\User;
  *
  * With a conversation, the model gets the history of the conversation before the prompt, and the SDK stores the
  * turn in the conversation after the stream ends (SupportAgent::continues(), ADR 0026).
+ *
+ * With the chunks of the turn (TurnChunks, ADR 0042), the search tool of the agent adds the chunks of each search to
+ * them while the stream is read. The caller reads the articles of the turn from the same object after the stream.
  */
 class StreamAnswer
 {
@@ -41,6 +45,8 @@ class StreamAnswer
     private Channel $channel = Channel::UserApp;
 
     private ?Conversation $conversation = null;
+
+    private ?TurnChunks $turn = null;
 
     /** The model of this call. Null: the default model of config/ai.php. */
     public function usingModel(?string $model): static
@@ -82,9 +88,17 @@ class StreamAnswer
         return $this;
     }
 
+    /** The chunks that the prompt has. The search tool adds the chunks of each search to the same object. */
+    public function withTurn(TurnChunks $turn): static
+    {
+        $this->turn = $turn;
+
+        return $this;
+    }
+
     public function handle(string $prompt): StreamableAgentResponse
     {
-        $agent = new SupportAgent($this->user, $this->channel, SupportTask::Answer);
+        $agent = new SupportAgent($this->user, $this->channel, SupportTask::Answer, $this->turn);
 
         if ($this->conversation !== null) {
             $agent->continues($this->conversation);

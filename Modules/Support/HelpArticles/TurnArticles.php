@@ -15,11 +15,13 @@ use Modules\Support\Prompts\HelpArticlesBlock;
  * link. The app opens the source at that section. An article has no section when its nearest chunk is the text
  * before the first heading, or when the heading has no anchor.
  *
- * A turn has its articles from one of two places:
+ * A turn gets its chunks from two ways of retrieval: the block of the prompt, and each result of the search tool
+ * (FindHelpArticles, ADR 0042). A turn has its articles from one of two places:
  *
- * - ofRetrieved(): the result of the retrieval, for an answer that the model wrote now. It has the sections.
- * - ofPrompt(): the stored prompt of an earlier turn, for the transcript. The block of a stored prompt has the slugs
- *   and not the rank of its chunks, so an article of a stored turn has no section.
+ * - ofChunks(): the chunks of the run, for an answer that the model wrote now (TurnChunks::articles()). It has the
+ *   sections. ofRetrieved() is the same for a run with a block and no search.
+ * - ofStored(): the stored prompt of an earlier turn and the stored results of its searches, for the transcript. A
+ *   stored block has the slugs and not the rank of its chunks, so an article of a stored turn has no section.
  */
 final readonly class TurnArticles
 {
@@ -44,9 +46,20 @@ final readonly class TurnArticles
      */
     public static function ofRetrieved(RetrievedHelpArticlesData $retrieved): self
     {
+        return self::ofChunks($retrieved->chunks);
+    }
+
+    /**
+     * The articles of these chunks. The first chunk of an article in the list gives the section of the article, so
+     * the caller gives the chunks with the nearest first.
+     *
+     * @param  list<FoundHelpArticleChunkData>  $chunks
+     */
+    public static function ofChunks(array $chunks): self
+    {
         $sections = [];
 
-        foreach ($retrieved->chunks as $found) {
+        foreach ($chunks as $found) {
             $slug = $found->chunk->article->slug;
 
             if (! array_key_exists($slug, $sections)) {
@@ -62,7 +75,21 @@ final readonly class TurnArticles
      */
     public static function ofPrompt(string $prompt): self
     {
-        return new self(array_fill_keys(HelpArticlesBlock::slugs($prompt), null));
+        return self::ofStored($prompt, []);
+    }
+
+    /**
+     * The articles of a stored turn, with no section: the articles of the block of its stored prompt, and the
+     * articles of each stored result of the search tool. A result of the tool has the form of the block, so one
+     * reader serves the two.
+     *
+     * @param  array<int, string>  $searchResults  the text of each result of FindHelpArticles in the turn
+     */
+    public static function ofStored(string $prompt, array $searchResults): self
+    {
+        $slugs = array_merge(HelpArticlesBlock::slugs($prompt), ...array_values(array_map(HelpArticlesBlock::slugs(...), $searchResults)));
+
+        return new self(array_fill_keys($slugs, null));
     }
 
     public function has(string $slug): bool

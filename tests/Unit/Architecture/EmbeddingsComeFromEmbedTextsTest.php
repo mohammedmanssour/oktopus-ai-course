@@ -11,6 +11,9 @@ use PHPUnit\Framework\TestCase;
  * the query, with no input type, no limits, the default timeout of 30 seconds, and the exceptions of the SDK.
  *
  * - Only EmbedTexts calls the facade Embeddings of the SDK, and no class calls toEmbeddings().
+ * - No class calls SimilaritySearch::usingModel(). That tool of the SDK gives the text of the model to the query
+ *   builder, and it has no access rule. A search tool gives SimilaritySearch a closure that calls an action of
+ *   Oktopus (ADR 0042).
  * - Only the listed classes call a vector method of the query builder. Each one gives it the vector of EmbedTexts,
  *   and a test of the class counts its embedding requests. A new class goes on the list with such a test.
  */
@@ -30,7 +33,7 @@ class EmbeddingsComeFromEmbedTextsTest extends TestCase
     #[Test]
     public function only_embed_texts_calls_the_embeddings_of_the_sdk(): void
     {
-        $this->assertSame([], $this->violations($this->appCode(), 'sdk', self::CallTheSdk), 'Make each embedding with EmbedTexts::make()->handle().');
+        $this->assertSame([], $this->violations($this->appCode(), 'sdk', self::CallTheSdk), 'Make each embedding with EmbedTexts::make()->handle(). Give SimilaritySearch a closure, not a model.');
     }
 
     #[Test]
@@ -45,8 +48,8 @@ class EmbeddingsComeFromEmbedTextsTest extends TestCase
         $fixtures = [dirname(__DIR__, 2).'/Fixtures/Architecture/Embeddings'];
         $fixture = 'tests/Fixtures/Architecture/Embeddings/EmbedsAQuestionInTheQuery.php';
 
-        $this->assertSame(["{$fixture}:16 Embeddings::for", "{$fixture}:17 toEmbeddings()"], $this->violations($fixtures, 'sdk', []));
-        $this->assertSame(["{$fixture}:18 whereVectorSimilarTo()"], $this->violations($fixtures, 'query', []));
+        $this->assertSame(["{$fixture}:17 Embeddings::for", "{$fixture}:18 toEmbeddings()", "{$fixture}:20 SimilaritySearch::usingModel()"], $this->violations($fixtures, 'sdk', []));
+        $this->assertSame(["{$fixture}:19 whereVectorSimilarTo()"], $this->violations($fixtures, 'query', []));
     }
 
     private function root(): string
@@ -107,6 +110,7 @@ class EmbeddingsComeFromEmbedTextsTest extends TestCase
                 'sdk' => match (true) {
                     $token->is(T_STRING) && $token->text === 'Embeddings' && $after?->is(T_DOUBLE_COLON) && $member !== null && strtolower($member->text) !== 'class' => "Embeddings::{$member->text}",
                     $token->is(T_STRING) && $isCalled && strtolower($token->text) === 'toembeddings' => 'toEmbeddings()',
+                    $token->is(T_STRING) && $before?->is(T_DOUBLE_COLON) && $after?->text === '(' && strtolower($token->text) === 'usingmodel' && ($tokens[$index - 2] ?? null)?->text === 'SimilaritySearch' => 'SimilaritySearch::usingModel()',
                     default => null,
                 },
                 'query' => $token->is(T_STRING) && $isCalled && in_array(strtolower($token->text), self::VectorMethods, true)

@@ -309,6 +309,74 @@ class CompactConversationTest extends TestCase
     }
 
     /**
+     * A tool result can hold documents, such as the result of a search. The function gets the name of the tool and
+     * the text of each result of an earlier turn. A kept turn keeps each other result whole.
+     */
+    #[Test]
+    public function a_tool_result_of_each_earlier_turn_passes_through_the_function_and_the_results_of_the_current_turn_stay(): void
+    {
+        $search = fn (string $id, string $text): ToolResultMessage => new ToolResultMessage(new Collection([new ToolResult($id, 'FindDocuments', ['query' => 'a'], $text)]));
+        $messages = [
+            new UserMessage('Question 1'),
+            new AssistantMessage('', new Collection([new ToolCall('call-1', 'LookupTrip', ['trip_id' => 101]), new ToolCall('call-2', 'FindDocuments', ['query' => 'a'])])),
+            new ToolResultMessage(new Collection([
+                new ToolResult('call-1', 'LookupTrip', ['trip_id' => 101], 'Trip 101: final fare 10.00 AED.'),
+                new ToolResult('call-2', 'FindDocuments', ['query' => 'a'], "<documents>\nA long text.\n</documents>"),
+            ])),
+            new AssistantMessage('Answer 1'),
+            new UserMessage('Question 2'),
+            new AssistantMessage('', new Collection([new ToolCall('call-3', 'FindDocuments', ['query' => 'a'])])),
+            $search('call-3', "<documents>\nThe current text.\n</documents>"),
+        ];
+        $earlierResult = fn (string $tool, string $text): string => $tool === 'FindDocuments' ? 'Documents: removed.' : $text;
+
+        $compacted = (new CompactConversation(keepTurns: 3, earlierResult: $earlierResult))->compact($messages);
+
+        $this->assertInstanceOf(ToolResultMessage::class, $compacted[2]);
+        $this->assertSame(['Trip 101: final fare 10.00 AED.', 'Documents: removed.'], $compacted[2]->toolResults->map->result->all());
+        $this->assertSame(['call-1', 'call-2'], $compacted[2]->toolResults->map->id->all());
+        $this->assertSame($messages[6], $compacted[6]);
+        $this->assertSame($compacted, (new CompactConversation(keepTurns: 3, earlierResult: $earlierResult))->compact($compacted));
+    }
+
+    /**
+     * In an old turn, each result gets the line of a removed result. A result that the function changed keeps the text
+     * of the function: one line that names the documents is more useful than the line of a removed result.
+     */
+    #[Test]
+    public function in_an_old_turn_a_result_that_the_function_changed_keeps_its_line_and_each_other_result_is_removed(): void
+    {
+        $messages = [
+            new UserMessage('Question 1'),
+            new AssistantMessage('', new Collection([new ToolCall('call-1', 'LookupTrip', ['trip_id' => 101]), new ToolCall('call-2', 'FindDocuments', ['query' => 'a'])])),
+            new ToolResultMessage(new Collection([
+                new ToolResult('call-1', 'LookupTrip', ['trip_id' => 101], 'Trip 101: final fare 10.00 AED.'),
+                new ToolResult('call-2', 'FindDocuments', ['query' => 'a'], "<documents>\nA long text.\n</documents>"),
+            ])),
+            new AssistantMessage('Answer 1'),
+            new UserMessage('Question 2'),
+            new AssistantMessage('Answer 2'),
+            new UserMessage('Question 3'),
+        ];
+        $earlierResult = fn (string $tool, string $text): string => $tool === 'FindDocuments' ? 'Documents: removed.' : $text;
+
+        $compacted = (new CompactConversation(keepTurns: 1, earlierResult: $earlierResult))->compact($messages);
+
+        $this->assertInstanceOf(ToolResultMessage::class, $compacted[2]);
+        $this->assertSame([CompactConversation::RemovedResult, 'Documents: removed.'], $compacted[2]->toolResults->map->result->all());
+    }
+
+    #[Test]
+    public function a_result_that_the_function_does_not_change_is_the_same_message_and_the_history_passes_unchanged(): void
+    {
+        $pending = $this->step($this->conversation(turns: 3));
+        $earlierResult = fn (string $tool, string $text): string => $tool === 'FindDocuments' ? 'Documents: removed.' : $text;
+
+        $this->assertSame($pending, $this->passedOn($pending, new CompactConversation(keepTurns: 3, earlierResult: $earlierResult)));
+        $this->assertSame(0, app(CompactedSteps::class)->removedCharacters(self::InvocationId, 1));
+    }
+
+    /**
      * A history of turns, each with one tool call and its result, and the question of the next turn. Turn n asks
      * about trip 100 + n.
      *

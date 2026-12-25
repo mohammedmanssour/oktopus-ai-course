@@ -43,6 +43,10 @@ use Modules\Support\Models\HelpArticleChunk;
  * The SDK stores the prompt, so the block of each turn is in the history of a stored conversation (ADR 0028).
  * asOneLine() is the form of an old block: CompactConversation sends it in place of the block of each earlier turn,
  * so the history does not grow with the chunks of each question.
+ *
+ * The result of the search tool has the same form (FindHelpArticles, ADR 0042): for() writes it. So rule 11 and rule
+ * 12 of the instructions, the cleaning of the delimiters, and the reader of the slugs serve the two ways of
+ * retrieval. searchAsOneLine() is the form of an old search result.
  */
 final class HelpArticlesBlock
 {
@@ -59,6 +63,9 @@ final class HelpArticlesBlock
 
     /** The start of the line that replaces the block of an earlier turn. */
     public const string EarlierTurn = 'Help articles of that turn: ';
+
+    /** The start of the line that replaces the result of a search of an earlier turn. */
+    public const string EarlierSearch = 'Help articles of that search: ';
 
     /**
      * The block of a prompt, or null when the retrieval is off.
@@ -140,6 +147,21 @@ final class HelpArticlesBlock
 
             return self::EarlierTurn.($slugs === [] ? 'none' : implode(', ', $slugs)).'.';
         }, $prompt, 1);
+    }
+
+    /**
+     * The result of a search of the search tool (FindHelpArticles, ADR 0042) as one line: "Help articles of that
+     * search: when-the-driver-cancels." The result has the form of the block, so its slugs are read as the slugs of a
+     * block are. A result with no block, such as "No help article matches this search.", comes back unchanged: it
+     * is one line already. CompactConversation sends the line in place of each search result of an earlier turn.
+     */
+    public static function searchAsOneLine(string $result): string
+    {
+        return (string) preg_replace_callback(self::blockPattern(), function (array $match): string {
+            $slugs = self::slugsOf($match[1]);
+
+            return self::EarlierSearch.($slugs === [] ? 'none' : implode(', ', $slugs)).'.';
+        }, $result, 1);
     }
 
     /**

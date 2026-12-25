@@ -4,10 +4,12 @@ namespace Modules\Support\Tests\Unit\Actions;
 
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Log;
 use Laravel\Ai\Exceptions\ProviderConnectionException;
 use Laravel\Ai\Responses\Data\ToolCall;
 use Mockery;
 use Modules\Ai\Exceptions\AiProviderTimeoutException;
+use Modules\Ai\Tests\Support\FakeVectors;
 use Modules\Support\Actions\AnswerQuestion;
 use Modules\Support\Actions\AskQuestion;
 use Modules\Support\Actions\LogAnswer;
@@ -19,6 +21,7 @@ use Modules\Support\Data\RetrievedHelpArticlesData;
 use Modules\Support\Enums\HelpArticleAudience;
 use Modules\Support\Enums\RetrievalStatus;
 use Modules\Support\Exceptions\TokenBudgetExceededException;
+use Modules\Support\HelpArticles\TurnChunks;
 use Modules\Support\Models\HelpArticle;
 use Modules\Support\Models\QuestionTokenUsage;
 use Modules\Support\Prompts\QuestionPrompt;
@@ -118,6 +121,7 @@ class AskQuestionTest extends TestCase
             Mockery::on(fn (User $asker): bool => $asker->is($user)),
             $answer,
             Mockery::on(fn (RetrievedHelpArticlesData $articles): bool => $articles->status === RetrievalStatus::Off),
+            Mockery::on(fn (TurnChunks $turn): bool => $turn->searches() === 0 && $turn->articles()->slugs() === []),
         );
 
         AskQuestion::make()->handle($user, $this->question());
@@ -136,6 +140,7 @@ class AskQuestionTest extends TestCase
             Mockery::any(),
             $answer,
             Mockery::on(fn (RetrievedHelpArticlesData $articles): bool => $articles->slugs() === ['pay-an-unpaid-trip']),
+            Mockery::on(fn (TurnChunks $turn): bool => $turn->articles()->slugs() === ['pay-an-unpaid-trip']),
         );
 
         AskQuestion::make()->handle($user, $this->question());
@@ -158,6 +163,35 @@ class AskQuestionTest extends TestCase
         $this->assertSame(['pay-an-unpaid-trip'], $asked->answer->sourceSlugs());
         $this->assertSame(['payment-methods'], $asked->answer->unretrieved_sources);
         $this->assertFalse($asked->answer->no_answer);
+    }
+
+    /**
+     * The whole path of a search of the model (ADR 0042): the block has one article, the model searches with its own
+     * query and finds a second article, and the answer shows that article as its source. The log line counts the
+     * search.
+     */
+    #[Test]
+    public function a_source_from_a_search_of_the_model_is_shown_and_the_log_line_counts_the_search(): void
+    {
+        $query = 'My driver cancelled the trip. Do I pay?';
+        $this->withRetrievalFor(self::QUESTION, otherTexts: [$query]);
+        HelpArticle::factory()->forAudience(HelpArticleAudience::Rider)->withChunk(FakeVectors::vector([0.2, 1]))->create(['slug' => 'when-the-driver-cancels']);
+        HelpArticle::factory()->forAudience(HelpArticleAudience::Rider)->create(['slug' => 'payment-methods']);
+        SupportAgent::fake([
+            new ToolCall('call-1', 'FindHelpArticles', ['query' => $query]),
+            $this->textResponse("The cancellation costs you nothing.\n[SOURCE: when-the-driver-cancels]\n[SOURCE: payment-methods]", 5400, 180),
+        ]);
+        $log = Log::spy();
+
+        $asked = AskQuestion::make()->handle(User::factory()->create(), $this->question());
+
+        $this->assertSame('The cancellation costs you nothing.', $asked->answer->text);
+        $this->assertSame(['when-the-driver-cancels'], $asked->answer->sourceSlugs());
+        $this->assertSame(['payment-methods'], $asked->answer->unretrieved_sources);
+        $log->shouldHaveReceived('info')->with('The model answered a question.', Mockery::on(fn (array $context): bool => $context['help_articles'] === ['pay-an-unpaid-trip']
+            && $context['help_article_searches'] === 1
+            && $context['help_articles_found'] === ['when-the-driver-cancels']
+            && $context['sources'] === ['when-the-driver-cancels']));
     }
 
     #[Test]

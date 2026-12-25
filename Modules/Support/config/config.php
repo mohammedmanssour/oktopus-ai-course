@@ -309,6 +309,33 @@ return [
              */
             'max_tokens' => (int) env('SUPPORT_ARTICLE_CONTEXT_MAX_TOKENS', 2500),
         ],
+
+        /*
+         * The search tool of the assistant (FindHelpArticles, ADR 0042): the model searches the help articles with
+         * its own query, after a tool result gave it the subject of the question. The block of each prompt stays.
+         */
+        'tool' => [
+            /*
+             * Off: no tool set has the tool, and the instructions do not name it. The assistant then has the block of
+             * each question only. Module 14 compares the two settings.
+             */
+            'enabled' => (bool) env('SUPPORT_ARTICLE_TOOL_ENABLED', true),
+
+            /*
+             * The most chunks of one result. Each chunk of a tool result costs tokens in each later step of the
+             * turn. 4 is the limit of the block (`context.limit`), which the question set measured. The default of
+             * the SDK tool is 15. Module 13, Lesson 3 measures this value. A result also has the maximum of tokens
+             * of the block (`context.max_tokens`).
+             */
+            'limit' => (int) env('SUPPORT_ARTICLE_TOOL_LIMIT', 4),
+
+            /*
+             * The most searches of one run. A run has 5 steps (SupportAgent::MaxSteps): two calls of the data tools,
+             * two searches, and the answer. The next search makes no request, and its result tells the model to
+             * answer. Without this maximum, a model that searches again and again uses each step.
+             */
+            'max_searches' => (int) env('SUPPORT_ARTICLE_TOOL_MAX_SEARCHES', 2),
+        ],
     ],
 
     'requests' => [

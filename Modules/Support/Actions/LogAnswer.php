@@ -7,6 +7,7 @@ use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
 use Modules\Support\Data\AnswerData;
 use Modules\Support\Data\RetrievedHelpArticlesData;
+use Modules\Support\HelpArticles\TurnChunks;
 use Modules\Users\Models\User;
 
 /**
@@ -31,13 +32,17 @@ use Modules\Users\Models\User;
  * `no_answer` is true for a refusal (ADR 0041). The lines with `no_answer` true are the questions that the help
  * articles do not answer: their count is a number of the product, and `help_articles` names the near articles of
  * each one. The text of the question is not here. For a stored conversation, `invocation_id` finds it.
+ *
+ * With the chunks of the turn (TurnChunks, ADR 0042), the line has `help_article_searches`, the count of the searches
+ * of the model, and `help_articles_found`, the articles of their results. Each search is one more step, so the count
+ * of the lines with a search is a number of the cost. The text of a query is not here: it can hold words of a trip.
  */
 class LogAnswer
 {
     use AsFake,
         AsObject;
 
-    public function handle(User $user, AnswerData $answer, ?RetrievedHelpArticlesData $articles = null): void
+    public function handle(User $user, AnswerData $answer, ?RetrievedHelpArticlesData $articles = null, ?TurnChunks $turn = null): void
     {
         Log::info('The model answered a question.', [
             'user_id' => $user->id,
@@ -47,6 +52,10 @@ class LogAnswer
                 'help_articles_first_similarity' => $articles->firstSimilarity(),
                 'help_articles_not_fit' => $articles->not_fit,
                 'help_articles_retrieval' => $articles->status->value,
+            ]),
+            ...($turn === null ? [] : [
+                'help_article_searches' => $turn->searches(),
+                'help_articles_found' => $turn->foundSlugs(),
             ]),
             'sources' => $answer->sourceSlugs(),
             'no_answer' => $answer->no_answer,

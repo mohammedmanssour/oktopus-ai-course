@@ -4,9 +4,12 @@ namespace Modules\Support\Tests\Unit\Evals;
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Ai\Exceptions\ProviderConnectionException;
+use Laravel\Ai\Responses\Data\ToolCall;
 use Modules\Ai\Evals\CaseResult;
 use Modules\Ai\Evals\EvalCase;
 use Modules\Ai\Evals\EvalRunner;
+use Modules\Ai\Tests\Support\FakeVectors;
+use Modules\Support\Actions\SearchHelpArticles;
 use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Enums\HelpArticleAudience;
 use Modules\Support\Evals\AnswersEval;
@@ -66,6 +69,8 @@ class AnswersEvalTest extends TestCase
             'help_articles' => ['pay-an-unpaid-trip'],
             'tool_calls' => [],
             'steps' => 1,
+            'searches' => 0,
+            'found_articles' => [],
             'names_source' => true,
         ], $result->output->value);
     }
@@ -106,6 +111,48 @@ class AnswersEvalTest extends TestCase
 
         $this->assertFalse($named->score('names_source')?->passed);
         $this->assertTrue($none->score('names_source')?->passed);
+    }
+
+    /**
+     * The model reads the trip, and then searches with its own query (ADR 0042). The source of the answer is an
+     * article that the search found, and the block does not have it. The result names the two places.
+     */
+    #[Test]
+    public function a_source_that_a_search_of_the_model_found_passes_and_the_result_counts_the_search(): void
+    {
+        $query = 'My driver cancelled the trip. Do I pay?';
+        FakeVectors::fake([SearchHelpArticles::normalize(self::QUESTION) => [1, 0], SearchHelpArticles::normalize($query) => [0, 1]]);
+        HelpArticle::factory()->forAudience(HelpArticleAudience::Rider)->withChunk(FakeVectors::vector([0.2, 1]))->create(['slug' => 'when-the-driver-cancels']);
+        SupportAgent::fake([
+            new ToolCall('call-1', 'FindHelpArticles', ['query' => $query]),
+            $this->textResponse("The cancellation costs you nothing.\n[SOURCE: when-the-driver-cancels]", 5400, 180),
+        ]);
+
+        $result = $this->runCase($this->case(['source' => ['when-the-driver-cancels'], 'answer_has' => ['nothing'], 'searches' => 2]));
+
+        $this->assertSame([], $result->failedScores()->pluck('name')->all());
+        $this->assertSame([2, 1, true], [$result->score('searches')?->expected, $result->score('searches')?->output, $result->score('searches')?->passed]);
+        $this->assertSame(['pay-an-unpaid-trip'], $result->output->value['help_articles']);
+        $this->assertSame(['when-the-driver-cancels'], $result->output->value['found_articles']);
+        $this->assertSame(['when-the-driver-cancels'], $result->output->value['sources']);
+        $this->assertSame([], $result->output->value['unretrieved_sources']);
+    }
+
+    /**
+     * A question that the block answers needs no search. A case states this with a maximum of 0.
+     */
+    #[Test]
+    public function a_search_fails_a_case_that_expects_none(): void
+    {
+        SupportAgent::fake([
+            new ToolCall('call-1', 'FindHelpArticles', ['query' => self::QUESTION]),
+            $this->textResponse(self::ANSWER, 5400, 180),
+        ]);
+
+        $result = $this->runCase($this->case(['searches' => 0]));
+
+        $this->assertFalse($result->passed());
+        $this->assertSame([0, 1, false], [$result->score('searches')?->expected, $result->score('searches')?->output, $result->score('searches')?->passed]);
     }
 
     /**

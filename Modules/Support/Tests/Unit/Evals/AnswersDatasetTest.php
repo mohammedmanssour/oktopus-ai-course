@@ -134,7 +134,9 @@ class AnswersDatasetTest extends TestCase
             $id = $case['input']['question_id'] ?? null;
 
             if ($id === null) {
-                $this->assertFalse($case['expected']['names_source'], "{$case['id']} has its own question: only a question about the trips of the user has one.");
+                $this->assertContains($case['group'] ?? null, ['trips', 'data', 'unseen'], "{$case['id']} has its own question: only a question that needs the trips of the user has one.");
+                $this->assertSame(in_array($case['group'] ?? null, ['data', 'unseen'], true), $case['expected']['names_source'], "{$case['id']}: only a question of the groups data and unseen gets a rule of a help article for the data of a trip.");
+                $this->assertArrayHasKey('searches', $case['expected'], "{$case['id']} has its own question and no maximum of searches.");
                 $this->assertNotEmpty($case['group'] ?? null, "{$case['id']} has its own question and no group.");
 
                 continue;

@@ -121,7 +121,7 @@ class QueueSupportRequestDraftTest extends TestCase
         Queue::assertPushed(BroadcastAgent::class, function (BroadcastAgent $job): bool {
             $this->assertInstanceOf(SupportAgent::class, $job->agent);
             $this->assertInstanceOf(HasTools::class, $job->agent);
-            $this->assertSame(['LookupTrip', 'ListTrips', 'LookupPayments', 'LookupRefunds', 'ListSupportRequests'], array_map(class_basename(...), [...$job->agent->tools()]));
+            $this->assertSame(['LookupTrip', 'ListTrips', 'LookupPayments', 'FindHelpArticles', 'LookupRefunds', 'ListSupportRequests'], array_map(class_basename(...), [...$job->agent->tools()]));
             $this->assertNull($job->agent->tokenUser());
 
             return true;
@@ -141,7 +141,7 @@ class QueueSupportRequestDraftTest extends TestCase
         Queue::assertPushed(BroadcastAgent::class, function (BroadcastAgent $job): bool {
             $agent = unserialize(serialize($job))->agent;
             $this->assertInstanceOf(SupportAgent::class, $agent);
-            $this->assertSame(['LookupDrivenTrip', 'ListDrivenTrips', 'LookupDriverStatus', 'ListSupportRequests'], array_map(class_basename(...), [...$agent->tools()]));
+            $this->assertSame(['LookupDrivenTrip', 'ListDrivenTrips', 'LookupDriverStatus', 'FindHelpArticles', 'ListSupportRequests'], array_map(class_basename(...), [...$agent->tools()]));
 
             return true;
         });

@@ -150,6 +150,31 @@ class HelpArticlesBlockTest extends TestCase
         );
     }
 
+    /**
+     * The result of the search tool has the form of the block (ADR 0042). In a later turn, it is one line with its
+     * slugs, as the block of an earlier turn is.
+     */
+    #[Test]
+    public function the_result_of_a_search_of_an_earlier_turn_is_one_line_with_the_slugs(): void
+    {
+        $result = (string) HelpArticlesBlock::for(self::block([
+            $this->foundChunk('when-the-driver-cancels', 'The cancellation costs you nothing.', articleId: 7),
+            $this->foundChunk('cancel-a-trip', 'You can cancel before the pickup.'),
+            $this->foundChunk('when-the-driver-cancels', 'Request a new trip.', position: 2, articleId: 7),
+        ]));
+
+        $this->assertSame('Help articles of that search: when-the-driver-cancels, cancel-a-trip.', HelpArticlesBlock::searchAsOneLine($result));
+        $this->assertSame(['when-the-driver-cancels', 'cancel-a-trip'], HelpArticlesBlock::slugs($result));
+    }
+
+    #[Test]
+    public function a_search_result_of_one_line_and_a_result_of_a_different_tool_do_not_change(): void
+    {
+        $this->assertSame('No help article matches this search.', HelpArticlesBlock::searchAsOneLine('No help article matches this search.'));
+        $this->assertSame('Trip 260. Status: completed.', HelpArticlesBlock::searchAsOneLine('Trip 260. Status: completed.'));
+        $this->assertSame('Help articles of that search: cancel-a-trip.', HelpArticlesBlock::searchAsOneLine('Help articles of that search: cancel-a-trip.'));
+    }
+
     #[Test]
     public function a_block_with_no_article_is_the_line_with_none(): void
     {

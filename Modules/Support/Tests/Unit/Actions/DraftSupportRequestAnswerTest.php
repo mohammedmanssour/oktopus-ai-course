@@ -134,7 +134,7 @@ class DraftSupportRequestAnswerTest extends TestCase
         SupportAgent::assertPrompted(function (AgentPrompt $prompt) use ($trip): bool {
             $this->assertStringContainsString("The writer attached trip {$trip->id} to it. Read it with the LookupTrip tool", $prompt->prompt);
             $tools = $prompt->agent instanceof HasTools ? [...$prompt->agent->tools()] : [];
-            $this->assertSame(['LookupTrip', 'ListTrips', 'LookupPayments', 'LookupRefunds', 'ListSupportRequests'], array_map(class_basename(...), $tools));
+            $this->assertSame(['LookupTrip', 'ListTrips', 'LookupPayments', 'FindHelpArticles', 'LookupRefunds', 'ListSupportRequests'], array_map(class_basename(...), $tools));
             $this->assertInstanceOf(LookupTrip::class, $tools[0]);
             $this->assertStringStartsWith("Trip {$trip->id}. Status: ", $tools[0]->handle(new Request(['trip_id' => $trip->id])));
 
@@ -194,7 +194,7 @@ class DraftSupportRequestAnswerTest extends TestCase
             $this->assertSame(SupportInstructions::for(Channel::DriverApp, SupportTask::Draft)->text, $prompt->agent->instructions());
             $this->assertStringContainsString("The writer attached trip {$driven->id} to it. Read it with the LookupDrivenTrip tool", $prompt->prompt);
             $tools = $prompt->agent instanceof HasTools ? [...$prompt->agent->tools()] : [];
-            $this->assertSame(['LookupDrivenTrip', 'ListDrivenTrips', 'LookupDriverStatus', 'ListSupportRequests'], array_map(class_basename(...), $tools));
+            $this->assertSame(['LookupDrivenTrip', 'ListDrivenTrips', 'LookupDriverStatus', 'FindHelpArticles', 'ListSupportRequests'], array_map(class_basename(...), $tools));
             $this->assertInstanceOf(LookupDrivenTrip::class, $tools[0]);
             $this->assertStringStartsWith("Trip {$driven->id}. Status: ", $tools[0]->handle(new Request(['trip_id' => $driven->id])));
 

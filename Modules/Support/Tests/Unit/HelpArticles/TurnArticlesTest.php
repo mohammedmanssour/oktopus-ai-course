@@ -6,6 +6,7 @@ use Modules\Support\Data\RetrievedHelpArticlesData;
 use Modules\Support\Data\UserStateData;
 use Modules\Support\Enums\RetrievalStatus;
 use Modules\Support\HelpArticles\TurnArticles;
+use Modules\Support\Prompts\HelpArticlesBlock;
 use Modules\Support\Prompts\QuestionPrompt;
 use Modules\Support\Tests\Support\MakesHelpArticles;
 use Modules\Users\Enums\Role;
@@ -85,5 +86,27 @@ class TurnArticlesTest extends TestCase
         $this->assertSame(TurnArticles::ofRetrieved($retrieved)->slugs(), $turn->slugs());
         $this->assertNull($turn->section('cancel-a-trip'));
         $this->assertSame([], TurnArticles::ofPrompt('Task: answer.')->slugs());
+    }
+
+    /**
+     * A stored turn has its chunks in two places: the block of the stored prompt, and the stored result of each
+     * search of the model (ADR 0042). The result of a search has the form of the block.
+     */
+    #[Test]
+    public function the_articles_of_a_stored_turn_are_the_slugs_of_its_block_and_of_each_search_result(): void
+    {
+        $prompt = QuestionPrompt::for('What happened to my last trip?', now()->toImmutable(), new UserStateData([Role::Rider]), articles: RetrievedHelpArticlesData::fromArray(['chunks' => [
+            $this->foundChunk('pay-an-unpaid-trip', 'Open the trip, and tap Pay.'),
+        ]]));
+        $search = (string) HelpArticlesBlock::for(RetrievedHelpArticlesData::fromArray(['chunks' => [
+            $this->foundChunk('when-the-driver-cancels', 'The cancellation costs you nothing.', heading: 'The cost', section: 1),
+        ]]));
+
+        $turn = TurnArticles::ofStored($prompt, [$search, 'No help article matches this search.']);
+
+        $this->assertSame(['pay-an-unpaid-trip', 'when-the-driver-cancels'], $turn->slugs());
+        $this->assertNull($turn->section('when-the-driver-cancels'));
+        $this->assertSame(['when-the-driver-cancels'], TurnArticles::ofStored('', [$search])->slugs());
+        $this->assertSame([], TurnArticles::ofStored('Task: answer.', [])->slugs());
     }
 }

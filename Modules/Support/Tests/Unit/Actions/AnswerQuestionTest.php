@@ -16,6 +16,7 @@ use Modules\Support\Agents\SupportInstructions;
 use Modules\Support\Data\AnswerData;
 use Modules\Support\Enums\SupportTask;
 use Modules\Support\Tests\Support\MakesAnswers;
+use Modules\Support\Tools\FindHelpArticles;
 use Modules\Support\Tools\ListTrips;
 use Modules\Support\Tools\LookupPayments;
 use Modules\Support\Tools\LookupTrip;
@@ -78,10 +79,11 @@ class AnswerQuestionTest extends TestCase
         SupportAgent::assertPrompted(function (AgentPrompt $prompt): bool {
             $tools = $prompt->agent instanceof HasTools ? [...$prompt->agent->tools()] : [];
 
-            $this->assertCount(3, $tools);
+            $this->assertCount(4, $tools);
             $this->assertInstanceOf(LookupTrip::class, $tools[0]);
             $this->assertInstanceOf(ListTrips::class, $tools[1]);
             $this->assertInstanceOf(LookupPayments::class, $tools[2]);
+            $this->assertInstanceOf(FindHelpArticles::class, $tools[3]);
 
             return true;
         });
@@ -210,7 +212,7 @@ class AnswerQuestionTest extends TestCase
 
         $response = (new SupportAgent($user))->prompt('Why is my fare higher?');
 
-        $this->assertSame("Tool 'LookupTrips' does not exist. Available tools: LookupTrip, ListTrips, LookupPayments.", $response->toolResults[0]->result);
+        $this->assertSame("Tool 'LookupTrips' does not exist. Available tools: LookupTrip, ListTrips, LookupPayments, FindHelpArticles.", $response->toolResults[0]->result);
         $this->assertTrue($response->toolResults[0]->failed);
         $this->assertStringStartsWith("Trip {$trip->id}. Status: ", (string) $response->toolResults[1]->result);
         $this->assertSame(self::AnswerText, $response->text);

@@ -12,9 +12,8 @@ use Modules\Ai\Exceptions\AiProviderUnavailableException;
 use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Conversations\Conversation;
 use Modules\Support\Data\AnswerData;
-use Modules\Support\Data\RetrievedHelpArticlesData;
 use Modules\Support\Enums\SupportTask;
-use Modules\Support\HelpArticles\TurnArticles;
+use Modules\Support\HelpArticles\TurnChunks;
 use Modules\Users\Enums\Channel;
 use Modules\Users\Models\User;
 use Throwable;
@@ -33,8 +32,10 @@ use Throwable;
  * earlier call. With a conversation, the model gets its history before the prompt.
  * Without a model, the call uses the default model of config/ai.php. A model changes it for this call only.
  * A direct answer gives its sources for the reader of the channel, and its text has no marker (ADR 0035). A source
- * is shown only when the help articles of the prompt have it (ADR 0041), so the caller gives the articles that it
- * put in the prompt. A draft answer keeps its markers in the text, for the admin.
+ * is shown only when the turn retrieved it (ADR 0041), so the caller gives the chunks of the turn (TurnChunks): the
+ * chunks that it put in the prompt. The search tool adds the chunks of each search of the model to the same object
+ * (ADR 0042), and the sources are read from the two. The caller can read the count of the searches from it after
+ * the run. A draft answer keeps its markers in the text, for the admin.
  * An error of the AI provider becomes an exception of the app, with the error of the provider behind it.
  * The setters change one call: make() gives a new action each time.
  */
@@ -55,7 +56,7 @@ class AnswerQuestion
 
     private ?Conversation $conversation = null;
 
-    private ?RetrievedHelpArticlesData $articles = null;
+    private ?TurnChunks $turn = null;
 
     /** The model of this call. Null: the default model of config/ai.php. */
     public function usingModel(?string $model): static
@@ -105,17 +106,18 @@ class AnswerQuestion
         return $this;
     }
 
-    /** The help articles that the prompt has. An answer can show only these articles as a source. */
-    public function withArticles(RetrievedHelpArticlesData $articles): static
+    /** The chunks that the prompt has. The search tool adds the chunks of each search to the same object. */
+    public function withTurn(TurnChunks $turn): static
     {
-        $this->articles = $articles;
+        $this->turn = $turn;
 
         return $this;
     }
 
     public function handle(string $prompt): AnswerData
     {
-        $agent = new SupportAgent($this->user, $this->channel, $this->task);
+        $turn = $this->turn ?? TurnChunks::none();
+        $agent = new SupportAgent($this->user, $this->channel, $this->task, $turn);
 
         if ($this->conversation !== null) {
             $agent->continues($this->conversation);
@@ -131,7 +133,7 @@ class AnswerQuestion
             throw self::providerError($exception);
         }
 
-        return AnswerData::fromAgentResponse($response, SupportAgent::MaxSteps, $this->task === SupportTask::Answer ? $this->channel : null, $this->articles === null ? null : TurnArticles::ofRetrieved($this->articles));
+        return AnswerData::fromAgentResponse($response, SupportAgent::MaxSteps, $this->task === SupportTask::Answer ? $this->channel : null, $turn->articles());
     }
 
     /**

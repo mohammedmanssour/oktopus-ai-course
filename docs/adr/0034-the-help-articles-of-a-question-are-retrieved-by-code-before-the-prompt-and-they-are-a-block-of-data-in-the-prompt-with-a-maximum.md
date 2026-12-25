@@ -57,3 +57,7 @@ The first runs, on 2026-12-23, with `claude-sonnet-5-5`:
 ## Note (ADR 0037)
 
 Since Module 12, the block holds chunks, not whole articles. `support.articles.context.limit` counts chunks, and its value is 5. The chunks of one article are between one pair of `<help_article>` tags, with a line `[...]` between two chunks. A chunk that does not fit the maximum is left out whole. The maximum of 2,500 estimated tokens and the context limit of 14,500 did not change.
+
+## Note (ADR 0042)
+
+Since Module 13, Lesson 2, the block is not the only retrieval of a turn. The model can search the help articles with the tool `FindHelpArticles`, for a question whose subject is in a tool result. The tool reads the same chunk search as the block, with the audience of the channel. The block of each question stays.

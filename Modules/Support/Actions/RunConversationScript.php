@@ -4,6 +4,7 @@ namespace Modules\Support\Actions;
 
 use Closure;
 use Illuminate\Support\Facades\Log;
+use Laravel\Ai\Responses\Data\ToolResult;
 use Laravel\Ai\Responses\StreamableAgentResponse;
 use Laravel\Ai\Responses\StreamedAgentResponse;
 use LogicException;
@@ -27,6 +28,7 @@ use Modules\Support\Exceptions\ConversationFullException;
 use Modules\Support\Exceptions\TokenBudgetExceededException;
 use Modules\Support\HelpArticles\TurnArticles;
 use Modules\Support\Models\StoredConversation;
+use Modules\Support\Tools\FindHelpArticles;
 use Modules\Users\Models\User;
 use Throwable;
 
@@ -178,14 +180,19 @@ class RunConversationScript
     }
 
     /**
-     * The help articles of the turn of a response, from the stored prompt of the turn (ADR 0041). StreamQuestion
-     * retrieved them, and the script gets only the stream, so it reads the record of what the model got.
+     * The help articles of the turn of a response, from the stored prompt of the turn (ADR 0041) and from the
+     * results of its searches (ADR 0042). StreamQuestion retrieved them, and the script gets only the stream, so it
+     * reads the record of what the model got.
      */
     private static function turnOf(StreamedAgentResponse $response): TurnArticles
     {
         $prompt = $response->userMessageId === null ? null : app(SupportConversationStore::class)->promptOf($response->userMessageId);
 
-        return $prompt === null ? TurnArticles::none() : TurnArticles::ofPrompt($prompt);
+        return TurnArticles::ofStored((string) $prompt, $response->toolResults
+            ->filter(fn (ToolResult $result): bool => $result->name === class_basename(FindHelpArticles::class))
+            ->map(fn (ToolResult $result): string => $result->text())
+            ->values()
+            ->all());
     }
 
     /**

@@ -10,6 +10,7 @@ use Modules\Support\Data\RetrievedHelpArticlesData;
 use Modules\Support\Data\SourceData;
 use Modules\Support\Data\ToolCallData;
 use Modules\Support\Enums\RetrievalStatus;
+use Modules\Support\HelpArticles\TurnChunks;
 use Modules\Support\Tests\Support\MakesAnswers;
 use Modules\Support\Tests\Support\MakesHelpArticles;
 use Modules\Users\Models\User;
@@ -64,6 +65,38 @@ class LogAnswerTest extends TestCase
         }));
 
         LogAnswer::make()->handle($user, $this->answer(65, 596), $this->retrieved(['pay-an-unpaid-trip' => 'Open the trip, and tap Pay.', 'payment-methods' => 'Oktopus accepts cards.'], notFit: 1));
+    }
+
+    /**
+     * A search is one more step of the run. The line has the count and the articles, and never the text of a query:
+     * the model writes a query from a tool result, so it can hold words of a trip.
+     */
+    #[Test]
+    public function with_the_chunks_of_the_turn_the_line_has_the_count_of_the_searches_and_the_articles_that_they_found(): void
+    {
+        $user = User::factory()->create();
+        $turn = TurnChunks::ofRetrieved($this->retrieved());
+        $turn->addSearch([$this->foundChunk('when-the-driver-cancels', 'The cancellation costs you nothing.')]);
+        $turn->addSearch();
+        Log::shouldReceive('info')->once()->with('The model answered a question.', Mockery::on(function (array $context): bool {
+            $this->assertSame(['pay-an-unpaid-trip'], $context['help_articles']);
+            $this->assertSame(2, $context['help_article_searches']);
+            $this->assertSame(['when-the-driver-cancels'], $context['help_articles_found']);
+            $this->assertStringNotContainsString('costs you nothing', (string) json_encode($context));
+
+            return true;
+        }));
+
+        LogAnswer::make()->handle($user, $this->answer(65, 596), $this->retrieved(), $turn);
+    }
+
+    #[Test]
+    public function without_the_chunks_of_the_turn_the_line_has_no_count_of_searches(): void
+    {
+        $user = User::factory()->create();
+        Log::shouldReceive('info')->once()->with('The model answered a question.', Mockery::on(fn (array $context): bool => ! array_key_exists('help_article_searches', $context)));
+
+        LogAnswer::make()->handle($user, $this->answer(65, 596), $this->retrieved());
     }
 
     #[Test]

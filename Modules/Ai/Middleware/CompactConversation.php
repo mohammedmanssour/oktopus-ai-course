@@ -47,6 +47,13 @@ use Modules\Ai\Context\Turns;
  * a new question gets its own documents. The prompt of the current turn never changes. The function must give the
  * same text for the same prompt, so compact() stays a function of its input.
  *
+ * A tool result can hold documents too, such as the result of a search of the help articles (ADR 0042). With
+ * $earlierResult, each tool result of a turn before the current turn passes through that function, with the name of
+ * its tool. The function gives the text that the step sends, or the same text for no change. It applies to the kept
+ * turns, as $earlierPrompt does, and to the old turns: there the text that it changed stays, in place of the line of
+ * a removed result. The function must give a short text, such as one line that names the documents. The results of
+ * the current turn never change.
+ *
  * A history that compaction does not change passes unchanged. The middleware records the characters of the history
  * that it removed (CompactedSteps), so the context inspector shows them. The summary that it adds has its own column
  * in the inspector, and it is not subtracted. The turns that a stored conversation did not read are not counted:
@@ -63,6 +70,7 @@ final class CompactConversation
      * @param  ?int  $maxKeptResultCharacters  the most characters of the tool results of the kept turns; null for no maximum
      * @param  int  $firstTurn  the number of the first turn of the messages, from 1
      * @param  ?Closure(string): string  $earlierPrompt  makes the prompt of an earlier turn smaller; null for no change
+     * @param  ?Closure(string, string): string  $earlierResult  makes a tool result of an earlier turn smaller, from the name of its tool and its text; null for no change
      */
     public function __construct(
         private readonly int $keepTurns,
@@ -71,6 +79,7 @@ final class CompactConversation
         private readonly ?int $maxKeptResultCharacters = null,
         private readonly int $firstTurn = 1,
         private readonly ?Closure $earlierPrompt = null,
+        private readonly ?Closure $earlierResult = null,
     ) {}
 
     public function handle(PendingStep $step, Closure $next): StepResult
@@ -116,7 +125,7 @@ final class CompactConversation
 
             foreach ($turn as $message) {
                 $compacted[] = match (true) {
-                    $isOld && $message instanceof ToolResultMessage => self::withoutResults($message),
+                    $isEarlier && $message instanceof ToolResultMessage => $this->earlierResults($message, $isOld),
                     $isEarlier && Turns::starts($message) => $this->earlierPrompt($message),
                     default => $message,
                 };
@@ -225,19 +234,35 @@ final class CompactConversation
     }
 
     /**
-     * The same tool results, each with the one line in place of its text. The id of each result stays: it pairs
-     * the result with its tool call.
+     * The tool results of a turn before the current turn. A result that $earlierResult changes gets that text. Each
+     * other result of an old turn gets the one line of a removed result, and each other result of a kept turn stays.
+     * The id of each result stays: it pairs the result with its tool call. A message with no changed result is the
+     * same object, so a history that compaction does not change passes unchanged.
      */
-    private static function withoutResults(ToolResultMessage $message): ToolResultMessage
+    private function earlierResults(ToolResultMessage $message, bool $isOld): ToolResultMessage
     {
-        return new ToolResultMessage($message->toolResults->map(fn (ToolResult $result): ToolResult => new ToolResult(
-            $result->id,
-            $result->name,
-            $result->arguments,
-            self::RemovedResult,
-            $result->resultId,
-            $result->denied,
-            $result->failed,
-        )));
+        $changed = false;
+
+        $results = $message->toolResults->map(function (ToolResult $result) use ($isOld, &$changed): ToolResult {
+            $text = $this->earlierResult === null ? $result->text() : ($this->earlierResult)($result->name, $result->text());
+
+            if ($text === $result->text() && (! $isOld || $text === self::RemovedResult)) {
+                return $result;
+            }
+
+            $changed = true;
+
+            return new ToolResult(
+                $result->id,
+                $result->name,
+                $result->arguments,
+                $text === $result->text() ? self::RemovedResult : $text,
+                $result->resultId,
+                $result->denied,
+                $result->failed,
+            );
+        });
+
+        return $changed ? new ToolResultMessage($results) : $message;
     }
 }

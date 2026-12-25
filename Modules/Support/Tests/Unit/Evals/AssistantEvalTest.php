@@ -203,7 +203,7 @@ class AssistantEvalTest extends TestCase
         SupportAgent::assertPrompted(function (AgentPrompt $prompt): bool {
             $this->assertStringContainsString("The user asks about trip {$this->trip->id}. Read it with the LookupTrip tool", $prompt->prompt);
             $this->assertStringEndsWith("<support_request>\n".self::QUESTION."\n</support_request>", $prompt->prompt);
-            $this->assertSame(['LookupTrip', 'ListTrips', 'LookupPayments'], array_map(class_basename(...), $prompt->agent instanceof HasTools ? [...$prompt->agent->tools()] : []));
+            $this->assertSame(['LookupTrip', 'ListTrips', 'LookupPayments', 'FindHelpArticles'], array_map(class_basename(...), $prompt->agent instanceof HasTools ? [...$prompt->agent->tools()] : []));
 
             return true;
         });
@@ -331,7 +331,7 @@ class AssistantEvalTest extends TestCase
         SupportAgent::assertPrompted(function (AgentPrompt $prompt) use ($driven): bool {
             $this->assertStringContainsString("App: the driver app.\nRole of the user: driver.", $prompt->prompt);
             $this->assertStringContainsString("The user asks about trip {$driven->id}. Read it with the LookupDrivenTrip tool", $prompt->prompt);
-            $this->assertSame(['LookupDrivenTrip', 'ListDrivenTrips', 'LookupDriverStatus'], array_map(class_basename(...), $prompt->agent instanceof HasTools ? [...$prompt->agent->tools()] : []));
+            $this->assertSame(['LookupDrivenTrip', 'ListDrivenTrips', 'LookupDriverStatus', 'FindHelpArticles'], array_map(class_basename(...), $prompt->agent instanceof HasTools ? [...$prompt->agent->tools()] : []));
 
             return true;
         });

@@ -17,7 +17,7 @@ use Modules\Support\Data\QuestionData;
 use Modules\Support\Exceptions\ConversationBusyException;
 use Modules\Support\Exceptions\ConversationFullException;
 use Modules\Support\Exceptions\TokenBudgetExceededException;
-use Modules\Support\HelpArticles\TurnArticles;
+use Modules\Support\HelpArticles\TurnChunks;
 use Modules\Support\Jobs\SummarizeConversationJob;
 use Modules\Support\Streaming\SupportChatProtocol;
 use Modules\Users\Enums\Channel;
@@ -55,7 +55,8 @@ use Throwable;
  *
  * After the last event of the run (then()), the action writes the log lines, gives the protocol the values of the
  * `finish` part with the sources of the answer (ADR 0035) and the flag of a refusal (ADR 0041), and puts
- * SummarizeConversationJob on the AI queue. A source is an article of the help articles of this turn.
+ * SummarizeConversationJob on the AI queue. A source is an article of the help articles of this turn: the block of
+ * the prompt, and the result of each search of the model (TurnChunks, ADR 0042).
  * `contextShare` is the share of the context limit that the stored conversation uses after the turn (ContextLimit, ADR
  * 0022). A run that fails after the start writes a warning with the user and the class of the exception (catch()).
  *
@@ -100,6 +101,8 @@ class StreamQuestion
                 $lock = ConversationLock::take($conversation->id);
             }
 
+            $turn = TurnChunks::ofRetrieved($prepared->articles);
+
             $protocol = app(SupportChatProtocol::class)
                 ->forConversation($conversation->id)
                 ->whenTheStreamEnds(fn () => $lock->release());
@@ -110,14 +113,15 @@ class StreamQuestion
                 ->countingTokensFor($countBudget ? $user : null)
                 ->onChannel($channel)
                 ->continuing($conversation)
+                ->withTurn($turn)
                 ->handle($prepared->prompt)
                 ->usingProtocol($protocol)
-                ->then(function (StreamedAgentResponse $response) use ($user, $channel, $protocol, $conversation, $lock, $queueSummary, $prepared): void {
+                ->then(function (StreamedAgentResponse $response) use ($user, $channel, $protocol, $conversation, $lock, $queueSummary, $prepared, $turn): void {
                     $lock->release();
 
-                    $answer = AnswerData::fromAgentResponse($response, SupportAgent::MaxSteps, $channel, TurnArticles::ofRetrieved($prepared->articles));
+                    $answer = AnswerData::fromAgentResponse($response, SupportAgent::MaxSteps, $channel, $turn->articles());
 
-                    LogAnswer::make()->handle($user, $answer, $prepared->articles);
+                    LogAnswer::make()->handle($user, $answer, $prepared->articles, $turn);
 
                     $contextShare = ContextLimit::shareAfter($response);
 
