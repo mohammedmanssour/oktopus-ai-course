@@ -21,6 +21,9 @@ use Modules\Support\Models\HelpArticle;
  * - With --all: each article again. Use it after a change of the text that is embedded, such as the context header
  *   (ChunkData::textToEmbed()). A change of the chunker, of its settings, or of the embedding model does not need it:
  *   each article then has no current chunks.
+ *
+ * A chunk whose text did not change makes no request (ADR 0040), so a run with no change is free. In the output, `kept`
+ * counts the texts with a vector from a stored chunk, and `embedded` the texts that went to the provider.
  */
 #[Signature('support:articles:ingest
     {slug? : The slug of one help article. Without it: each article that has no current chunks}
@@ -65,7 +68,7 @@ class IngestHelpArticlesCommand extends Command
         }
 
         $started = microtime(true);
-        $totals = ['articles' => 0, 'chunks' => 0, 'requests' => 0, 'tokens' => 0, 'cost_usd' => 0.0];
+        $totals = ['articles' => 0, 'chunks' => 0, 'kept' => 0, 'embedded' => 0, 'requests' => 0, 'tokens' => 0, 'cost_usd' => 0.0];
         $changed = [];
 
         foreach ($articles as $article) {
@@ -84,18 +87,22 @@ class IngestHelpArticlesCommand extends Command
                 continue;
             }
 
-            $this->line(sprintf('%-45s %3d chunks  %6s tokens', $result->slug, $result->chunks, number_format($result->tokens)));
+            $this->line(sprintf('%-45s %3d chunks  %3d kept  %3d embedded  %6s tokens', $result->slug, $result->chunks, $result->kept, $result->embedded, number_format($result->tokens)));
             $totals['articles']++;
             $totals['chunks'] += $result->chunks;
+            $totals['kept'] += $result->kept;
+            $totals['embedded'] += $result->embedded;
             $totals['requests'] += $result->requests;
             $totals['tokens'] += $result->tokens;
             $totals['cost_usd'] += $result->cost_usd;
         }
 
         $this->line(sprintf(
-            'Help articles ingested: %d. Chunks: %d. Requests: %d. Tokens: %s. Cost: $%.6f. Time: %.1f s. Embedding model: %s.',
+            'Help articles ingested: %d. Chunks: %d. Kept: %d. Embedded: %d. Requests: %d. Tokens: %s. Cost: $%.6f. Time: %.1f s. Embedding model: %s.',
             $totals['articles'],
             $totals['chunks'],
+            $totals['kept'],
+            $totals['embedded'],
             $totals['requests'],
             number_format($totals['tokens']),
             $totals['cost_usd'],

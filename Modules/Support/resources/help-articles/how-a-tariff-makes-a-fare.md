@@ -46,7 +46,7 @@ The estimate and the final fare use the road distance at the moment of the reque
 The time is different for the two amounts:
 
 - The estimate uses the time that the journey usually takes, from the maps service.
-- The final fare uses the real time from the pickup to the completion. The time while the driver comes to you is not in the fare.
+- The final fare uses the real time from the pickup to the completion. The time while the driver comes to you is not in the fare. The time that the driver waits for you at the pickup point is also not in the fare.
 
 ## Examples with the current tariff
 
@@ -72,11 +72,3 @@ If the same trip takes 30 minutes because of traffic, the time part is 15.00 AED
 | Fare | 15.00 AED: the minimum fare |
 
 **An approximate estimate.** When the maps service does not answer, Oktopus uses the straight-line distance and no time. For a straight-line distance of 10 kilometres, the estimate is 6.00 + 20.00 = 26.00 AED. The final fare of this trip still adds the real time.
-
-## The platform fee
-
-A tariff also has a platform fee: the part of the fare that Oktopus keeps. In Dubai it is 20%. It is not added to your fare. Your fare is the same with or without it.
-
-## Questions about a fare
-
-If you think that a final fare is not correct, send a support request from the app, and name the trip. An admin compares the estimate, the final fare, and the times of the trip.

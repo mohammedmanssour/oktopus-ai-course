@@ -50,3 +50,7 @@ The first runs, on 2026-12-22 with `voyage-4`:
 ## Note (ADR 0037)
 
 Since Module 12, a help article has no vector. The four columns of this record are gone from `help_articles`, and `EmbedHelpArticles`, `EmbedHelpArticlesJob`, and `support:articles:embed` are deleted. The vectors are in `help_article_chunks`: `IngestHelpArticle` divides each article into chunks and writes one vector for each chunk, with the model and the content hash of the article. The import does not change the chunks of a changed article: the chunks of the old text stay until the ingestion writes the new ones, and `support:articles:status` names the article. An article above the maximum input of the model is no longer out of the search, because each chunk is below it.
+
+## Note (ADR 0040)
+
+Since Module 12, Lesson 4, a changed article stays in the search with its old chunks until one transaction replaces them. The rejected option "an old vector that stays until the new one arrives" is now the rule, with the part that was absent then: `support:articles:status` names the article with its age, and fails above a maximum.

@@ -4,7 +4,7 @@ namespace Modules\Ai\Tests\Unit\Enums;
 
 use Modules\Ai\Enums\EmbeddingPurpose;
 use PHPUnit\Framework\Attributes\Test;
-use PHPUnit\Framework\TestCase;
+use Tests\TestCase;
 
 class EmbeddingPurposeTest extends TestCase
 {
@@ -23,9 +23,11 @@ class EmbeddingPurposeTest extends TestCase
     }
 
     #[Test]
-    public function only_a_query_is_cached(): void
+    public function each_purpose_has_its_own_lifetime_in_the_cache(): void
     {
-        $this->assertTrue(EmbeddingPurpose::Query->isCached());
-        $this->assertFalse(EmbeddingPurpose::Document->isCached());
+        config(['ai.caching.embeddings.query_seconds' => 10, 'ai.caching.embeddings.document_seconds' => 20]);
+
+        $this->assertSame(10, EmbeddingPurpose::Query->cacheSeconds());
+        $this->assertSame(20, EmbeddingPurpose::Document->cacheSeconds());
     }
 }

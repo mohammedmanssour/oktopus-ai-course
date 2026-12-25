@@ -22,6 +22,12 @@ class IngestedHelpArticleData
      */
     public bool $written = false;
 
+    /** The texts whose vector came from a stored chunk of the article. */
+    public int $kept = 0;
+
+    /** The texts that went to the AI provider. The texts that are not in $kept and not here came from the cache. */
+    public int $embedded = 0;
+
     /** The requests to the AI provider. */
     public int $requests = 0;
 

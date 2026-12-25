@@ -15,6 +15,7 @@ use Modules\Ai\Exceptions\AiProviderTimeoutException;
 use Modules\Ai\Exceptions\AiProviderUnavailableException;
 use Modules\Ai\Exceptions\EmbeddingInputTooLargeException;
 use Modules\Ai\Exceptions\ModelPriceUnknownException;
+use Modules\Ai\Listeners\LogEmbeddingRequests;
 use Modules\Ai\Support\EmbeddingLimits;
 use Modules\Ai\Support\Pricing;
 use UnexpectedValueException;
@@ -26,8 +27,9 @@ use UnexpectedValueException;
  * - The provider is ai.default_for_embeddings, and the model and the dimensions are in its configuration. The
  *   call names the three. It gives no list of providers: a vector of a second provider has no meaning next to
  *   the vectors of the first, so a failover is not permitted.
- * - The purpose sets the input type, the timeout, and the cache (EmbeddingPurpose). A query that is in the cache makes
- *   no request: its result has 0 tokens and a cost of 0, and no log line.
+ * - The purpose sets the input type, the timeout, and the lifetime in the cache (EmbeddingPurpose). Only the
+ *   texts that are not in the cache go to the provider, and `sent` is their count. With each text in the cache, there
+ *   is no request: the result has 0 tokens and a cost of 0, and no log line.
  * - An empty list and an empty text are refused before the request. A model with no price is refused before the
  *   request too: each request of Oktopus has a cost.
  * - A text or a request above a limit of the model is refused before the request (EmbeddingLimits). The provider
@@ -43,7 +45,7 @@ class EmbedTexts
     use AsFake,
         AsObject;
 
-    public function __construct(private readonly Pricing $pricing) {}
+    public function __construct(private readonly Pricing $pricing, private readonly LogEmbeddingRequests $requests) {}
 
     /**
      * @param  list<string>  $texts
@@ -71,7 +73,9 @@ class EmbedTexts
             ->dimensions($dimensions)
             ->timeout($purpose->timeoutSeconds())
             ->withProviderOptions($purpose->providerOptions())
-            ->cache($purpose->isCached() ? (int) config('ai.caching.embeddings.query_seconds') : 0);
+            ->cache($purpose->cacheSeconds());
+
+        $sentBefore = $this->requests->texts;
 
         try {
             $response = $request->generate($provider, $model);
@@ -88,6 +92,7 @@ class EmbedTexts
             'vectors' => $vectors,
             'model' => $model,
             'dimensions' => $dimensions,
+            'sent' => $this->requests->texts - $sentBefore,
             'tokens' => $response->usage->inputTokens,
             'cost_usd' => $this->pricing->embeddingCost($model, $response->usage->inputTokens),
         ]);

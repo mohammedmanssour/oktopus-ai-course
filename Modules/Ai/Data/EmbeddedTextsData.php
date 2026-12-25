@@ -20,6 +20,9 @@ class EmbeddedTextsData
     /** The count of numbers in each vector. */
     public int $dimensions;
 
+    /** The texts that went to the AI provider. Each other text has its vector from the cache. */
+    public int $sent;
+
     /** The input tokens that the AI provider counted for the request. An embedding model has no output tokens. */
     public int $tokens;
 

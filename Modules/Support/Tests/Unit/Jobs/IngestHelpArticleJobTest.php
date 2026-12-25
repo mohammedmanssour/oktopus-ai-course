@@ -136,7 +136,7 @@ class IngestHelpArticleJobTest extends TestCase
             (new IngestHelpArticleJob($article->id))->failed($exception);
         }
 
-        $log->shouldHaveReceived('warning', ['The ingestion of a help article failed on the queue. The article has no current chunks.', [
+        $log->shouldHaveReceived('warning', ['The ingestion of a help article failed on the queue. The search still reads its old chunks, if it has some.', [
             'help_article_id' => $article->id,
             'slug' => 'refund-policy',
             'exception' => AiProviderUnavailableException::class,

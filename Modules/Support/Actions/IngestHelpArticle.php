@@ -2,10 +2,10 @@
 
 namespace Modules\Support\Actions;
 
+use Illuminate\Support\Facades\DB;
 use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
 use Modules\Ai\Actions\EmbedTexts;
-use Modules\Ai\Data\EmbeddedTextsData;
 use Modules\Ai\Enums\EmbeddingPurpose;
 use Modules\Ai\Exceptions\AiProviderTimeoutException;
 use Modules\Ai\Exceptions\AiProviderUnavailableException;
@@ -19,25 +19,20 @@ use Modules\Support\Models\HelpArticle;
 use Modules\Support\Models\HelpArticleChunk;
 
 /**
- * The ingestion of one help article (ADR 0037): the path from the row of the article to the rows that a search can
- * find. It has five stages:
+ * The ingestion of one help article (ADR 0037 and ADR 0040): the path from the row of the article to the rows that a
+ * search can find. It has three parts:
  *
- * 1. Load: the title, the audience, the body, and the content hash of the row that the import wrote.
- * 2. Clean: CleanText removes what is not content.
- * 3. Chunk: the Chunker of the container divides the text into chunks.
- * 4. Embed: EmbedTexts makes one vector for each chunk, with the purpose Document. The text of a vector is the
- *    context header and the content (ChunkData::textToEmbed(), ADR 0039). The chunks of one article go in one request,
- *    when they are below the limits of a request (EmbeddingLimits).
- * 5. Store: one row for each chunk in `help_article_chunks`, with its vector, the model, the audience of the
- *    article, the content hash that stage 1 read, its section, and the version of the chunker.
+ * 1. Plan: load the article, clean its text, divide it into chunks, and hash the text of each vector
+ *    (ChunkData::textToEmbed()). It writes nothing.
+ * 2. Embed: a chunk whose hash is in a stored row of the article takes the vector of that row. EmbedTexts makes the
+ *    other vectors, and reads the ones that it made before from its cache. So only new text costs money, and a retry
+ *    after a failed write costs nothing.
+ * 3. Replace: one transaction deletes the rows of the article and inserts the new ones. A search reads the complete old
+ *    set or the complete new set. The request to the provider is before the transaction, so no lock waits for it.
  *
- * Each vector exists before the first write. So an error of the AI provider writes nothing, and the chunks that the
- * article had before stay as they were.
- *
- * The store stage writes each chunk by its article and its position: the row at a position gets the new chunk, and
- * a position with no row gets a new row. It writes only when the content hash of the article is still the hash of
- * stage 1. An article that the import changed or deleted during the request gets nothing: the ingestion of the new
- * text writes its chunks.
+ * The transaction locks the article, and compares its content hash with the hash that part 1 read. An article that the
+ * import changed or deleted during the request gets nothing: the ingestion of the new text writes its chunks. While an
+ * article waits for its new chunks, the search answers from the old ones, and support:articles:status names it.
  */
 class IngestHelpArticle
 {
@@ -52,51 +47,101 @@ class IngestHelpArticle
      */
     public function handle(HelpArticle $article): IngestedHelpArticleData
     {
-        $hash = $article->content_hash;
         $chunks = $this->chunker->chunk(CleanText::clean($article->body));
+        $texts = [];
+
+        foreach ($chunks as $chunk) {
+            $text = $chunk->textToEmbed($article->title);
+            $texts[self::hash($text)] = $text;
+        }
+
         $result = IngestedHelpArticleData::fromArray(['slug' => $article->slug, 'chunks' => count($chunks)]);
-
-        $texts = array_map(fn (ChunkData $chunk): string => $chunk->textToEmbed($article->title), $chunks);
-        $vectors = [];
-        $model = EmbedTexts::model();
-
-        foreach (EmbeddingLimits::fromConfig()->requests($texts) as $request) {
-            $embedded = EmbedTexts::make()->handle($request, EmbeddingPurpose::Document);
-            $vectors = [...$vectors, ...$embedded->vectors];
-            $model = $embedded->model;
-            $this->count($result, $embedded);
-        }
-
-        if (! HelpArticle::query()->whereKey($article->id)->where('content_hash', $hash)->exists()) {
-            return $result;
-        }
-
-        foreach ($chunks as $index => $chunk) {
-            HelpArticleChunk::query()->updateOrCreate(
-                ['help_article_id' => $article->id, 'position' => $chunk->position],
-                [
-                    'content' => $chunk->content,
-                    'audience' => $article->audience,
-                    'embedding' => $vectors[$index],
-                    'embedding_model' => $model,
-                    'article_hash' => $hash,
-                    'heading' => $chunk->heading,
-                    'anchor' => $chunk->anchor,
-                    'section_position' => $chunk->section_position,
-                    'chunker' => ChunkerVersion::of($this->chunker),
-                ],
-            );
-        }
-
-        $result->written = true;
+        $vectors = $this->vectors($article, $texts, $result);
+        $result->written = $this->replace($article, $chunks, $vectors);
 
         return $result;
     }
 
-    private function count(IngestedHelpArticleData $result, EmbeddedTextsData $embedded): void
+    /**
+     * The hash of a text that the embedding model gets. The model is a column of its own.
+     */
+    public static function hash(string $text): string
     {
-        $result->requests++;
-        $result->tokens += $embedded->tokens;
-        $result->cost_usd += $embedded->cost_usd;
+        return hash('sha256', $text);
+    }
+
+    /**
+     * The vector of each text, by the hash of the text.
+     *
+     * @param  array<string, string>  $texts  by hash
+     * @return array<string, list<float>>
+     */
+    private function vectors(HelpArticle $article, array $texts, IngestedHelpArticleData $result): array
+    {
+        $vectors = $article->chunks()
+            ->where('embedding_model', EmbedTexts::model())
+            ->whereIn('text_hash', array_keys($texts))
+            ->get()
+            ->mapWithKeys(fn (HelpArticleChunk $chunk): array => [(string) $chunk->text_hash => $chunk->embedding])
+            ->all();
+        $result->kept = count($vectors);
+        $new = array_diff_key($texts, $vectors);
+
+        if ($new === []) {
+            return $vectors;
+        }
+
+        $made = [];
+
+        foreach (EmbeddingLimits::fromConfig()->requests(array_values($new)) as $request) {
+            $embedded = EmbedTexts::make()->handle($request, EmbeddingPurpose::Document);
+            $made = [...$made, ...$embedded->vectors];
+            $result->embedded += $embedded->sent;
+            $result->requests += $embedded->sent > 0 ? 1 : 0;
+            $result->tokens += $embedded->tokens;
+            $result->cost_usd += $embedded->cost_usd;
+        }
+
+        return [...$vectors, ...array_combine(array_keys($new), $made)];
+    }
+
+    /**
+     * Deletes the chunks of the article and inserts the new ones, in one transaction. False when the article is not the
+     * text that the chunks came from: then it writes nothing.
+     *
+     * @param  list<ChunkData>  $chunks
+     * @param  array<string, list<float>>  $vectors  by the hash of the text
+     */
+    private function replace(HelpArticle $article, array $chunks, array $vectors): bool
+    {
+        return DB::transaction(function () use ($article, $chunks, $vectors): bool {
+            $current = HelpArticle::query()->whereKey($article->id)->lockForUpdate()->value('content_hash');
+
+            if ($current !== $article->content_hash) {
+                return false;
+            }
+
+            $article->chunks()->delete();
+
+            foreach ($chunks as $chunk) {
+                $hash = self::hash($chunk->textToEmbed($article->title));
+
+                $article->chunks()->create([
+                    'position' => $chunk->position,
+                    'content' => $chunk->content,
+                    'audience' => $article->audience,
+                    'embedding' => $vectors[$hash],
+                    'embedding_model' => EmbedTexts::model(),
+                    'article_hash' => $article->content_hash,
+                    'text_hash' => $hash,
+                    'heading' => $chunk->heading,
+                    'anchor' => $chunk->anchor,
+                    'section_position' => $chunk->section_position,
+                    'chunker' => ChunkerVersion::of($this->chunker),
+                ]);
+            }
+
+            return true;
+        });
     }
 }

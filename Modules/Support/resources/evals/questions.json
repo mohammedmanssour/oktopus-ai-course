@@ -569,14 +569,6 @@
             "note": "One sentence of how-a-tariff-makes-a-fare: Oktopus adds no fee for a busy time, for the airport, or for a cancellation. The passage is the sentence with the rule."
         },
         {
-            "id": "long-tariff-platform-fee-rider",
-            "source": "edge",
-            "group": "long",
-            "input": {"channel": "user-app", "question": "Is the 20% platform fee added on top of my fare?"},
-            "expected": {"articles": ["how-a-tariff-makes-a-fare"], "passage": ["In Dubai it is 20%.", "It is not added to your fare."]},
-            "note": "The last section but one of how-a-tariff-makes-a-fare: the platform fee is not added to the fare of the rider. The question of a driver about the fee is platform-fee, in the group answered. The passage is the fee, and the rule for the rider."
-        },
-        {
             "id": "long-apply-pdf-licence",
             "source": "edge",
             "group": "long",
@@ -703,6 +695,14 @@
             "input": {"channel": "user-app", "question": "How do I give my driver a rating?"},
             "expected": {"articles": []},
             "note": "Oktopus has no rating of a driver, and no article names one."
+        },
+        {
+            "id": "none-platform-fee-rider",
+            "source": "edge",
+            "group": "none",
+            "input": {"channel": "user-app", "question": "Is the 20% platform fee added on top of my fare?"},
+            "expected": {"articles": []},
+            "note": "how-a-tariff-makes-a-fare had a section about the platform fee until Module 12, Lesson 4, and this question was in the group long. No article that a rider can read has the fee now. The article of the driver has it: see platform-fee, in the group answered."
         },
         {
             "id": "none-driver-payout",

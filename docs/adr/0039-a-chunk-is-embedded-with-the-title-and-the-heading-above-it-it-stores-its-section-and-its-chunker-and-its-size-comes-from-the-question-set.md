@@ -44,3 +44,7 @@ The eval `answers`: 16 of 20, and 5 of 5 for the group `long`. The eval `assista
 - An app must give each heading of the body the anchor `Str::slug()` of the heading. A test holds that no article has two sections with one anchor.
 - `hit_at_1` is still 3 questions below the fixed size. Module 15 adds a keyword search and a reranker for the rank.
 - `context.max_tokens` stays 2,500, so the context limit of a conversation does not change. The largest block of the question set has 1,286 tokens.
+
+## Note (ADR 0040)
+
+Since Module 12, Lesson 4, `HelpArticleChunk::searchable()` has no condition on the chunker. An ingestion deletes the old chunks of its article, so the condition is not necessary, and the search is not empty after a change of a setting. `support:articles:status` still names each article whose chunks came from an old setting. A change of the context header changes the text hash of each chunk, and it still needs `support:articles:ingest --all`.

@@ -31,6 +31,7 @@ class HelpArticleChunkFactory extends Factory
             'embedding' => self::firstAxis(),
             'embedding_model' => EmbedTexts::model(),
             'article_hash' => fn (array $attributes): string => self::articleOf($attributes)->content_hash,
+            'text_hash' => fn (array $attributes): string => hash('sha256', $attributes['help_article_id'].' '.$attributes['position']),
             'chunker' => ChunkerVersion::current(),
         ];
     }

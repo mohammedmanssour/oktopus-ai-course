@@ -2,7 +2,10 @@
 
 namespace Modules\Support\Tests\Unit\Actions;
 
+use ArrayObject;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Laravel\Ai\Embeddings;
 use Laravel\Ai\Exceptions\ProviderOverloadedException;
 use Laravel\Ai\Prompts\EmbeddingsPrompt;
@@ -17,6 +20,7 @@ use Modules\Support\HelpArticles\MarkdownChunker;
 use Modules\Support\Models\HelpArticle;
 use Modules\Support\Models\HelpArticleChunk;
 use PHPUnit\Framework\Attributes\Test;
+use RuntimeException;
 use Tests\TestCase;
 
 /**
@@ -35,6 +39,8 @@ class IngestHelpArticleTest extends TestCase
 
     /** The context header of each chunk: the chunker of setUp() reads no heading, so it is the title of the factory. */
     private const string HEADER = "Pay for an unpaid trip\n\n";
+
+    private bool $workerStops = true;
 
     protected function setUp(): void
     {
@@ -102,15 +108,136 @@ class IngestHelpArticleTest extends TestCase
     }
 
     #[Test]
-    public function a_second_ingestion_of_the_same_text_keeps_one_row_for_each_position(): void
+    public function a_second_ingestion_of_the_same_text_keeps_each_vector_and_makes_no_request(): void
     {
         $article = HelpArticle::factory()->create(['body' => self::BODY]);
 
-        IngestHelpArticle::make()->handle($article);
-        $ids = $article->chunks()->pluck('id')->all();
+        $first = IngestHelpArticle::make()->handle($article);
+        $vectors = $article->chunks()->get()->pluck('embedding')->all();
+        Cache::flush();
+        Embeddings::fake()->preventStrayEmbeddings();
+        $second = IngestHelpArticle::make()->handle($article);
+
+        $this->assertSame([0, 3, 1], [$first->kept, $first->embedded, $first->requests]);
+        $this->assertSame([3, 0, 0, true], [$second->kept, $second->embedded, $second->requests, $second->written]);
+        $this->assertSame([0, 1, 2], $article->chunks()->pluck('position')->all());
+        $this->assertEquals($vectors, $article->chunks()->get()->pluck('embedding')->all());
+        $this->assertSame($article->chunks()->firstOrFail()->text_hash, IngestHelpArticle::hash(self::HEADER.self::CHUNKS[0]));
+    }
+
+    #[Test]
+    public function an_article_that_gets_shorter_leaves_no_old_chunk(): void
+    {
+        [$article] = $this->ingestedArticleWithTwoSections();
+
+        $this->changeBody($article, 'You can cancel it.');
         IngestHelpArticle::make()->handle($article);
 
-        $this->assertSame($ids, $article->chunks()->pluck('id')->all());
+        $this->assertSame(['You can cancel it.'], $article->chunks()->pluck('content')->all());
+    }
+
+    #[Test]
+    public function only_the_changed_section_goes_to_the_provider(): void
+    {
+        [$article, $requests] = $this->ingestedArticleWithTwoSections();
+        Cache::flush();
+
+        $this->changeBody($article, "You can cancel it.\n\n## The cost\n\nIt is free.");
+        $result = IngestHelpArticle::make()->handle($article);
+
+        $this->assertSame([1, 1], [$result->kept, $result->embedded]);
+        $this->assertSame(["Cancel a trip > The cost\n\n## The cost\n\nIt is free."], $requests[1]);
+        $this->assertSame([$article->content_hash], $article->chunks()->pluck('article_hash')->unique()->all());
+    }
+
+    #[Test]
+    public function a_vector_of_a_different_model_is_not_kept(): void
+    {
+        [$article, $requests] = $this->ingestedArticleWithTwoSections();
+        Cache::flush();
+        $article->chunks()->update(['embedding_model' => 'voyage-3.5']);
+
+        $result = IngestHelpArticle::make()->handle($article);
+
+        $this->assertSame([0, 2], [$result->kept, $result->embedded]);
+        $this->assertSame(['voyage-4'], $article->chunks()->pluck('embedding_model')->unique()->all());
+    }
+
+    #[Test]
+    public function a_changed_audience_makes_no_request_and_each_chunk_gets_it(): void
+    {
+        [$article, $requests] = $this->ingestedArticleWithTwoSections();
+
+        $article->update(['audience' => HelpArticleAudience::Admin, 'content_hash' => HelpArticleFile::hash($article->title, HelpArticleAudience::Admin, $article->body)]);
+        IngestHelpArticle::make()->handle($article);
+
+        $this->assertCount(1, $requests);
+        $this->assertSame([HelpArticleAudience::Admin, HelpArticleAudience::Admin], $article->chunks()->get()->pluck('audience')->all());
+    }
+
+    #[Test]
+    public function an_error_during_the_write_keeps_the_complete_old_set_and_the_next_try_makes_no_request(): void
+    {
+        [$article, $requests] = $this->ingestedArticleWithTwoSections();
+        $old = $article->chunks()->pluck('content')->all();
+        $this->changeBody($article, "You can always cancel it.\n\n## The cost\n\nIt is free.");
+        HelpArticleChunk::creating(function (HelpArticleChunk $chunk): void {
+            if ($this->workerStops && $chunk->position === 1) {
+                throw new RuntimeException('The worker stopped.');
+            }
+        });
+
+        try {
+            IngestHelpArticle::make()->handle($article);
+            $this->fail('The write did not stop.');
+        } catch (RuntimeException $exception) {
+            $this->assertSame('The worker stopped.', $exception->getMessage());
+        }
+
+        $this->assertSame($old, $article->chunks()->pluck('content')->all());
+        $this->assertCount(2, $requests);
+
+        $this->workerStops = false;
+        $result = IngestHelpArticle::make()->handle($article);
+
+        $this->assertCount(2, $requests);
+        $this->assertSame([0, 0, 0, true], [$result->kept, $result->embedded, $result->requests, $result->written]);
+        $this->assertSame(['You can always cancel it.', "## The cost\n\nIt is free."], $article->chunks()->pluck('content')->all());
+    }
+
+    #[Test]
+    public function the_request_to_the_provider_is_not_in_the_transaction(): void
+    {
+        $outside = DB::transactionLevel();
+        $level = null;
+        Embeddings::fake(function (EmbeddingsPrompt $prompt) use (&$level): array {
+            $level = DB::transactionLevel();
+
+            return array_map(fn (): array => FakeVectors::vector([1, 0]), $prompt->inputs);
+        });
+
+        IngestHelpArticle::make()->handle(HelpArticle::factory()->create(['body' => self::BODY]));
+
+        $this->assertSame($outside, $level);
+    }
+
+    #[Test]
+    public function two_ingestions_of_one_article_at_the_same_time_give_one_set(): void
+    {
+        $article = HelpArticle::factory()->create(['body' => self::BODY]);
+        $isFirst = true;
+        Embeddings::fake(function (EmbeddingsPrompt $prompt) use ($article, &$isFirst): array {
+            if ($isFirst) {
+                $isFirst = false;
+                IngestHelpArticle::make()->handle($article);
+            }
+
+            return array_map(fn (): array => FakeVectors::vector([1, 0]), $prompt->inputs);
+        });
+
+        IngestHelpArticle::make()->handle($article);
+
+        $this->assertSame(self::CHUNKS, $article->chunks()->pluck('content')->all());
     }
 
     #[Test]
@@ -197,5 +324,31 @@ class IngestHelpArticleTest extends TestCase
 
         $this->assertSame(0, $result->tokens);
         $this->assertSame(0.0, $result->cost_usd);
+    }
+
+    /**
+     * An article with a start and one section, after its first ingestion, and the texts of each request.
+     *
+     * @return array{HelpArticle, ArrayObject<int, list<string>>}
+     */
+    private function ingestedArticleWithTwoSections(): array
+    {
+        $this->app->bind(Chunker::class, fn (): MarkdownChunker => new MarkdownChunker(400));
+        /** @var ArrayObject<int, list<string>> $requests */
+        $requests = new ArrayObject;
+        Embeddings::fake(function (EmbeddingsPrompt $prompt) use ($requests): array {
+            $requests[] = array_map(strval(...), array_values($prompt->inputs));
+
+            return array_map(fn (): array => FakeVectors::vector([1, 0]), $prompt->inputs);
+        });
+        $article = HelpArticle::factory()->create(['title' => 'Cancel a trip', 'body' => "You can cancel it.\n\n## The cost\n\nIt costs nothing."]);
+        IngestHelpArticle::make()->handle($article);
+
+        return [$article, $requests];
+    }
+
+    private function changeBody(HelpArticle $article, string $body): void
+    {
+        $article->update(['body' => $body, 'content_hash' => HelpArticleFile::hash($article->title, $article->audience, $body)]);
     }
 }

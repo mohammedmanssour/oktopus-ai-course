@@ -50,3 +50,7 @@ The first runs, on 2026-12-22:
 ## Note (ADR 0037)
 
 Since Module 12, the vector search reads chunks. `SearchHelpArticleChunks` has the SQL query of this record, with the same three conditions on the table `help_article_chunks`: the audience is a column of the chunk. `SearchHelpArticles` calls it and keeps the best chunk of each article, so the response of the search page has the same form. The minimum similarity is the similarity of a chunk, and it is 0.35 since the measurement of ADR 0037.
+
+## Note (ADR 0040)
+
+Since Module 12, Lesson 4, the vector of a document is cached too, for 30 days (`ai.caching.embeddings.document_seconds`). The input type is a part of the key, so a document and a query with the same text have different keys.

@@ -67,3 +67,7 @@ The runs, on 2026-12-24, with `voyage-4`, 1,024 dimensions, and the question set
 ## Note (ADR 0038)
 
 Since Module 12, Lesson 2, the chunker of the container is `MarkdownChunker`, not `FixedSizeChunker`. It cuts between the blocks of the Markdown, and its chunks have no overlap. Its one setting is `support.articles.chunks.max_tokens`: the settings `size` and `overlap` are gone. `FixedSizeChunker` stays in the code for a comparison. The eval `retrieval` has the field `hit_passage`: one chunk of the block holds the texts that answer the question.
+
+## Note (ADR 0040)
+
+Since Module 12, Lesson 4, the store stage replaces the chunks of an article in one transaction, and a chunk whose text did not change makes no request. The three consequences about old positions, about a job that stops between two rows, and about paying again are corrected.

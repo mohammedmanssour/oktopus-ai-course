@@ -58,15 +58,14 @@ class HelpArticleChunkTest extends TestCase
     }
 
     #[Test]
-    public function only_a_chunk_of_the_current_model_and_the_current_chunker_is_searchable(): void
+    public function only_a_chunk_of_the_current_model_is_searchable_and_a_chunk_of_an_old_chunker_stays_until_it_is_replaced(): void
     {
         $article = HelpArticle::factory()->create();
         HelpArticleChunk::factory()->for($article, 'article')->at(0, 'current')->create();
         HelpArticleChunk::factory()->for($article, 'article')->at(1, 'other model')->create(['embedding_model' => 'voyage-3.5']);
         HelpArticleChunk::factory()->for($article, 'article')->at(2, 'other size')->create(['chunker' => 'chunker=markdown max_tokens=1 min_tokens=0']);
-        HelpArticleChunk::factory()->for($article, 'article')->at(3, 'before the metadata')->create(['chunker' => '']);
 
-        $this->assertSame(['current'], HelpArticleChunk::query()->searchable()->pluck('content')->all());
+        $this->assertSame(['current', 'other size'], HelpArticleChunk::query()->searchable()->orderBy('position')->pluck('content')->all());
     }
 
     #[Test]

@@ -36,6 +36,9 @@ use Throwable;
  *   the rate limit the delay of a retry can be longer than the list of backoff() says.
  * - An article that was deleted before the job ran needs no ingestion: the job ends.
  *
+ * Each try is safe to run again (ADR 0040): the chunks change in one transaction, and a try after a failed write reads
+ * its vectors from the cache.
+ *
  * The record of a failure is the table: an article with no current chunks is in support:articles:status. failed()
  * writes a log line with the article.
  */
@@ -113,7 +116,7 @@ class IngestHelpArticleJob implements ShouldBeUnique, ShouldQueue
 
     public function failed(?Throwable $exception): void
     {
-        Log::warning('The ingestion of a help article failed on the queue. The article has no current chunks.', [
+        Log::warning('The ingestion of a help article failed on the queue. The search still reads its old chunks, if it has some.', [
             'help_article_id' => $this->helpArticleId,
             'slug' => HelpArticle::query()->whereKey($this->helpArticleId)->value('slug'),
             'exception' => $exception === null ? null : $exception::class,
