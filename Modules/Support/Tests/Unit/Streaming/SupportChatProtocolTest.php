@@ -2,8 +2,17 @@
 
 namespace Modules\Support\Tests\Unit\Streaming;
 
+use Generator;
 use Illuminate\Testing\TestResponse;
 use Laravel\Ai\Exceptions\ProviderConnectionException;
+use Laravel\Ai\Responses\Data\Meta;
+use Laravel\Ai\Responses\Data\TextUsage;
+use Laravel\Ai\Responses\StreamableAgentResponse;
+use Laravel\Ai\Streaming\Events\StreamEnd;
+use Laravel\Ai\Streaming\Events\StreamStart;
+use Laravel\Ai\Streaming\Events\TextDelta;
+use Laravel\Ai\Streaming\Events\TextEnd;
+use Laravel\Ai\Streaming\Events\TextStart;
 use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Data\SourceData;
 use Modules\Support\Streaming\SupportChatProtocol;
@@ -105,6 +114,78 @@ class SupportChatProtocolTest extends TestCase
     }
 
     /**
+     * The fake divides a text at its spaces, so the marker arrives in two deltas.
+     */
+    #[Test]
+    public function the_text_has_no_marker_and_each_source_is_a_part_before_the_finish_part(): void
+    {
+        SupportAgent::fake([$this->textResponse("Open the trip.\n\nTap Pay.\n\n[SOURCE: pay-an-unpaid-trip]\n[SOURCE: payment-methods]")]);
+        $protocol = new SupportChatProtocol;
+        $sources = [
+            SourceData::fromArray(['slug' => 'pay-an-unpaid-trip', 'title' => 'Settle an unpaid trip', 'heading' => 'Pay in the app', 'anchor' => 'pay-in-the-app']),
+            SourceData::fromArray(['slug' => 'payment-methods', 'title' => 'Add a card']),
+        ];
+
+        $parts = $this->streamedParts($protocol, fn () => $protocol->finishWith(true, 100, 0.47, false, $sources));
+
+        $this->assertSame("Open the trip.\n\nTap Pay.", implode('', array_column($parts, 'delta')));
+        $this->assertNotContains('', array_column($parts, 'delta'));
+        $this->assertSame(['text-end', 'finish-step', 'source-document', 'source-document', 'finish'], array_column(array_slice($parts, -5), 'type'));
+        $this->assertSame([
+            ['type' => 'source-document', 'sourceId' => 'pay-an-unpaid-trip', 'mediaType' => 'text/markdown', 'title' => 'Settle an unpaid trip', 'providerMetadata' => ['oktopus' => ['section' => ['heading' => 'Pay in the app', 'anchor' => 'pay-in-the-app']]]],
+            ['type' => 'source-document', 'sourceId' => 'payment-methods', 'mediaType' => 'text/markdown', 'title' => 'Add a card'],
+        ], array_slice($parts, -3, 2));
+    }
+
+    #[Test]
+    public function a_refusal_has_no_marker_in_its_text_and_no_source_part(): void
+    {
+        SupportAgent::fake([$this->textResponse("I do not have information about tips.\n\n[NO_ANSWER]")]);
+        $protocol = new SupportChatProtocol;
+
+        $parts = $this->streamedParts($protocol, fn () => $protocol->finishWith(true, 100, 0.47, false, noAnswer: true));
+
+        $this->assertSame('I do not have information about tips.', implode('', array_column($parts, 'delta')));
+        $this->assertNotContains('source-document', array_column($parts, 'type'));
+    }
+
+    /**
+     * The transcript has no text part for a text that had only a marker, so the stream has none.
+     */
+    #[Test]
+    public function a_text_that_has_only_a_marker_gives_no_text_part(): void
+    {
+        SupportAgent::fake([$this->textResponse('[SOURCE: payment-methods]')]);
+
+        $types = array_column($this->streamedParts(new SupportChatProtocol, fn () => null), 'type');
+
+        $this->assertSame(['start', 'start-step', 'finish-step', 'finish'], $types);
+    }
+
+    /**
+     * Each text has its own filter: the text that the first one holds does not go into the second one.
+     */
+    #[Test]
+    public function two_texts_of_one_run_have_two_filters(): void
+    {
+        $run = new StreamableAgentResponse('run-1', function (): Generator {
+            yield new StreamStart('1', 'anthropic', 'claude-sonnet-5-5', 0);
+            yield new TextStart('2', 'text-1', 0);
+            yield new TextDelta('3', 'text-1', "I look at the trip.\n[SOURCE:", 0);
+            yield new TextEnd('4', 'text-1', 0);
+            yield new StreamStart('5', 'anthropic', 'claude-sonnet-5-5', 0);
+            yield new TextStart('6', 'text-2', 0);
+            yield new TextDelta('7', 'text-2', ' paid] is its state.', 0);
+            yield new TextEnd('8', 'text-2', 0);
+            yield new StreamEnd('9', 'stop', new TextUsage, 0);
+        }, new Meta('anthropic', 'claude-sonnet-5-5'));
+
+        $deltas = array_values(array_filter($this->partsOf($run->usingProtocol(new SupportChatProtocol)), fn (array $part): bool => $part['type'] === 'text-delta'));
+
+        $this->assertSame([['text-1', 'I look at the trip.'], ['text-2', ' paid] is its state.']], array_map(fn (array $part): array => [$part['id'], $part['delta']], $deltas));
+    }
+
+    /**
      * Streams one answer of the fake through the protocol, and returns the `finish` part. The callback runs in
      * then(), where StreamQuestion gives the protocol its values.
      *
@@ -112,14 +193,30 @@ class SupportChatProtocolTest extends TestCase
      */
     private function finishPart(SupportChatProtocol $protocol, callable $then): array
     {
-        $response = (new SupportAgent)->stream('Why is my fare higher?')->usingProtocol($protocol)->then($then)->toResponse(request());
+        $finish = array_slice($this->streamedParts($protocol, $then), -1)[0];
 
-        $frames = explode("\n\n", trim(TestResponse::fromBaseResponse($response)->streamedContent()));
-        $finish = json_decode(substr($frames[count($frames) - 2], strlen('data: ')), true);
-
-        $this->assertIsArray($finish);
         $this->assertSame('finish', $finish['type']);
 
         return $finish;
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function streamedParts(SupportChatProtocol $protocol, callable $then): array
+    {
+        return $this->partsOf((new SupportAgent)->stream('Why is my fare higher?')->usingProtocol($protocol)->then($then));
+    }
+
+    /**
+     * Each part of the response, without the last frame `[DONE]`.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function partsOf(StreamableAgentResponse $stream): array
+    {
+        $frames = explode("\n\n", trim(TestResponse::fromBaseResponse($stream->toResponse(request()))->streamedContent()));
+
+        return array_map(fn (string $frame): array => (array) json_decode(substr($frame, strlen('data: ')), true), array_slice($frames, 0, -1));
     }
 }

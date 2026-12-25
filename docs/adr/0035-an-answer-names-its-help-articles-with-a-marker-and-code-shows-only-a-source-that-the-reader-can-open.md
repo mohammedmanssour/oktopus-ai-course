@@ -50,3 +50,7 @@ The runs, on 2026-12-23, with `claude-sonnet-5-5`:
 ## Note (ADR 0041)
 
 Since Module 13, code shows a source only when the reader can open the article and the turn retrieved a chunk of it. A source of a new answer has the section of its nearest chunk. Rule 12 now says that a source is an article that gives a fact of the answer, and that an article that the model read and that does not answer is not a source. A refusal has the marker `[NO_ANSWER]` and no source.
+
+## Note (ADR 0048)
+
+Since Module 14, Lesson 4, the text parts of the stream have no marker, and each source is a `source-document` part before the `finish` part. The two consequences about the marker line in the stream are corrected.

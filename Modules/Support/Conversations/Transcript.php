@@ -21,7 +21,8 @@ use Modules\Users\Enums\Channel;
  * - A user row gives the text of the user: the question between the tags `<support_request>` of the stored prompt
  *   (QuestionPrompt::questionOf()). The task line and `<request_context>` stay in the history.
  * - An assistant row gives the parts of each step in the sequence of the stream: `step-start`, the reasoning, the
- *   text, and one part for each tool call with its input and its output. The SDK has Vercel::toUiMessages(), but it
+ *   text, and one part for each tool call with its input and its output. After the last step, one `source-document`
+ *   part for each source, as in the stream (ADR 0048). The SDK has Vercel::toUiMessages(), but it
  *   puts the text of the turn before each tool call and has no step parts: a loaded turn then looks different.
  * - A tool call with no result is a call of a failed turn: the part has the state `output-error`. A call that waits
  *   for an approval has the state `approval-requested` with its reason (Module 19).
@@ -71,7 +72,10 @@ final class Transcript
                 : [
                     'id' => $row->id,
                     'role' => 'assistant',
-                    'parts' => self::partsOf($steps[$index]),
+                    'parts' => [
+                        ...self::partsOf($steps[$index]),
+                        ...array_map(fn (SourceData $source): array => $source->toPart(), $sources[$index]->sources),
+                    ],
                     'metadata' => [
                         'createdAt' => $createdAt,
                         'status' => (string) $row->status,

@@ -22,10 +22,13 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  * `isAlmostFull`, true above the soft threshold (ContextLimit, ADR 0022). The page warns the user before the
  * conversation is full. And it adds `sources`: the help articles that the answer names and that the user can open,
  * each with its slug, its title, and its section (AnswerSources, ADR 0035), and `noAnswer`: true when the answer
- * is a refusal, so the page can show the way to a support request (ADR 0041). The text parts still have the markers
- * while the model writes them: the stream sends each part before the answer ends. Module 14 streams an answer with
- * its sources. StreamQuestion gives the values when the run ends, before the protocol writes the `finish` part. A stream
- * that fails has no `finish` part.
+ * is a refusal, so the page can show the way to a support request (ADR 0041). StreamQuestion gives the values when the
+ * run ends, before the protocol writes the `finish` part. A stream that fails has no `finish` part.
+ *
+ * The text parts have no marker (ADR 0048). Each text of the stream has its own MarkerFilter, which holds back a text
+ * that can still become a marker. A delta with no text to send makes no part, and a text that had only a marker makes
+ * no part at all, as in the transcript. Before the `finish` part, each source is one `source-document` part: the page
+ * finds it in the parts of the message, live and after a reload. A refusal has none.
  *
  * The `start` part has `messageMetadata` with `conversationId`: the id of the stored conversation, which the server
  * made (ADR 0026). The client sends it with the next message. The `id` that `useChat` sends is not read.
@@ -50,6 +53,15 @@ class SupportChatProtocol extends VercelDataProtocol
 {
     /** @var array{isComplete: bool, tokensLeftToday: int, conversation: array{contextShare: float, isAlmostFull: bool}, sources: list<array{slug: string, title: string, section: ?array{heading: string, anchor: string}}>, noAnswer: bool}|array{} */
     private array $answerMetadata = [];
+
+    /** @var list<SourceData> */
+    private array $sources = [];
+
+    /** @var array<string, MarkerFilter> The filter of each text, by the id of the text. */
+    private array $filters = [];
+
+    /** @var array<string, array<string, mixed>> The `text-start` part of each text that has sent no text yet. */
+    private array $waitingStarts = [];
 
     private ?string $conversationId = null;
 
@@ -79,7 +91,7 @@ class SupportChatProtocol extends VercelDataProtocol
     }
 
     /**
-     * The values of the run for the `finish` part. Call it in then() of the stream.
+     * The values of the run for the `finish` part, and the sources for their own parts. Call it in then() of the stream.
      *
      * @param  float  $contextShare  the share of the context limit that the context uses after the run
      * @param  list<SourceData>  $sources  the sources of the answer
@@ -87,6 +99,7 @@ class SupportChatProtocol extends VercelDataProtocol
      */
     public function finishWith(bool $isComplete, int $tokensLeftToday, float $contextShare, bool $isAlmostFull, array $sources = [], bool $noAnswer = false): void
     {
+        $this->sources = $sources;
         $this->answerMetadata = [
             'isComplete' => $isComplete,
             'tokensLeftToday' => $tokensLeftToday,
@@ -162,7 +175,15 @@ class SupportChatProtocol extends VercelDataProtocol
     protected function parts(StreamableAgentResponse $response): Generator
     {
         try {
-            yield from parent::parts($response);
+            foreach (parent::parts($response) as $part) {
+                if ($part['type'] === 'finish') {
+                    foreach ($this->sources as $source) {
+                        yield $source->toPart();
+                    }
+                }
+
+                yield $part;
+            }
         } finally {
             foreach ($this->endCallbacks as $callback) {
                 $callback();
@@ -179,7 +200,45 @@ class SupportChatProtocol extends VercelDataProtocol
             $part['messageMetadata'] = ['conversationId' => $this->conversationId];
         }
 
-        yield from parent::yieldPart($part);
+        yield from match ($part['type']) {
+            'text-start', 'text-delta', 'text-end' => $this->textParts($part),
+            default => parent::yieldPart($part),
+        };
+    }
+
+    /**
+     * The parts of a text without the markers. The `text-start` part waits for the first text, so a text that has only
+     * a marker gives no part.
+     *
+     * @param  array<string, mixed>  $part
+     */
+    private function textParts(array $part): Generator
+    {
+        $id = $part['id'];
+
+        if ($part['type'] === 'text-start') {
+            $this->filters[$id] = new MarkerFilter;
+            $this->waitingStarts[$id] = $part;
+
+            return;
+        }
+
+        if ($part['type'] === 'text-delta') {
+            $part['delta'] = $this->filters[$id]->push($part['delta']);
+
+            if ($part['delta'] === '') {
+                return;
+            }
+
+            if (isset($this->waitingStarts[$id])) {
+                yield from parent::yieldPart($this->waitingStarts[$id]);
+                unset($this->waitingStarts[$id]);
+            }
+        }
+
+        if (! isset($this->waitingStarts[$id])) {
+            yield from parent::yieldPart($part);
+        }
     }
 
     /**

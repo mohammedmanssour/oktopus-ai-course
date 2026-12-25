@@ -361,7 +361,7 @@ The most chunks, and the most estimated tokens of chunks, that the model gets in
 _Avoid_: Token budget (the tokens of one user in one day), context limit (the input tokens of one step), context budget
 
 **Source** (of an answer):
-The help article that gives a rule of an answer. The model names it with a marker on the last line of the answer, `[SOURCE: slug]`. Code removes the marker, and it shows the article only when the reader can open it in the app of the request and the article has a chunk among the chunks of the turn. A source of a new answer has the section of the nearest chunk of its article in the turn. A source proves that the model got the article for this answer. It does not prove that the answer agrees with the article.
+The help article that gives a rule of an answer. The model names it with a marker on the last line of the answer, `[SOURCE: slug]`. Code removes the marker, and it shows the article only when the reader can open it in the app of the request and the article has a chunk among the chunks of the turn. The stream has no marker, and it sends each source as one part after the text. A source of a new answer has the section of the nearest chunk of its article in the turn. A source proves that the model got the article for this answer. It does not prove that the answer agrees with the article.
 _Avoid_: Citation, reference, link (for this meaning)
 
 **Grounded answer**:
