@@ -44,6 +44,24 @@ class EvalCommandGroupsTest extends TestCase
     }
 
     #[Test]
+    public function an_eval_with_metrics_prints_them_for_the_run_and_for_each_group_that_has_them(): void
+    {
+        $this->runEval()
+            ->expectsOutputToContain('  first: 2 cases. Passed: 1/2 (50.0%). letter: 1/2 (50.0%). recall_at_5: 1/2 (50.0%). mrr: 0.550.')
+            ->expectsOutputToContain('recall_at_5: 1/2 (50.0%). mrr: 0.550.')
+            ->doesntExpectOutputToContain('letter: 3/3 (100.0%). recall_at_5')
+            ->assertSuccessful();
+    }
+
+    #[Test]
+    public function a_group_with_no_metric_has_no_line_of_the_metrics(): void
+    {
+        $this->runEval(['--group' => 'second'])
+            ->doesntExpectOutputToContain('recall_at_5')
+            ->assertSuccessful();
+    }
+
+    #[Test]
     public function the_group_option_runs_the_cases_of_one_group_only(): void
     {
         $this->runEval(['--group' => 'second'])

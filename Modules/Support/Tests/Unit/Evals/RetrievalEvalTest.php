@@ -11,6 +11,7 @@ use Modules\Ai\Enums\ModelKind;
 use Modules\Ai\Evals\CaseResult;
 use Modules\Ai\Evals\EvalCase;
 use Modules\Ai\Evals\EvalRunner;
+use Modules\Ai\Evals\Metric;
 use Modules\Ai\Exceptions\AiProviderTimeoutException;
 use Modules\Ai\Exceptions\DatasetNotValidException;
 use Modules\Ai\Tests\Support\FakeVectors;
@@ -122,6 +123,51 @@ class RetrievalEvalTest extends TestCase
         $this->assertTrue($result->score('hit_at_1')?->passed);
         $this->assertFalse($result->score('hit_passage')?->passed);
         $this->assertSame(['`expired_card`', 'Add your new card.'], $result->score('hit_passage')->output);
+    }
+
+    /**
+     * The nearest chunk belongs to the accepted article, so hit_at_1 passes. The passage is in the chunk at rank 3, and the
+     * block has two chunks.
+     */
+    #[Test]
+    public function the_rank_of_the_passage_is_its_place_in_the_search_also_behind_a_chunk_of_its_article_and_outside_the_block(): void
+    {
+        config(['support.articles.context.limit' => 2]);
+        $article = $this->article('apply-to-drive', [1, 0.1], attributes: ['body' => 'You keep one account.']);
+        $this->article('request-a-trip', [1, 0.2]);
+        HelpArticleChunk::factory()->for($article, 'article')->at(1, 'Oktopus gives no fixed time for the review.')->withVector(FakeVectors::vector([1, 0.3]))->create();
+
+        $result = $this->runCase($this->case(['apply-to-drive'], passage: ['no fixed time for the review']));
+
+        $this->assertTrue($result->score('hit_at_1')?->passed);
+        $this->assertFalse($result->score('hit_passage')?->passed);
+        $this->assertSame(1, $result->output->value['rank'] ?? null);
+        $this->assertSame(3, $result->output->value['passage_rank'] ?? null);
+    }
+
+    #[Test]
+    public function a_passage_below_the_minimum_similarity_has_no_rank_and_a_case_with_no_passage_does_not_store_one(): void
+    {
+        $this->article('a-refused-payment', [0.2, 1], attributes: ['body' => 'Add your new card.']);
+
+        $below = $this->runCase($this->case(['a-refused-payment'], passage: ['Add your new card.']))->output->value ?? [];
+        $without = $this->runCase($this->case(['a-refused-payment']))->output->value ?? [];
+
+        $this->assertArrayHasKey('passage_rank', $below);
+        $this->assertNull($below['passage_rank']);
+        $this->assertArrayNotHasKey('passage_rank', $without);
+    }
+
+    #[Test]
+    public function the_metrics_count_each_case_with_a_passage_and_leave_out_an_error_and_a_case_with_none(): void
+    {
+        $metrics = (new RetrievalEval)->metrics([['passage_rank' => 1], ['passage_rank' => 10], ['passage_rank' => null], ['rank' => 1], null]);
+
+        $this->assertSame(
+            ['recall_at_5' => '1/3 (33.3%)', 'recall_at_10' => '2/3 (66.7%)', 'recall_at_20' => '2/3 (66.7%)', 'mrr' => '0.367'],
+            array_combine(array_map(fn (Metric $metric): string => $metric->name, $metrics), array_map(fn (Metric $metric): string => $metric->text(), $metrics)),
+        );
+        $this->assertSame(['-', '-', '-', '-'], array_map(fn (Metric $metric): string => $metric->text(), (new RetrievalEval)->metrics([])));
     }
 
     #[Test]
@@ -410,6 +456,9 @@ class RetrievalEvalTest extends TestCase
 
         $this->assertTrue($this->runCase($this->followUp('Thank you.', []))->passed());
         $this->assertFalse($this->runCase($this->followUp('And how?', ['pay-an-unpaid-trip']))->passed());
+
+        $withPassage = new EvalCase('follow-up', 'edge', ['channel' => 'user-app', 'question' => 'And how?', 'history' => [['question' => 'Is my trip unpaid?', 'answer' => 'Yes.']]], ['articles' => ['pay-an-unpaid-trip'], 'passage' => ['a']], 'A note.', 'follow_up');
+        $this->assertNull($this->runCase($withPassage)->output->value['passage_rank'] ?? null);
     }
 
     #[Test]

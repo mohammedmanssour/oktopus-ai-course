@@ -95,13 +95,21 @@ final class RunReport
     }
 
     /**
+     * "recall_at_5: 58/61 (95.1%). recall_at_10: 60/61 (98.4%). mrr: 0.833." Empty for an eval with no metrics.
+     */
+    public function metrics(AgentEval $eval, RunSummary $summary): string
+    {
+        return $this->metricsLine($this->metricsOf($eval, $summary));
+    }
+
+    /**
      * One line for each group of the cases of the run, with a heading. A run whose cases have no group has no
-     * line.
+     * line. The metrics of a group come after its fields.
      *
      * @param  Collection<int, EvalCase>  $cases  the cases of the run
      * @return list<string>
      */
-    public function groupScores(RunSummary $summary, Collection $cases): array
+    public function groupScores(AgentEval $eval, RunSummary $summary, Collection $cases): array
     {
         $groups = $cases->filter(fn (EvalCase $case): bool => $case->group !== null)->groupBy('group');
 
@@ -114,7 +122,7 @@ final class RunReport
         foreach ($groups as $group => $groupCases) {
             $scores = $summary->only(array_values($groupCases->pluck('id')->all()));
 
-            $lines[] = $this->groupLine((string) $group, $scores->cases(), $scores->answered(), $scores->passed(), $scores->fieldScores());
+            $lines[] = $this->groupLine((string) $group, $scores->cases(), $scores->answered(), $scores->passed(), $scores->fieldScores(), $this->metricsOf($eval, $scores));
         }
 
         return $lines;
@@ -139,6 +147,18 @@ final class RunReport
             array_values($summary->results->map(fn (CaseResult $result): ?int => $result->output->firstTextMs)->all()),
             array_values($summary->results->map(fn (CaseResult $result): int => $result->durationMs)->all()),
         );
+    }
+
+    /**
+     * The metrics of the cases of a summary. An eval with no metrics has none.
+     *
+     * @return list<Metric>
+     */
+    private function metricsOf(AgentEval $eval, RunSummary $summary): array
+    {
+        return $eval instanceof HasMetrics
+            ? $eval->metrics(array_values($summary->results->map(fn (CaseResult $result): ?array => $result->output->value)->all()))
+            : [];
     }
 
     private function marks(CaseResult $result): string

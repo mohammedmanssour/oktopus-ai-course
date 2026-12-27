@@ -11,17 +11,21 @@ use Modules\Ai\Enums\ModelKind;
 use Modules\Ai\Evals\AgentEval;
 use Modules\Ai\Evals\Dataset;
 use Modules\Ai\Evals\EvalCase;
+use Modules\Ai\Evals\HasMetrics;
+use Modules\Ai\Evals\Metric;
 use Modules\Ai\Evals\Output;
 use Modules\Ai\Evals\Scorers\Equals;
 use Modules\Ai\Evals\Scorers\IncludesOneOf;
 use Modules\Ai\Exceptions\DatasetNotValidException;
 use Modules\Support\Actions\RetrieveHelpArticles;
+use Modules\Support\Actions\SearchHelpArticleChunks;
 use Modules\Support\Actions\SearchHelpArticles;
 use Modules\Support\Actions\WriteSearchQuestion;
 use Modules\Support\Agents\SearchQuestionAgent;
 use Modules\Support\Data\FoundHelpArticleChunkData;
 use Modules\Support\Data\FoundHelpArticleData;
 use Modules\Support\Data\HelpArticleSearchData;
+use Modules\Support\Data\SearchQuestionData;
 use Modules\Support\Enums\HelpArticleAudience;
 use Modules\Support\Enums\RetrievalStatus;
 use Modules\Support\Enums\SearchQuestionMode;
@@ -66,6 +70,14 @@ use Modules\Users\Enums\Channel;
  * and the rank of the first accepted article in it. So a miss shows how far the article was. The last keys of the
  * stored answer are the values that the scorers read.
  *
+ * A case with a passage also stores `passage_rank` (ADR 0049): the position of the first chunk that holds the passage, in
+ * the chunk search with the minimum similarity of the configuration and with no limit of the block. It is null when the
+ * search does not return the chunk. The metrics (metrics()) come from it:
+ *
+ * - `recall_at_5`, `recall_at_10`, and `recall_at_20`: the share of the cases whose passage is in the first chunks. It
+ *   measures a stage that collects candidates.
+ * - `mrr`, the mean reciprocal rank: it measures a stage that orders them.
+ *
  * The version of a run (instructionsVersion) is the version of the settings: the embedding model, the dimensions, the
  * three settings of the block, the name and the settings of the chunker, and the hash of each article with current
  * chunks. A score compares only with a score of the same version: a score of whole articles is not a score of chunks.
@@ -74,10 +86,10 @@ use Modules\Users\Enums\Channel;
  * question of the message as the chat does (WriteSearchQuestion), and stores it. With the mode `written`, each such case
  * makes one request to the small model too. The cost of the run does not count it, and the stored case has its tokens.
  *
- * Each case makes one embedding request at most: the ranking embeds the question, and the retrieval reads the vector
- * from the cache. A repeated run reads each question from the cache and costs nothing.
+ * Each case makes one embedding request at most: the ranking embeds the question, and the two other searches read the
+ * vector from the cache. A repeated run reads each question from the cache and costs nothing.
  */
-final class RetrievalEval implements AgentEval
+final class RetrievalEval implements AgentEval, HasMetrics
 {
     public const string DatasetPath = 'resources/evals/questions.json';
 
@@ -91,10 +103,12 @@ final class RetrievalEval implements AgentEval
      * - `off`: a question that is not about Oktopus. It accepts no article.
      * - `follow_up`: a message with one turn or more before it. Most of them do not name their subject. Some are controls:
      *   a message that names its subject, and a message that needs no article and accepts none.
+     * - `exact`: a question with an exact term: a code, or a message that the app shows. Some have the term with an error,
+     *   or with no mark. Its controls have a term that no article of the app has, and they accept none.
      *
      * @var list<string>
      */
-    public const array Groups = ['answered', 'long', 'none', 'off', 'follow_up'];
+    public const array Groups = ['answered', 'long', 'none', 'off', 'follow_up', 'exact'];
 
     /**
      * The groups whose cases accept no article.
@@ -102,6 +116,13 @@ final class RetrievalEval implements AgentEval
      * @var list<string>
      */
     public const array GroupsWithNoArticle = ['none', 'off'];
+
+    /**
+     * The k of each recall. The block has 8 chunks, and a later stage can read more chunks than the block holds.
+     *
+     * @var list<int>
+     */
+    public const array RecallAt = [5, 10, 20];
 
     public static function name(): string
     {
@@ -111,6 +132,26 @@ final class RetrievalEval implements AgentEval
     public function dataset(): Dataset
     {
         return Dataset::fromFile(module_path('Support', self::DatasetPath));
+    }
+
+    /**
+     * The recall and the mean reciprocal rank of the cases with a passage. A case with no passage is not in them, and a
+     * case whose passage the search did not return is a miss.
+     */
+    public function metrics(array $answers): array
+    {
+        $ranks = [];
+
+        foreach ($answers as $answer) {
+            if ($answer !== null && array_key_exists('passage_rank', $answer)) {
+                $ranks[] = $answer['passage_rank'];
+            }
+        }
+
+        return [
+            ...array_map(fn (int $k): Metric => Metric::recallAt($k, $ranks), self::RecallAt),
+            Metric::meanReciprocalRank($ranks),
+        ];
     }
 
     public function modelKind(): ModelKind
@@ -181,6 +222,7 @@ final class RetrievalEval implements AgentEval
                 'limit' => (int) config('support.articles.search.max_limit'),
                 'min_similarity' => 0.0,
             ]));
+            $passageRank = self::passageRank($case, $channel, $search, $accepted);
         } catch (HelpArticleSearchUnavailableException $exception) {
             return Output::error(sprintf('The search is unavailable (%s).', class_basename($exception->getPrevious() ?? $exception)));
         }
@@ -213,6 +255,7 @@ final class RetrievalEval implements AgentEval
                 'block_tokens' => $block->estimated_tokens,
                 'not_fit' => $block->not_fit,
                 'rank' => $rank,
+                ...$passageRank,
                 'ranking' => self::articles($ranking->articles),
                 ...($history === [] ? [] : ['search_question' => [
                     'text' => $search->text,
@@ -391,6 +434,40 @@ final class RetrievalEval implements AgentEval
         }
 
         return ['hit_passage' => $best];
+    }
+
+    /**
+     * The position of the first chunk that holds the passage, as `passage_rank`, or nothing for a case with no passage.
+     * The search has the minimum similarity of the configuration and the largest limit of a chunk search. So the rank does
+     * not change with the limit of the block, and it is null for a chunk below the minimum. It is also null when no
+     * search is necessary for the message, because the assistant then gets no chunk.
+     *
+     * @param  list<string>  $accepted
+     * @return array{passage_rank?: ?int}
+     *
+     * @throws HelpArticleSearchUnavailableException when the AI provider could not embed the question
+     */
+    private static function passageRank(EvalCase $case, Channel $channel, SearchQuestionData $search, array $accepted): array
+    {
+        $passage = self::passage($case);
+
+        if ($passage === []) {
+            return [];
+        }
+
+        if (! $search->needs_help_articles) {
+            return ['passage_rank' => null];
+        }
+
+        $found = SearchHelpArticleChunks::make()->handle($channel, HelpArticleSearchData::fromArray(['question' => $search->text]));
+
+        foreach ($found->chunks as $index => $chunk) {
+            if (self::passageTexts($case, $accepted, [$chunk]) === ['hit_passage' => $passage]) {
+                return ['passage_rank' => $index + 1];
+            }
+        }
+
+        return ['passage_rank' => null];
     }
 
     /**

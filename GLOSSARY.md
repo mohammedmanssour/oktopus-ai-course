@@ -388,6 +388,18 @@ _Avoid_: Snippet, quote, expected chunk
 The share of the questions of a question set whose block has a chunk of an accepted article. The hit rate at 1 counts only the nearest chunk of the block. The hit rate at k counts each chunk of the block, where k is the most chunks of the block. It is a score of the retrieval only, with no text model.
 _Avoid_: Accuracy, recall (for this meaning)
 
+**Recall** (at k):
+The share of the questions with a passage whose passage is in the first k chunks of the search, before the limit of the block. It measures a stage that collects candidates. It does not say at which position the passage is.
+_Avoid_: Hit rate (it reads the article and the block), coverage, accuracy
+
+**Mean reciprocal rank**:
+The mean of 1 divided by the position of the passage in the search: 1 for the first position, 0.5 for the second, and 0 when the search does not return it. It measures a stage that orders the chunks. The commands print it as `mrr`.
+_Avoid_: Average position, rank score, similarity (a similarity compares two vectors)
+
+**Exact term**:
+A text that a user copies and that must match letter for letter, such as the bank code `insufficient_funds` or a message that the app shows. An amount or a trip id of a user is not an exact term: a tool gives it, and no help article has it.
+_Avoid_: Keyword (for this meaning), literal, token
+
 **Token**:
 The unit in which a model reads and writes text, and in which the AI provider bills: a part of a word. The input tokens are what the model read; the output tokens are what it wrote.
 _Avoid_: Word, character (for the billed unit)

@@ -10,6 +10,7 @@ use Modules\Ai\Evals\CaseResult;
 use Modules\Ai\Evals\EvalCase;
 use Modules\Ai\Evals\EvalRunner;
 use Modules\Ai\Evals\FieldScore;
+use Modules\Ai\Evals\Metric;
 use Modules\Ai\Evals\RunSummary;
 use Modules\Ai\Exceptions\AiProviderTimeoutException;
 use Modules\Ai\Exceptions\AiProviderUnavailableException;
@@ -30,6 +31,9 @@ use Modules\Support\Models\HelpArticleChunk;
  * their articles, and the chunks that did not fit. The limit counts chunks (ADR 0037). The table is where the settings
  * come from: select the values, set them in the configuration, and run ai:eval retrieval to store the score of the
  * selection.
+ *
+ * The columns of the recall and of the mean reciprocal rank (ADR 0049) read the position of the passage in the search,
+ * before the limit of the block. So they change with the minimum similarity and with the chunks, and not with the limit.
  *
  * The columns hit_at_k and empty pull the minimum similarity in two directions. A low minimum puts the correct
  * article in more blocks, and it also puts a near article in the block of a question that no article answers.
@@ -55,7 +59,7 @@ use Modules\Support\Models\HelpArticleChunk;
 #[Description('Measure the retrieval of the help articles on the question set, with each combination of the settings: the hit rate at 1 and at k, the hit rate of the passage, and the size of the block. A question that is not in the cache makes a paid request to the embedding provider, and each chunk size embeds all articles.')]
 class MeasureRetrievalCommand extends Command
 {
-    private const string Row = '%-19s  %8s  %-14s  %5s  %10s  %-15s  %-15s  %-15s  %-15s  %12s  %6s  %8s  %7s';
+    private const string Row = '%-19s  %8s  %-14s  %5s  %10s  %-15s  %-15s  %-15s  %-15s  %12s  %6s  %8s  %7s  %-14s  %-14s  %-14s  %5s';
 
     public function handle(Pricing $pricing, EvalRunner $runner): int
     {
@@ -95,7 +99,7 @@ class MeasureRetrievalCommand extends Command
             $group === null ? '' : sprintf(' of the group %s', $group),
             EmbedTexts::model(),
         ));
-        $this->line(sprintf(self::Row, 'Index', 'In index', 'Min similarity', 'Limit', 'Max tokens', 'hit_at_1', 'hit_at_k', 'hit_passage', 'empty', 'Block tokens', 'Chunks', 'Articles', 'Not fit'));
+        $this->line(sprintf(self::Row, 'Index', 'In index', 'Min similarity', 'Limit', 'Max tokens', 'hit_at_1', 'hit_at_k', 'hit_passage', 'empty', 'Block tokens', 'Chunks', 'Articles', 'Not fit', ...array_map(fn (Metric $metric): string => $metric->name, $eval->metrics([]))));
 
         try {
             foreach ($chunkers as $name => $chunker) {
@@ -121,7 +125,7 @@ class MeasureRetrievalCommand extends Command
                                 return self::FAILURE;
                             }
 
-                            $this->line($this->row($name, $inIndex, $minimum, (int) $limit, (int) $maximum, new RunSummary($eval->scorers(), $results)));
+                            $this->line($this->row($eval, $name, $inIndex, $minimum, (int) $limit, (int) $maximum, new RunSummary($eval->scorers(), $results)));
                         }
                     }
                 }
@@ -149,9 +153,9 @@ class MeasureRetrievalCommand extends Command
 
     /**
      * One line of the table: the index and the count of its chunks, the scores of the four fields, the mean estimated tokens of the block, the mean count
-     * of its chunks and of the articles that they came from, and the sum of the chunks that did not fit.
+     * of its chunks and of the articles that they came from, the sum of the chunks that did not fit, and the metrics.
      */
-    private function row(string $index, int $inIndex, float $minimum, int $limit, int $maximum, RunSummary $summary): string
+    private function row(RetrievalEval $eval, string $index, int $inIndex, float $minimum, int $limit, int $maximum, RunSummary $summary): string
     {
         $scores = $summary->fieldScores()->keyBy('field');
         $blocks = array_map(fn (CaseResult $result): array => $result->output->value ?? [], $summary->results->all());
@@ -172,6 +176,7 @@ class MeasureRetrievalCommand extends Command
             number_format(array_sum(array_map(fn (array $block): int => count($block['block'] ?? []), $blocks)) / $count, 1),
             number_format(array_sum(array_map(fn (array $block): int => count(array_unique(array_column($block['block'] ?? [], 'slug'))), $blocks)) / $count, 1),
             array_sum(array_map(fn (array $block): int => (int) ($block['not_fit'] ?? 0), $blocks)),
+            ...array_map(fn (Metric $metric): string => $metric->text(), $eval->metrics(array_values($blocks))),
         );
     }
 

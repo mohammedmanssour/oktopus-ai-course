@@ -3,6 +3,7 @@
 namespace Modules\Support\Tests\Feature\Console;
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
 use Illuminate\Testing\PendingCommand;
@@ -79,7 +80,7 @@ class MeasureRetrievalCommandTest extends TestCase
 
         $this->measure(['--min' => '0.20,0.40', '--limit' => '1,3'])
             ->expectsOutputToContain(sprintf('Question set %s: %d cases. Embedding model: voyage-4.', (new RetrievalEval)->dataset()->version, $this->cases))
-            ->expectsOutputToContain(sprintf('%-19s  %8s  %-14s  %5s  %10s  %-15s  %-15s  %-15s  %-15s  %12s  %6s  %8s  %7s', 'Index', 'In index', 'Min similarity', 'Limit', 'Max tokens', 'hit_at_1', 'hit_at_k', 'hit_passage', 'empty', 'Block tokens', 'Chunks', 'Articles', 'Not fit'))
+            ->expectsOutputToContain(sprintf('%-19s  %8s  %-14s  %5s  %10s  %-15s  %-15s  %-15s  %-15s  %12s  %6s  %8s  %7s  %-14s  %-14s  %-14s  %5s', 'Index', 'In index', 'Min similarity', 'Limit', 'Max tokens', 'hit_at_1', 'hit_at_k', 'hit_passage', 'empty', 'Block tokens', 'Chunks', 'Articles', 'Not fit', 'recall_at_5', 'recall_at_10', 'recall_at_20', 'mrr'))
             ->expectsOutputToContain(sprintf('%-14s  %5s  %10s  %-15s  %-15s  %-15s  %-15s', '0.20', 1, '2,500', $all, $all, $passage, $empty))
             ->expectsOutputToContain(sprintf('%-14s  %5s  %10s  %-15s  %-15s  %-15s  %-15s', '0.20', 3, '2,500', $all, $all, $passage, $empty))
             ->expectsOutputToContain(sprintf('%-14s  %5s  %10s  %-15s  %-15s  %-15s  %-15s', '0.40', 1, '2,500', $all, $all, $passage, $empty))
@@ -122,6 +123,28 @@ class MeasureRetrievalCommandTest extends TestCase
         $this->assertSame(SearchHelpArticleChunks::class, SearchHelpArticleChunks::make()::class);
     }
 
+    /**
+     * The article of each question is the only near one here, and the limit of the block is 1. So hit_passage counts the
+     * passages in the first chunk of an article, and the recall also counts the passages in its next chunks.
+     */
+    #[Test]
+    public function the_recall_and_the_mean_reciprocal_rank_do_not_change_with_the_limit_of_the_block(): void
+    {
+        $this->useTheRealArticles();
+        $long = (new RetrievalEval)->dataset()->inGroup('long')->all();
+        $all = sprintf('%1$d/%1$d (100.0%%)', count(array_filter($long, fn ($case): bool => $case->hasExpectedValueFor('passage'))));
+        $pattern = fn (int $limit): string => sprintf('/^markdown 400\/120 .* 0\.30 +%d .* (\S+ \(\S+%%\)) +(\S+ \(\S+%%\)) +(\S+ \(\S+%%\)) +(\d\.\d{3})$/m', $limit);
+
+        Artisan::call('support:articles:measure', ['--min' => '0.30', '--limit' => '1,5', '--chunk-max' => '400', '--chunk-min' => '120', '--group' => 'long']);
+        $output = Artisan::output();
+
+        $this->assertSame(1, preg_match($pattern(1), $output, $one), $output);
+        $this->assertSame(1, preg_match($pattern(5), $output, $five), $output);
+        $this->assertSame(array_slice($one, 1), array_slice($five, 1));
+        $this->assertSame($all, $one[3]);
+        $this->assertLessThan(1.0, (float) $one[4]);
+    }
+
     #[Test]
     public function the_fixed_chunker_is_measured_with_its_first_size(): void
     {
@@ -161,7 +184,7 @@ class MeasureRetrievalCommandTest extends TestCase
             ->assertSuccessful();
 
         $this->measure(['--group' => 'later'])
-            ->expectsOutputToContain('The question set has no group later. The groups: answered, long, none, off, follow_up.')
+            ->expectsOutputToContain('The question set has no group later. The groups: answered, long, none, off, follow_up, exact.')
             ->assertFailed();
     }
 

@@ -5,8 +5,10 @@ namespace Modules\Ai\Tests\Feature\Console;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Testing\PendingCommand;
 use Modules\Ai\Enums\EvalCaseStatus;
+use Modules\Ai\Evals\EvalRegistry;
 use Modules\Ai\Models\EvalCaseResult;
 use Modules\Ai\Models\EvalRun;
+use Modules\Ai\Tests\Support\GroupedEval;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
@@ -92,6 +94,38 @@ class EvalCompareCommandTest extends TestCase
         $this->compare($base, $change)
             ->expectsOutputToContain('The datasets are different versions. A case that is only in one run has a "-" in the other.')
             ->expectsOutputToContain(sprintf(self::Format, 'omar-empty-period', '-', 'ok', '-', '10,000', '-', '-', '2'))
+            ->assertSuccessful();
+    }
+
+    #[Test]
+    public function an_eval_with_metrics_shows_each_metric_of_each_group_in_the_two_runs(): void
+    {
+        $this->app->make(EvalRegistry::class)->register(GroupedEval::class);
+        $base = EvalRun::factory()->create(['eval' => 'grouped']);
+        $change = EvalRun::factory()->create(['eval' => 'grouped']);
+        EvalCaseResult::factory()->for($base, 'run')->create(['case_id' => 'first-1', 'group' => 'first', 'answer' => ['rank' => 1]]);
+        EvalCaseResult::factory()->for($base, 'run')->create(['case_id' => 'second-1', 'group' => 'second', 'answer' => ['letter' => 'c']]);
+        EvalCaseResult::factory()->for($change, 'run')->create(['case_id' => 'first-1', 'group' => 'first', 'answer' => ['rank' => 4]]);
+        EvalCaseResult::factory()->for($change, 'run')->create(['case_id' => 'third-1', 'group' => 'third', 'answer' => ['rank' => 2]]);
+        $format = '%-12s  %-14s  %-16s  %-16s';
+
+        $this->compare($base, $change)
+            ->expectsOutputToContain(sprintf($format, 'Group', 'Metric', "Run {$base->id}", "Run {$change->id}"))
+            ->expectsOutputToContain(sprintf($format, 'first', 'recall_at_5', '1/1 (100.0%)', '1/1 (100.0%)'))
+            ->expectsOutputToContain(sprintf($format, 'first', 'mrr', '1.000', '0.250'))
+            ->expectsOutputToContain(sprintf($format, 'third', 'mrr', '-', '0.500'))
+            ->doesntExpectOutputToContain(sprintf($format, 'second', 'mrr', '-', '-'))
+            ->assertSuccessful();
+    }
+
+    #[Test]
+    public function an_eval_with_no_metrics_has_no_table_of_them(): void
+    {
+        $base = $this->evalRun(passed: 1, scored: 1, inputTokens: 10000);
+        $this->caseOf($base, 'layla-fare-rule', EvalCaseStatus::Passed, 10000, 2);
+
+        $this->compare($base, $base)
+            ->doesntExpectOutputToContain('Metric')
             ->assertSuccessful();
     }
 

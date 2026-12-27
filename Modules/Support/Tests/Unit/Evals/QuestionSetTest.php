@@ -19,7 +19,8 @@ use Tests\TestCase;
  * The question set is a dataset that a person writes, and a wrong label gives a wrong score with no error. So the
  * rules of the set are tests: each accepted article exists and the app of its case can read it, each article has a
  * question, a passage is text of its article that one chunk holds, a question of the source `demo` is a real support request of the demo data, a question of the group
- * `long` is about a long article, and a question of the groups `none` and `off` accepts no article.
+ * `long` is about a long article, a question of the groups `none` and `off` accepts no article, and the term of a question
+ * of the group `exact` is in its article, or in no article for a control.
  */
 class QuestionSetTest extends TestCase
 {
@@ -59,8 +60,8 @@ class QuestionSetTest extends TestCase
                 continue;
             }
 
-            // A control of the group follow_up, such as "Thank you.", accepts no article.
-            if ($case->group === 'follow_up' && $accepted === []) {
+            // A control, such as "Thank you." in the group follow_up, accepts no article.
+            if (in_array($case->group, ['follow_up', 'exact'], true) && $accepted === []) {
                 $this->assertStringStartsWith('control-', $case->id);
 
                 continue;
@@ -98,7 +99,7 @@ class QuestionSetTest extends TestCase
             $withPassage++;
             $accepted = RetrievalEval::accepted($case);
             $this->assertCount(1, $accepted, "{$case->id} has a passage, so it accepts one article.");
-            $body = HelpArticleFile::fromPath(module_path('Support', HelpArticleFile::Directory."/{$accepted[0]}.md"))->body;
+            $body = $this->body($accepted[0]);
 
             foreach ($passage as $text) {
                 $this->assertStringContainsString($text, $body, "{$case->id} has a text that {$accepted[0]} does not hold.");
@@ -168,6 +169,42 @@ class QuestionSetTest extends TestCase
         }
     }
 
+    /**
+     * The exact term of a case is a code (a word with an underscore) or a text between quotation marks. Two cases have a
+     * term with no mark, so code cannot see it. One case has a code with a wrong letter, and no article has that text.
+     */
+    #[Test]
+    public function an_exact_term_is_in_its_accepted_article_and_the_term_of_a_control_is_in_no_article_of_its_app(): void
+    {
+        $audiences = $this->audiences();
+        $withoutTerm = [];
+        $controls = 0;
+
+        foreach ((new RetrievalEval)->dataset()->inGroup('exact')->all() as $case) {
+            if (preg_match('/"([^"]+)"|\b([a-z]+(?:_[a-z]+)+)\b/', RetrievalEval::question($case), $match) !== 1) {
+                $withoutTerm[] = $case->id;
+
+                continue;
+            }
+
+            $term = end($match);
+            $readable = HelpArticleAudience::readableIn(RetrievalEval::channel($case));
+            $withTerm = array_keys(array_filter($audiences, fn (HelpArticleAudience $audience, string $slug): bool => in_array($audience, $readable, true) && str_contains($this->body($slug), $term), ARRAY_FILTER_USE_BOTH));
+
+            if ($case->id === 'exact-wrong-letter') {
+                $this->assertSame([], $withTerm);
+
+                continue;
+            }
+
+            $this->assertSame(RetrievalEval::accepted($case), $withTerm, "{$case->id}: the articles that the app can read with the term {$term} are not the accepted articles.");
+            $controls += $withTerm === [] ? 1 : 0;
+        }
+
+        $this->assertSame(['exact-provider-unavailable', 'exact-code-with-spaces'], $withoutTerm);
+        $this->assertSame(2, $controls);
+    }
+
     #[Test]
     public function a_question_of_the_demo_data_is_the_text_of_a_demo_support_request_in_its_app(): void
     {
@@ -201,6 +238,11 @@ class QuestionSetTest extends TestCase
     private function cases(): array
     {
         return array_values((new RetrievalEval)->dataset()->cases->all());
+    }
+
+    private function body(string $slug): string
+    {
+        return HelpArticleFile::fromPath(module_path('Support', HelpArticleFile::Directory."/{$slug}.md"))->body;
     }
 
     /**

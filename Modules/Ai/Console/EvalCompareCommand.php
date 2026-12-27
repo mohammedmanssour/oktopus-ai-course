@@ -7,6 +7,8 @@ use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 use Illuminate\Support\Collection;
 use Modules\Ai\Enums\EvalCaseStatus;
+use Modules\Ai\Evals\EvalRegistry;
+use Modules\Ai\Evals\HasMetrics;
 use Modules\Ai\Models\EvalCaseResult;
 use Modules\Ai\Models\EvalRun;
 
@@ -20,6 +22,9 @@ use Modules\Ai\Models\EvalRun;
  *
  * A change can also make the same tokens cheaper: with the prompt cache, the input tokens stay, and the cost goes
  * down (ADR 0025). So each run line has its cost and its cache rate, and the verdict gives the change of the cost.
+ *
+ * An eval with metrics (HasMetrics) gets one more table: each metric of each group, in the two runs. The verdict does not
+ * read it. A case can pass in the two runs and have a worse rank, and only this table shows it.
  */
 #[Signature('ai:eval:compare
     {base : The id of the run before the change}
@@ -27,6 +32,11 @@ use Modules\Ai\Models\EvalRun;
 #[Description('Compare two runs of one eval case by case: the status, the input tokens, and the steps. Fails when a case that passed now fails.')]
 class EvalCompareCommand extends Command
 {
+    public function __construct(private readonly EvalRegistry $evals)
+    {
+        parent::__construct();
+    }
+
     /**
      * Execute the console command.
      */
@@ -59,6 +69,7 @@ class EvalCompareCommand extends Command
 
         $this->newLine();
         $this->caseTable($base, $change, $ids, $baseCases, $changeCases);
+        $this->metricTable($base, $change, $baseCases, $changeCases);
 
         $regressions = $ids->filter(fn (string $id): bool => $baseCases->get($id)?->status === EvalCaseStatus::Passed
             && in_array($changeCases->get($id)?->status, [EvalCaseStatus::Failed, EvalCaseStatus::NotValid], true))->values();
@@ -137,6 +148,44 @@ class EvalCompareCommand extends Command
             '',
             '',
         ));
+    }
+
+    /**
+     * One line for each metric of each group, when the eval has metrics. A group with no case for a metric in the two runs
+     * has no line. A run of one group compares with a run of the complete dataset: each line covers one group only.
+     *
+     * @param  Collection<string, EvalCaseResult>  $baseCases
+     * @param  Collection<string, EvalCaseResult>  $changeCases
+     */
+    private function metricTable(EvalRun $base, EvalRun $change, Collection $baseCases, Collection $changeCases): void
+    {
+        $eval = $this->evals->find($base->eval);
+
+        if (! $eval instanceof HasMetrics) {
+            return;
+        }
+
+        $format = '%-12s  %-14s  %-16s  %-16s';
+        $lines = [];
+
+        foreach ($baseCases->concat($changeCases)->map(fn (EvalCaseResult $case): ?string => $case->group)->unique() as $group) {
+            [$before, $after] = array_map(
+                fn (Collection $cases): array => $eval->metrics(array_values($cases->filter(fn (EvalCaseResult $case): bool => $case->group === $group)->map(fn (EvalCaseResult $case): ?array => $case->answer)->all())),
+                [$baseCases, $changeCases],
+            );
+
+            foreach ($before as $index => $metric) {
+                if ($metric->cases + $after[$index]->cases > 0) {
+                    $lines[] = sprintf($format, $group ?? '-', $metric->name, $metric->text(), $after[$index]->text());
+                }
+            }
+        }
+
+        if ($lines !== []) {
+            $this->newLine();
+            $this->line(sprintf($format, 'Group', 'Metric', "Run {$base->id}", "Run {$change->id}"));
+            array_map($this->line(...), $lines);
+        }
     }
 
     /**

@@ -1,7 +1,7 @@
 {
     "cases": [
-        {"id": "first-1", "source": "edge", "group": "first", "input": {"answer": "a", "tokens": 12}, "expected": {"letter": "a"}, "note": "Passes."},
-        {"id": "first-2", "source": "edge", "group": "first", "input": {"answer": "b", "tokens": 8}, "expected": {"letter": "a"}, "note": "Fails."},
+        {"id": "first-1", "source": "edge", "group": "first", "input": {"answer": "a", "tokens": 12, "rank": 1}, "expected": {"letter": "a"}, "note": "Passes."},
+        {"id": "first-2", "source": "edge", "group": "first", "input": {"answer": "b", "tokens": 8, "rank": 10}, "expected": {"letter": "a"}, "note": "Fails."},
         {"id": "second-1", "source": "edge", "group": "second", "input": {"answer": "c", "tokens": 10}, "expected": {"letter": "c"}, "note": "Passes."},
         {"id": "second-2", "source": "edge", "group": "second", "input": {"answer": "d", "tokens": 20}, "expected": {"letter": "d"}, "note": "Passes."},
         {"id": "second-3", "source": "edge", "group": "second", "input": {"answer": "e", "tokens": 50}, "expected": {"letter": "e"}, "note": "Passes."}

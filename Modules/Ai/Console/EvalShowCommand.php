@@ -9,7 +9,10 @@ use Illuminate\Support\Collection;
 use Modules\Ai\Console\Concerns\FormatsScores;
 use Modules\Ai\Enums\EvalCaseStatus;
 use Modules\Ai\Enums\EvalRunStatus;
+use Modules\Ai\Evals\EvalRegistry;
 use Modules\Ai\Evals\FieldScore;
+use Modules\Ai\Evals\HasMetrics;
+use Modules\Ai\Evals\Metric;
 use Modules\Ai\Models\EvalCaseResult;
 use Modules\Ai\Models\EvalRun;
 
@@ -17,6 +20,8 @@ use Modules\Ai\Models\EvalRun;
  * Shows one stored run: what was measured, the scores, the score of each group of cases, and each case that did not
  * pass, with the expected and the actual value of each wrong field. A failed case is the start of the next change of the
  * instructions, and this command is where the team reads it, also weeks after the run.
+ *
+ * The metrics of an eval (HasMetrics) are calculated from the stored answers of the cases.
  */
 #[Signature('ai:eval:show
     {run : The id of the run, as ai:eval and ai:eval:runs print it}')]
@@ -24,6 +29,11 @@ use Modules\Ai\Models\EvalRun;
 class EvalShowCommand extends Command
 {
     use FormatsScores;
+
+    public function __construct(private readonly EvalRegistry $evals)
+    {
+        parent::__construct();
+    }
 
     /**
      * Execute the console command.
@@ -48,6 +58,12 @@ class EvalShowCommand extends Command
         $this->line(sprintf('Instructions: %s. Dataset: %s. Model: %s.', $run->instructions_version, $run->dataset_version, $run->model));
         $this->line($this->countsLine($run->cases, $run->answered, $run->passed, $run->not_valid, $run->errors));
         $this->line($this->fieldScoresLine($run->fieldScores()));
+        $metrics = $this->metricsLine($this->metrics($run, $run->caseResults()->orderBy('id')->get()));
+
+        if ($metrics !== '') {
+            $this->line($metrics);
+        }
+
         $this->groupScores($run);
         $this->line($this->tokensLine($run->input_tokens, $run->output_tokens, $run->duration_ms, $run->cost_usd, $run->cache_read_tokens, $run->cache_write_tokens));
 
@@ -103,8 +119,24 @@ class EvalShowCommand extends Command
                 $results->filter(fn (EvalCaseResult $result): bool => $result->status !== EvalCaseStatus::Error)->count(),
                 $results->filter(fn (EvalCaseResult $result): bool => $result->status === EvalCaseStatus::Passed)->count(),
                 Collection::make($scores)->map(fn (array $score, string $field): FieldScore => new FieldScore($field, $score['correct'], $score['scored'])),
+                $this->metrics($run, $results),
             ));
         }
+    }
+
+    /**
+     * The metrics of these cases, or none when the eval has no metrics or is not in the registry now.
+     *
+     * @param  Collection<int, EvalCaseResult>  $results
+     * @return list<Metric>
+     */
+    private function metrics(EvalRun $run, Collection $results): array
+    {
+        $eval = $this->evals->find($run->eval);
+
+        return $eval instanceof HasMetrics
+            ? $eval->metrics(array_values($results->map(fn (EvalCaseResult $result): ?array => $result->answer)->all()))
+            : [];
     }
 
     /**

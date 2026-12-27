@@ -7,8 +7,10 @@ use Illuminate\Support\Carbon;
 use Illuminate\Testing\PendingCommand;
 use Modules\Ai\Enums\EvalCaseStatus;
 use Modules\Ai\Enums\EvalRunStatus;
+use Modules\Ai\Evals\EvalRegistry;
 use Modules\Ai\Models\EvalCaseResult;
 use Modules\Ai\Models\EvalRun;
+use Modules\Ai\Tests\Support\GroupedEval;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
@@ -169,6 +171,33 @@ class EvalShowCommandTest extends TestCase
             ->expectsOutputToContain('Scores of each group:')
             ->expectsOutputToContain('  answered: 2 cases. Passed: 1/2 (50.0%). hit_at_1: 1/2 (50.0%). hit_at_k: 2/2 (100.0%).')
             ->expectsOutputToContain('  none: 1 case. Passed: 0/0 (-).')
+            ->assertSuccessful();
+    }
+
+    #[Test]
+    public function the_metrics_come_from_the_stored_answers_and_a_case_with_an_error_is_not_in_them(): void
+    {
+        $this->app->make(EvalRegistry::class)->register(GroupedEval::class);
+        $run = EvalRun::factory()->create(['eval' => 'grouped']);
+        EvalCaseResult::factory()->for($run, 'run')->create(['case_id' => 'first-1', 'group' => 'first', 'checks' => [], 'answer' => ['rank' => 1]]);
+        EvalCaseResult::factory()->for($run, 'run')->create(['case_id' => 'first-2', 'group' => 'first', 'checks' => [], 'answer' => ['rank' => null]]);
+        EvalCaseResult::factory()->for($run, 'run')->error()->create(['case_id' => 'first-3', 'group' => 'first']);
+
+        $this->show($run)
+            ->expectsOutputToContain('  first: 3 cases. Passed: 2/2 (100.0%). recall_at_5: 1/2 (50.0%). mrr: 0.500.')
+            ->expectsOutputToContain('recall_at_5: 1/2 (50.0%). mrr: 0.500.')
+            ->assertSuccessful();
+    }
+
+    #[Test]
+    public function a_run_that_was_stored_before_the_metrics_has_no_line_of_them(): void
+    {
+        $this->app->make(EvalRegistry::class)->register(GroupedEval::class);
+        $run = EvalRun::factory()->create(['eval' => 'grouped']);
+        EvalCaseResult::factory()->for($run, 'run')->create(['case_id' => 'first-1', 'group' => 'first', 'answer' => ['letter' => 'a']]);
+
+        $this->show($run)
+            ->doesntExpectOutputToContain('recall_at_5')
             ->assertSuccessful();
     }
 

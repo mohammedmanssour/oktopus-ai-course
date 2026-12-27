@@ -4,6 +4,7 @@ namespace Modules\Ai\Console\Concerns;
 
 use Illuminate\Support\Collection;
 use Modules\Ai\Evals\FieldScore;
+use Modules\Ai\Evals\Metric;
 
 /**
  * The lines of a score that ai:eval and ai:eval:show print in the same form, so a run on the terminal and a
@@ -46,16 +47,17 @@ trait FormatsScores
 
     /**
      * "  answered: 66 cases. Passed: 60/66 (90.9%). hit_at_1: 60/66 (90.9%). hit_at_k: 65/66 (98.5%)." A field that no
-     * case of the group scores is not in the line.
+     * case of the group scores is not in the line. The metrics of the group come after its fields (HasMetrics).
      *
      * @param  iterable<FieldScore>  $scores
+     * @param  list<Metric>  $metrics
      */
-    private function groupLine(string $group, int $cases, int $answered, int $passed, iterable $scores): string
+    private function groupLine(string $group, int $cases, int $answered, int $passed, iterable $scores, array $metrics = []): string
     {
         $scores = Collection::make($scores)->filter(fn (FieldScore $score): bool => $score->scored > 0);
 
         return sprintf(
-            '  %s: %d %s. Passed: %d/%d (%s).%s',
+            '  %s: %d %s. Passed: %d/%d (%s).%s%s',
             $group,
             $cases,
             $cases === 1 ? 'case' : 'cases',
@@ -63,7 +65,22 @@ trait FormatsScores
             $answered,
             $this->percent($passed, $answered),
             $scores->isEmpty() ? '' : ' '.$this->fieldScoresLine($scores),
+            rtrim(' '.$this->metricsLine($metrics)),
         );
+    }
+
+    /**
+     * "recall_at_5: 58/61 (95.1%). recall_at_10: 60/61 (98.4%). mrr: 0.833." A metric that covers no case is not in the
+     * line, so the line is empty for an eval with no metrics, and for a run that was stored before they existed.
+     *
+     * @param  list<Metric>  $metrics
+     */
+    private function metricsLine(array $metrics): string
+    {
+        return implode(' ', array_map(
+            fn (Metric $metric): string => "{$metric->name}: {$metric->text()}.",
+            array_filter($metrics, fn (Metric $metric): bool => $metric->cases > 0),
+        ));
     }
 
     /**

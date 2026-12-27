@@ -52,3 +52,7 @@ The set now has 94 questions in four groups: `answered` (66), `long` (14), `none
 ## Note (ADR 0037)
 
 Since Module 12, the fields `hit_at_1` and `hit_at_k` read the articles of the chunks of the block: a chunk of an accepted article is a hit. The version of a run also holds the name and the settings of the chunker. `support:articles:measure` has the column "Chunks", and its limit counts chunks. The scores of runs 80 to 91 are scores of whole articles.
+
+## Note (ADR 0049)
+
+Since Module 15, the set has the group `exact`, with 14 questions (127 in total). Each case with a passage also stores the rank of its passage. The recall and the mean reciprocal rank come from it. The hit rate stays the score of the block.

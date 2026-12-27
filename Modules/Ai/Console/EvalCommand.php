@@ -177,7 +177,13 @@ class EvalCommand extends Command
         $this->line($report->totals($summary));
         $this->line($report->fieldScores($summary));
 
-        foreach ($report->groupScores($summary, $cases) as $line) {
+        $metrics = $report->metrics($eval, $summary);
+
+        if ($metrics !== '') {
+            $this->line($metrics);
+        }
+
+        foreach ($report->groupScores($eval, $summary, $cases) as $line) {
             $this->line($line);
         }
 

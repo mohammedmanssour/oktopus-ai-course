@@ -976,6 +976,118 @@
             },
             "expected": {"articles": []},
             "note": "A control: a question for a value of one trip. A tool gives the distance, and no article does."
+        },
+        {
+            "id": "exact-insufficient-funds",
+            "source": "edge",
+            "group": "exact",
+            "input": {"channel": "user-app", "question": "insufficient_funds"},
+            "expected": {"articles": ["a-refused-payment"], "passage": ["| Code | Meaning | What to do |", "| `insufficient_funds` |", "Add money, or use a different card."]},
+            "note": "The code only, as a user copies it from a bank message. The table of the bank codes has it. The passage is the header row, the code, and what to do."
+        },
+        {
+            "id": "exact-expired-card",
+            "source": "edge",
+            "group": "exact",
+            "input": {"channel": "user-app", "question": "expired_card"},
+            "expected": {"articles": ["a-refused-payment"], "passage": ["| Code | Meaning | What to do |", "| `expired_card` |", "Add your new card."]},
+            "note": "The code only. payment-methods is also about cards, and it does not have the code. The passage is the header row, the code, and what to do."
+        },
+        {
+            "id": "exact-code-in-sentence",
+            "source": "edge",
+            "group": "exact",
+            "input": {"channel": "user-app", "question": "My bank sent the code insufficient_funds. What does it mean?"},
+            "expected": {"articles": ["a-refused-payment"], "passage": ["| Code | Meaning | What to do |", "| `insufficient_funds` |", "Add money, or use a different card."]},
+            "note": "The code in a sentence. The passage is the header row, the code, and what to do."
+        },
+        {
+            "id": "exact-card-declined",
+            "source": "edge",
+            "group": "exact",
+            "input": {"channel": "user-app", "question": "What do I do about card_declined?"},
+            "expected": {"articles": ["a-refused-payment"], "passage": ["| Code | Meaning | What to do |", "| `card_declined` |", "Call your bank, or use a different card."]},
+            "note": "The code in a short question. The passage is the header row, the code, and what to do."
+        },
+        {
+            "id": "exact-expired-card-ar",
+            "source": "edge",
+            "group": "exact",
+            "input": {"channel": "user-app", "question": "البنك أرسل لي الكود expired_card. شو يعني؟"},
+            "expected": {"articles": ["a-refused-payment"], "passage": ["| Code | Meaning | What to do |", "| `expired_card` |", "Add your new card."]},
+            "note": "In Arabic: the bank sent me the code expired_card, what does it mean? The code stays in Latin letters. The passage is the header row, the code, and what to do."
+        },
+        {
+            "id": "exact-open-trip-message",
+            "source": "edge",
+            "group": "exact",
+            "input": {"channel": "user-app", "question": "The app says \"You already have an open trip.\""},
+            "expected": {"articles": ["why-a-trip-request-is-refused"], "passage": ["| Message in the app | Reason | What to do |", "| You already have an open trip. |", "Complete or cancel that trip first."]},
+            "note": "A message of the app between quotation marks. The passage is the header row, the message, and what to do."
+        },
+        {
+            "id": "exact-licence-in-use",
+            "source": "edge",
+            "group": "exact",
+            "input": {"channel": "user-app", "question": "I see \"This licence number is already in use.\""},
+            "expected": {"articles": ["apply-to-drive"], "passage": ["| Message | Reason |", "| This licence number is already in use. |", "Check the number."]},
+            "note": "A message of the driver application between quotation marks. The passage is the header row, the message, and what to do."
+        },
+        {
+            "id": "exact-credentials",
+            "source": "edge",
+            "group": "exact",
+            "input": {"channel": "user-app", "question": "\"The provided credentials do not match our records.\""},
+            "expected": {"articles": ["sign-in"], "passage": ["the driver app shows \"The provided credentials do not match our records.\"", "This is the same message as for a wrong password."]},
+            "note": "The message of a failed sign-in, and no other word. The passage is the message and its two meanings."
+        },
+        {
+            "id": "exact-provider-unavailable",
+            "source": "edge",
+            "group": "exact",
+            "input": {"channel": "user-app", "question": "It says the payment provider is unavailable"},
+            "expected": {"articles": ["a-refused-payment"], "passage": ["The app shows \"The payment provider is unavailable.\" Wait a short time, and try again."]},
+            "note": "A message of the app with no quotation marks. The passage is the message and what to do."
+        },
+        {
+            "id": "exact-category-admin",
+            "source": "edge",
+            "group": "exact",
+            "input": {"channel": "admin-panel", "question": "What is the category driver_application?"},
+            "expected": {"articles": ["answer-a-support-request"], "passage": ["| Category | Subject |", "| `driver_application` |", "An application to drive."]},
+            "note": "A code of the admin panel. Other policies are about driver applications, and only this one has the category. The passage is the header row, the category, and its subject."
+        },
+        {
+            "id": "exact-wrong-letter",
+            "source": "edge",
+            "group": "exact",
+            "input": {"channel": "user-app", "question": "insuficient_funds"},
+            "expected": {"articles": ["a-refused-payment"], "passage": ["| Code | Meaning | What to do |", "| `insufficient_funds` |", "Add money, or use a different card."]},
+            "note": "A hard case: the code with one letter missing. No article has this text, and the correct article is the same."
+        },
+        {
+            "id": "exact-code-with-spaces",
+            "source": "edge",
+            "group": "exact",
+            "input": {"channel": "user-app", "question": "insufficient funds"},
+            "expected": {"articles": ["a-refused-payment"], "passage": ["| Code | Meaning | What to do |", "| `insufficient_funds` |", "Add money, or use a different card."]},
+            "note": "A hard case: the code with a space in place of the underscore. The correct article is the same."
+        },
+        {
+            "id": "control-unknown-code",
+            "source": "edge",
+            "group": "exact",
+            "input": {"channel": "user-app", "question": "What does do_not_honor mean?"},
+            "expected": {"articles": []},
+            "note": "A control: a real decline code of a payment provider, and no article has it. An answer from a near article would invent its meaning."
+        },
+        {
+            "id": "control-admin-code",
+            "source": "edge",
+            "group": "exact",
+            "input": {"channel": "user-app", "question": "What is driver_application?"},
+            "expected": {"articles": []},
+            "note": "A control: the category is in an admin policy only. The user app cannot read it, and no article of the user app has the code."
         }
     ]
 }
