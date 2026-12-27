@@ -20,7 +20,8 @@ use Modules\Users\Enums\Channel;
  * each article. So an article has the place and the similarity of its best chunk, and it is in the result one time.
  * The access rule, the current vector, and the minimum similarity are the conditions of the chunk search.
  *
- * When one article has most of the near chunks, the result can have fewer articles than the limit.
+ * When one article has most of the near chunks, the result can have fewer articles than the limit. The reranker gives
+ * `support.articles.rerank.candidates` chunks at most, for each limit (ADR 0052).
  *
  * - The question is normalized: lower case, and one space between words. So "How do I pay it?" and "how do i
  *   pay  it?" have one vector, and the second search reads it from the cache.
@@ -53,6 +54,7 @@ class SearchHelpArticles
                 'article' => $chunk->chunk->article,
                 'chunk' => $chunk->chunk,
                 'similarity' => $chunk->similarity,
+                'score' => $chunk->score,
             ]);
         }
 
@@ -64,6 +66,10 @@ class SearchHelpArticles
             'limit' => $limit,
             'tokens' => $found->tokens,
             'cost_usd' => $found->cost_usd,
+            'reranked' => $found->reranked,
+            'rerank_failed' => $found->rerank_failed,
+            'rerank_tokens' => $found->rerank_tokens,
+            'rerank_cost_usd' => $found->rerank_cost_usd,
         ]);
     }
 

@@ -296,6 +296,47 @@ return [
         ],
 
         /*
+         * The reranker: the second stage of the search (SearchHelpArticleChunks, ADR 0052). The model is in config/ai.php
+         * (providers.voyageai.models.reranking).
+         */
+        'rerank' => [
+            /*
+             * Measured on 2026-12-27 with rerank-3 and the 61 questions with a passage of the groups answered and long. The
+             * passage is first for 51 questions, against 45, and in the first 4 chunks for 61, against 58. Mean reciprocal
+             * rank: 0.911, against 0.833. rerank-3-lite: 50, 60, and 0.895. The eval answers (39 cases, runs 170 and 186):
+             * the same scores, and $0.223 against $0.261 with an equal prompt cache, because the block has 4 chunks and not
+             * 8. The reranker adds a median of 0.6 seconds before the first text.
+             */
+            'enabled' => (bool) env('SUPPORT_ARTICLE_RERANK', true),
+
+            /*
+             * The chunks that the first stage gives to the reranker, with no minimum similarity. The reranker cannot find a
+             * chunk that is not here. Measured on 2026-12-27: 10 and 20 give the same passages. The value is 20, because the
+             * chunk of the case walid-last-trip-money is at position 14 of the first stage. A question costs 2,701 tokens on
+             * average with 20: $0.000135.
+             */
+            'candidates' => (int) env('SUPPORT_ARTICLE_RERANK_CANDIDATES', 20),
+
+            /*
+             * The lowest score of a chunk that the search returns. It replaces the minimum similarity when the reranker
+             * worked. A score belongs to one model: measure again when the model or the articles change.
+             *
+             * Measured on 2026-12-27 with rerank-3 (127 questions). 0.50 is the highest tested value that loses no passage of
+             * the groups answered and long. 0.55 loses 2. The lowest score of a passage there is 0.538, so the space is small,
+             * and the value comes from the questions that measure it. Empty blocks for the 20 questions of the groups none
+             * and off: 6 at 0.40, 13 at 0.45, 17 at 0.50. The minimum similarity gave 10.
+             */
+            'min_score' => (float) env('SUPPORT_ARTICLE_RERANK_MIN_SCORE', 0.50),
+
+            /*
+             * The most seconds of one attempt. The user waits for it before the first text of each answer, and the search
+             * has a complete result without it. Measured on 2026-12-27, 127 requests one after the other: a median of 606
+             * ms, 976 ms at the 95th percentile, and 1,209 ms at most.
+             */
+            'timeout' => (int) env('SUPPORT_ARTICLE_RERANK_TIMEOUT', 3),
+        ],
+
+        /*
          * The chunks of the help articles (IngestHelpArticle, ADR 0037).
          */
         'chunks' => [
@@ -367,8 +408,14 @@ return [
              * searched in 0 of 9 runs. With 8 and 15, the block has the article, and the case passed 5 of 5. 8 costs 5%
              * more for each question. 8 has one known loss: the case walid-last-trip-money needs a search or 15
              * chunks, and the model searched in 0 of 2 runs with 8. Measure again when the rank is better (Module 15).
+             *
+             * 4 since 2026-12-27, with the reranker (ADR 0052, 61 questions with a passage). The passage is in the block for
+             * 60 questions with 3, and for 61 with 4, 5, and 8. The eval answers, 39 cases: `source` 21 of 21 with 4 and
+             * with 8, `refuses` 38 of 39 with the two, and $0.223 against $0.244 with an equal prompt cache. The article of
+             * fadi-did-not-cancel is now at rank 3, and the article of walid-last-trip-money at rank 2. When you turn the
+             * reranker off, set 8.
              */
-            'limit' => (int) env('SUPPORT_ARTICLE_CONTEXT_LIMIT', 8),
+            'limit' => (int) env('SUPPORT_ARTICLE_CONTEXT_LIMIT', 4),
 
             /*
              * The most estimated tokens of the chunks of one prompt (ContextEstimate). A chunk that does not fit
@@ -410,9 +457,10 @@ return [
          */
         'turn' => [
             /*
-             * The most chunks of one turn: a full block (8) and one full search result (4). Measured on 2026-12-25
-             * (run 111): the largest turn has 8 chunks, and no turn of the eval answers searched two times. A second
-             * search gets the room that is left.
+             * The most chunks of one turn. With the block of 8, it was a full block and one full search result (4). With the
+             * block of 4 (ADR 0052), a second search has room too. Measured on 2026-12-25 (run 111, a block of 8): the
+             * largest turn has 8 chunks, and no turn of the eval answers searched two times. A second search gets the room
+             * that is left.
              */
             'max_chunks' => (int) env('SUPPORT_ARTICLE_TURN_MAX_CHUNKS', 12),
 

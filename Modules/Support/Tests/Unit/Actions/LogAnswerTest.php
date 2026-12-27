@@ -59,6 +59,7 @@ class LogAnswerTest extends TestCase
         Log::shouldReceive('info')->once()->with('The model answered a question.', Mockery::on(function (array $context): bool {
             $this->assertSame(['pay-an-unpaid-trip', 'payment-methods'], $context['help_articles']);
             $this->assertSame(0.396, $context['help_articles_first_similarity']);
+            $this->assertNull($context['help_articles_first_score']);
             $this->assertSame(1, $context['help_articles_not_fit']);
             $this->assertSame('completed', $context['help_articles_retrieval']);
             $this->assertStringNotContainsString('tap Pay', (string) json_encode($context));

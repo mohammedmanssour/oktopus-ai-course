@@ -26,7 +26,8 @@ class HelpArticleSearchData
 
     /**
      * The lowest similarity of a result. Null: `min_similarity`. The search request of the API does not accept it:
-     * only the command support:articles:search sets it, to measure the scores.
+     * only the command support:articles:search and the evals set it, to measure the first stage. So a search with a
+     * value here makes no reranking request (ADR 0052).
      */
     public ?float $min_similarity = null;
 }

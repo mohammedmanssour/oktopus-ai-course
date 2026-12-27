@@ -21,6 +21,9 @@
  * An embedding model has one price: an input token. It writes no text, so it has no output token and no prompt
  * cache (ADR 0031). VoyageAI gives each account its first 200 million tokens of voyage-4 free: the table holds the
  * list price, so a cost of Oktopus is the cost after the free tokens are used.
+ *
+ * A reranking model has one price too: an input token (ADR 0052). VoyageAI counts the tokens of the query one time for
+ * each document, and the tokens of each document. The first 200 million tokens are free here too.
  */
 return [
     'models' => [
@@ -30,5 +33,9 @@ return [
     ],
     'embedding_models' => [
         'voyage-4' => ['input' => 0.06, 'read_on' => '2026-12-22'],
+    ],
+    'reranking_models' => [
+        'rerank-3' => ['input' => 0.05, 'read_on' => '2026-12-26'],
+        'rerank-3-lite' => ['input' => 0.02, 'read_on' => '2026-12-26'],
     ],
 ];

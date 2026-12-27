@@ -5,6 +5,8 @@ namespace Modules\Support\Tests\Unit\Evals;
 use Exception;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use InvalidArgumentException;
+use Laravel\Ai\Exceptions\RateLimitedException;
+use Laravel\Ai\Reranking;
 use Modules\Ai\Actions\EmbedTexts;
 use Modules\Ai\Data\EmbeddedTextsData;
 use Modules\Ai\Enums\ModelKind;
@@ -14,6 +16,7 @@ use Modules\Ai\Evals\EvalRunner;
 use Modules\Ai\Evals\Metric;
 use Modules\Ai\Exceptions\AiProviderTimeoutException;
 use Modules\Ai\Exceptions\DatasetNotValidException;
+use Modules\Ai\Tests\Support\FakeScores;
 use Modules\Ai\Tests\Support\FakeVectors;
 use Modules\Support\Actions\RetrieveHelpArticles;
 use Modules\Support\Agents\SearchQuestionAgent;
@@ -524,5 +527,50 @@ class RetrievalEvalTest extends TestCase
     private function article(string $slug, array $direction, HelpArticleAudience $audience = HelpArticleAudience::Rider, array $attributes = []): HelpArticle
     {
         return HelpArticle::factory()->forAudience($audience)->withChunk(FakeVectors::vector($direction))->create(['slug' => $slug, ...$attributes]);
+    }
+
+    #[Test]
+    public function with_the_reranker_the_block_has_its_order_its_scores_and_its_tokens_and_the_ranking_is_the_first_stage(): void
+    {
+        config(['support.articles.rerank.enabled' => true]);
+        $this->article('a-refused-payment', [1, 0.1]);
+        $this->article('pay-an-unpaid-trip', [1, 0.3]);
+        HelpArticle::query()->where('slug', 'a-refused-payment')->update(['title' => 'Refused']);
+        HelpArticle::query()->where('slug', 'pay-an-unpaid-trip')->update(['title' => 'Unpaid']);
+        FakeScores::fake(['Refused' => 0.6, 'Unpaid' => 0.9]);
+
+        $result = $this->runCase($this->case(['pay-an-unpaid-trip']));
+
+        $this->assertTrue($result->score('hit_at_1')?->passed);
+        $this->assertSame([0.9, 0.6], array_column($result->output->value['block'] ?? [], 'score'));
+        $this->assertSame(2, $result->output->value['rank'] ?? null);
+    }
+
+    #[Test]
+    public function a_failed_reranker_is_an_error_of_the_case_and_not_a_score(): void
+    {
+        config(['support.articles.rerank.enabled' => true]);
+        $this->article('a-refused-payment', [1, 0.1]);
+        $this->article('pay-an-unpaid-trip', [1, 0.3]);
+        Reranking::fake(fn () => throw RateLimitedException::forProvider('voyageai'));
+
+        $result = $this->runCase($this->case(['pay-an-unpaid-trip']));
+
+        $this->assertStringStartsWith('The reranker failed', (string) $result->output->error);
+    }
+
+    #[Test]
+    public function the_settings_of_the_reranker_are_in_the_version_only_when_it_is_on(): void
+    {
+        $eval = new RetrievalEval;
+        $off = $eval->instructionsVersion();
+        config(['support.articles.rerank.min_score' => 0.45]);
+        $this->assertSame($off, $eval->instructionsVersion());
+
+        config(['support.articles.rerank.enabled' => true]);
+        $on = $eval->instructionsVersion();
+        config(['support.articles.rerank.min_score' => 0.5]);
+
+        $this->assertCount(3, array_unique([$off, $on, $eval->instructionsVersion()]));
     }
 }

@@ -19,8 +19,10 @@ use Modules\Ai\Exceptions\ModelPriceUnknownException;
  * model needs its four prices and an embedding model has one (ADR 0031). An eval names the kind of its model
  * (ModelKind), and knowsModel() and costFor() select the table of that kind.
  *
+ * A reranking model has one price too, in its own table (rerankingCost(), ADR 0052).
+ *
  * The table is the one place in Oktopus that knows a price. The evals, the conversation command, the daily
- * budget (BudgetTokens), and the embeddings (EmbedTexts) use it; Module 28 reads the same table for the cost
+ * budget (BudgetTokens), the embeddings (EmbedTexts), and the reranker (RerankTexts) use it; Module 28 reads the same table for the cost
  * report of each AI feature.
  */
 final class Pricing
@@ -28,8 +30,9 @@ final class Pricing
     /**
      * @param  array<string, array{input: float|int, output: float|int, cache_read: float|int, cache_write: float|int, read_on: string}>  $models  by model name: USD for one million tokens of each kind, and the date the prices were read
      * @param  array<string, array{input: float|int, read_on: string}>  $embeddingModels  by embedding model name: USD for one million input tokens, and the date the price was read
+     * @param  array<string, array{input: float|int, read_on: string}>  $rerankingModels  by reranking model name: USD for one million input tokens, and the date the price was read
      */
-    public function __construct(private readonly array $models, private readonly array $embeddingModels = []) {}
+    public function __construct(private readonly array $models, private readonly array $embeddingModels = [], private readonly array $rerankingModels = []) {}
 
     /**
      * True when the table has the four prices of the model.
@@ -130,6 +133,28 @@ final class Pricing
     public function embeddingCost(string $model, int $tokens): float
     {
         return $tokens * $this->embeddingPrice($model)['input'] / 1_000_000;
+    }
+
+    /**
+     * True when the table has the price of the reranking model.
+     */
+    public function knowsRerankingModel(string $model): bool
+    {
+        return isset($this->rerankingModels[$model]['input']);
+    }
+
+    /**
+     * The cost in USD of the tokens of one reranking request, as the AI provider counted them.
+     *
+     * @throws ModelPriceUnknownException when the table has no price for the reranking model
+     */
+    public function rerankingCost(string $model, int $tokens): float
+    {
+        if (! $this->knowsRerankingModel($model)) {
+            throw ModelPriceUnknownException::forModel($model);
+        }
+
+        return $tokens * (float) $this->rerankingModels[$model]['input'] / 1_000_000;
     }
 
     /**

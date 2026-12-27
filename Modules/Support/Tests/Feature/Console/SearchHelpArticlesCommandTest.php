@@ -7,6 +7,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Testing\PendingCommand;
 use Modules\Ai\Actions\EmbedTexts;
 use Modules\Ai\Exceptions\AiProviderTimeoutException;
+use Modules\Ai\Tests\Support\FakeScores;
 use Modules\Ai\Tests\Support\FakeVectors;
 use Modules\Support\Enums\HelpArticleAudience;
 use Modules\Support\Models\HelpArticle;
@@ -50,6 +51,27 @@ class SearchHelpArticlesCommandTest extends TestCase
             ->expectsOutputToContain('| 1 | 1.000      | unpaid-trip-policy | admin    |')
             ->expectsOutputToContain('| 2 | 0.981      | pay-an-unpaid-trip | rider    |')
             ->expectsOutputToContain('| 3 | 0.447      | request-a-trip     | rider    |')
+            ->assertSuccessful();
+    }
+
+    #[Test]
+    public function with_the_reranker_each_result_has_its_score_and_min_turns_the_reranker_off(): void
+    {
+        config(['support.articles.rerank.enabled' => true]);
+        HelpArticle::query()->where('slug', 'pay-an-unpaid-trip')->update(['title' => 'Unpaid']);
+        HelpArticle::query()->where('slug', 'request-a-trip')->update(['title' => 'Request']);
+        FakeScores::fake(['Unpaid' => 0.6, 'Request' => 0.9]);
+
+        $this->search('How do I pay it?')
+            ->expectsOutput('Reranked with rerank-3. Minimum score: 0.50. The minimum similarity was not used.')
+            ->expectsOutputToContain('| 1 | 0.900 | 0.447      | request-a-trip     | rider    |')
+            ->expectsOutputToContain('| 2 | 0.600 | 0.981      | pay-an-unpaid-trip | rider    |')
+            ->expectsOutputToContain('Reranking tokens:')
+            ->assertSuccessful();
+
+        $this->search('How do I pay it?', ['--min' => '0'])
+            ->doesntExpectOutputToContain('Reranked')
+            ->expectsOutputToContain('| 1 | 0.981      | pay-an-unpaid-trip | rider    |')
             ->assertSuccessful();
     }
 

@@ -155,4 +155,17 @@ class PricingTest extends TestCase
 
         $pricing->cost('claude-sonnet-5-5', 2335, 146);
     }
+
+    #[Test]
+    public function a_reranking_request_costs_its_tokens_at_the_price_of_the_reranking_model(): void
+    {
+        $pricing = new Pricing([], [], (require __DIR__.'/../../../config/prices.php')['reranking_models']);
+
+        // 2,950 tokens at $0.05 for one million.
+        $this->assertEqualsWithDelta(0.0001475, $pricing->rerankingCost('rerank-3', 2_950), 1e-12);
+        $this->assertFalse($pricing->knowsRerankingModel('voyage-4'));
+        $this->expectException(ModelPriceUnknownException::class);
+
+        $pricing->rerankingCost('voyage-4', 2_950);
+    }
 }

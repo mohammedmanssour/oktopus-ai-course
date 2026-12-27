@@ -32,4 +32,16 @@ class HelpArticleChunkSearchResultData
 
     /** The cost of the embedding request in USD: 0 when the vector of the question came from the cache. */
     public float $cost_usd = 0.0;
+
+    /** True when the reranker set the order (ADR 0052). The minimum is then the minimum score, and not the minimum similarity. */
+    public bool $reranked = false;
+
+    /** True when the reranker was on and failed. The order is the order of the search. */
+    public bool $rerank_failed = false;
+
+    /** The tokens of the reranking, also when its scores came from the cache. */
+    public int $rerank_tokens = 0;
+
+    /** The cost of the reranking request in USD: 0 when its scores came from the cache. */
+    public float $rerank_cost_usd = 0.0;
 }

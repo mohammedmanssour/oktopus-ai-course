@@ -7,6 +7,7 @@ use Laravel\Ai\Messages\AssistantMessage;
 use Laravel\Ai\Messages\Message;
 use Laravel\Ai\Messages\UserMessage;
 use Modules\Ai\Actions\EmbedTexts;
+use Modules\Ai\Actions\RerankTexts;
 use Modules\Ai\Enums\ModelKind;
 use Modules\Ai\Evals\AgentEval;
 use Modules\Ai\Evals\Dataset;
@@ -90,6 +91,11 @@ use Modules\Users\Enums\Channel;
  *
  * Each case makes one embedding request at most: the ranking embeds the question, and the two other searches read the
  * vector from the cache. A repeated run reads each question from the cache and costs nothing.
+ *
+ * With the reranker (ADR 0052), the block and `passage_rank` have the order of the reranker and its minimum score. The
+ * ranking has its own minimum, so it stays a search of the first stage. The first of the two reranked searches makes the
+ * request, and the second one reads the scores from the cache. `rerank_tokens` has the tokens. The cost of the run does not
+ * count them: it has the price of the embedding model. A failed reranker is an error of the case, and not a score.
  */
 final class RetrievalEval implements AgentEval, HasMetrics
 {
@@ -120,7 +126,7 @@ final class RetrievalEval implements AgentEval, HasMetrics
     public const array GroupsWithNoArticle = ['none', 'off'];
 
     /**
-     * The k of each recall. The block has 8 chunks, and a later stage can read more chunks than the block holds.
+     * The k of each recall. The block has 4 chunks, and the reranker reads 20 candidates (ADR 0052).
      *
      * @var list<int>
      */
@@ -176,6 +182,7 @@ final class RetrievalEval implements AgentEval, HasMetrics
             'max_tokens' => RetrieveHelpArticles::maxTokens(),
             'chunker' => app(Chunker::class)->settings(),
             ...self::searchModeSettings(),
+            ...self::rerankSettings(),
             ...self::searchQuestionSettings(),
             'articles' => HelpArticle::query()->withCurrentChunks()->orderBy('slug')->pluck('content_hash', 'slug')->all(),
         ], JSON_THROW_ON_ERROR)), 0, 8);
@@ -241,6 +248,10 @@ final class RetrievalEval implements AgentEval, HasMetrics
             return Output::error(sprintf('The retrieval did not complete: %s.', $block->status->value));
         }
 
+        if ($block->rerank_failed) {
+            return Output::error('The reranker failed, and the search gave its own order. This is not a score of the reranker.');
+        }
+
         $slugs = $block->slugs();
         $ranked = array_map(fn (FoundHelpArticleData $found): string => $found->article->slug, $ranking->articles);
         $rank = null;
@@ -259,8 +270,10 @@ final class RetrievalEval implements AgentEval, HasMetrics
                     'slug' => $found->chunk->article->slug,
                     'position' => $found->chunk->position,
                     'similarity' => round($found->similarity, 3),
+                    ...($found->score === null ? [] : ['score' => round($found->score, 3)]),
                 ], $block->chunks),
                 'block_tokens' => $block->estimated_tokens,
+                ...($block->rerank_tokens === 0 ? [] : ['rerank_tokens' => $block->rerank_tokens]),
                 'not_fit' => $block->not_fit,
                 'rank' => $rank,
                 ...$passageRank,
@@ -371,6 +384,21 @@ final class RetrievalEval implements AgentEval, HasMetrics
             'hybrid_candidates' => (int) config('support.articles.search.hybrid.candidates'),
             'hybrid_keyword_weight' => (float) config('support.articles.search.hybrid.keyword_weight'),
         ])];
+    }
+
+    /**
+     * The settings of the reranker (ADR 0052). With the reranker off, there is none: the version is then the version of a
+     * run from before the reranker, and the two runs compare.
+     *
+     * @return array<string, float|int|string>
+     */
+    public static function rerankSettings(): array
+    {
+        return config('support.articles.rerank.enabled') ? [
+            'rerank_model' => RerankTexts::model(),
+            'rerank_candidates' => (int) config('support.articles.rerank.candidates'),
+            'rerank_min_score' => (float) config('support.articles.rerank.min_score'),
+        ] : [];
     }
 
     /**

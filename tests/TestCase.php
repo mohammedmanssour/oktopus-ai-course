@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Laravel\Ai\Contracts\Agent;
 use Laravel\Ai\Embeddings;
+use Laravel\Ai\Reranking;
 use Modules\Shared\Support\Money;
 use Modules\Support\Agents\ConversationSummaryAgent;
 use Modules\Support\Agents\SearchQuestionAgent;
@@ -40,7 +41,9 @@ abstract class TestCase extends BaseTestCase
         Http::preventStrayRequests();
         $this->preventStrayPrompts();
         $this->preventStrayEmbeddings();
+        $this->preventStrayRerankings();
         $this->withoutHelpArticleRetrieval();
+        $this->withoutReranking();
     }
 
     /**
@@ -61,6 +64,24 @@ abstract class TestCase extends BaseTestCase
     protected function preventStrayEmbeddings(): void
     {
         Embeddings::fake()->preventStrayEmbeddings();
+    }
+
+    /**
+     * Gives the reranker a fake with no response, which refuses each request. The default fake of the SDK returns a random
+     * order: a test that forgets its fake would pass or fail by chance.
+     */
+    protected function preventStrayRerankings(): void
+    {
+        Reranking::fake()->preventStrayRerankings();
+    }
+
+    /**
+     * Turns the reranker of the help articles off (`support.articles.rerank.enabled`). A test of the search decides its order
+     * with the vectors. A test of the reranker turns it on and gives the scores with Reranking::fake().
+     */
+    protected function withoutReranking(): void
+    {
+        config(['support.articles.rerank.enabled' => false]);
     }
 
     /**

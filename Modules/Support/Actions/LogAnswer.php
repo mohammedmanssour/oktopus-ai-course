@@ -21,9 +21,9 @@ use Modules\Users\Models\User;
  * better tool result, not a higher limit.
  *
  * With the help articles of the question (ADR 0034), the line of the answer names what the model read: the slugs of
- * the articles in the prompt, the similarity of the first one, the articles that did not fit the maximum of the
- * block, and how the retrieval ended. So one line answers the question "which articles did this answer come from?",
- * and a count of `unavailable` shows a search that fails. A slug is the name of a file, not text of a user.
+ * the articles in the prompt, the similarity and the reranker score of the first one, the articles that did not fit the
+ * maximum of the block, and how the retrieval ended. So one line answers the question "which articles did this answer
+ * come from?", and a count of `unavailable` shows a search that fails. A slug is the name of a file, not text of a user.
  *
  * The line also has the sources of the answer (ADR 0035). A slug that the answer names and that no help article for
  * the reader has is a warning: the app shows no source for it, and a count of the warning shows a model that
@@ -57,6 +57,7 @@ class LogAnswer
             ...($articles === null ? [] : [
                 'help_articles' => $articles->slugs(),
                 'help_articles_first_similarity' => $articles->firstSimilarity(),
+                'help_articles_first_score' => $articles->firstScore(),
                 'help_articles_not_fit' => $articles->not_fit,
                 'help_articles_retrieval' => $articles->status->value,
             ]),

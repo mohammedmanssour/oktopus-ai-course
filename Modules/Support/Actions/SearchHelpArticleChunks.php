@@ -4,12 +4,16 @@ namespace Modules\Support\Actions;
 
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
 use Modules\Ai\Actions\EmbedTexts;
+use Modules\Ai\Actions\RerankTexts;
 use Modules\Ai\Enums\EmbeddingPurpose;
 use Modules\Ai\Exceptions\AiProviderTimeoutException;
 use Modules\Ai\Exceptions\AiProviderUnavailableException;
+use Modules\Ai\Exceptions\RerankingInputTooLargeException;
+use Modules\Support\Data\ChunkData;
 use Modules\Support\Data\FoundHelpArticleChunkData;
 use Modules\Support\Data\HelpArticleChunkSearchResultData;
 use Modules\Support\Data\HelpArticleSearchData;
@@ -41,6 +45,13 @@ use Modules\Users\Enums\Channel;
  *   word of the question, the search fails: an empty list would say that no article exists.
  * - `support.articles.search.mode` can add the keyword search to a search that works (ChunkSearchMode, ADR 0051). RankFusion
  *   merges the two lists. The default is the vector search only, because each merge made the question set worse.
+ * - With `support.articles.rerank.enabled`, the search has two stages (ADR 0052). The first stage collects candidates, with
+ *   no minimum similarity. The reranker reads the question with each candidate and sets the order. A chunk below the
+ *   minimum score goes out, and the limit comes last. The access rule is in the query of the first stage, so the
+ *   reranker never gets a text that the channel cannot read.
+ * - The reranker is optional. When it fails, the result is the search with no reranker, and one warning is in the log. It
+ *   does not run for zero candidates or one, after a failure of the embedding provider (the two have one provider, and the
+ *   user would wait for two timeouts), and for a search with its own minimum similarity (a measurement of the first stage).
  */
 class SearchHelpArticleChunks
 {
@@ -73,18 +84,105 @@ class SearchHelpArticleChunks
 
         $vector = $embedded->vectors[0];
         $matching = $this->matching($channel, $search->user_text ?? $search->question, $question, $vector);
+        $reranked = $search->min_similarity === null && self::reranks()
+            ? $this->reranked($channel, $search->question, $this->firstStage($channel, $vector, $matching, 0.0, self::rerankCandidates()), $limit)
+            : [];
 
         return HelpArticleChunkSearchResultData::fromArray([
-            'chunks' => ($matching->isEmpty()
-                ? $this->nearest($channel, $vector, $minSimilarity, $limit)
-                : $this->merged($this->nearest($channel, $vector, $minSimilarity, self::candidates()), $matching, $limit))->all(),
+            'chunks' => isset($reranked['chunks']) ? [] : $this->firstStage($channel, $vector, $matching, $minSimilarity, $limit)->all(),
             'origin' => $matching->isEmpty() ? ChunkSearchOrigin::Vector : ChunkSearchOrigin::Hybrid,
             'question' => $question,
             'min_similarity' => $minSimilarity,
             'limit' => $limit,
             'tokens' => $embedded->tokens,
             'cost_usd' => $embedded->cost_usd,
+            ...$reranked,
         ]);
+    }
+
+    /**
+     * The search with no reranker: the vector list, or the merge of the two lists in a hybrid mode.
+     *
+     * @param  list<float>  $vector
+     * @param  Collection<int, FoundHelpArticleChunkData>  $matching  the keyword list; empty for a vector search
+     * @return Collection<int, FoundHelpArticleChunkData>
+     */
+    private function firstStage(Channel $channel, array $vector, Collection $matching, float $minSimilarity, int $limit): Collection
+    {
+        return $matching->isEmpty()
+            ? $this->nearest($channel, $vector, $minSimilarity, $limit)
+            : $this->merged($this->nearest($channel, $vector, $minSimilarity, self::candidates()), $matching, $limit);
+    }
+
+    /**
+     * The second stage: the candidates in the order of the reranker, at or above the minimum score. The reranker reads the
+     * text that the embedding model read: the context header and the content (ADR 0039). It gets the question with its
+     * capital letters, because they can help a model that reads.
+     *
+     * The result has no key `chunks` when the reranker did not set the order: it failed, or it had nothing to order. The log
+     * line of a failure has no text of the user.
+     *
+     * @param  Collection<int, FoundHelpArticleChunkData>  $candidates
+     * @return array{chunks?: list<FoundHelpArticleChunkData>, reranked?: true, rerank_failed?: true, rerank_tokens?: int, rerank_cost_usd?: float}
+     */
+    private function reranked(Channel $channel, string $question, Collection $candidates, int $limit): array
+    {
+        $candidates = array_values($candidates->all());
+
+        if (count($candidates) < 2) {
+            return [];
+        }
+
+        try {
+            $reranked = RerankTexts::make()->handle(
+                Str::squish($question),
+                array_map(fn (FoundHelpArticleChunkData $found): string => self::textOf($found->chunk), $candidates),
+                (int) config('support.articles.rerank.timeout'),
+            );
+        } catch (AiProviderUnavailableException|AiProviderTimeoutException|RerankingInputTooLargeException $exception) {
+            Log::warning('The reranker failed. The help articles have the order of the search.', [
+                'channel' => $channel->value,
+                'exception' => $exception::class,
+                'candidates' => count($candidates),
+            ]);
+
+            return ['rerank_failed' => true];
+        }
+
+        $minScore = (float) config('support.articles.rerank.min_score');
+        $chunks = [];
+
+        foreach ($reranked->scores as $index => $score) {
+            if ($score < $minScore || count($chunks) === $limit) {
+                break;
+            }
+
+            $chunks[] = FoundHelpArticleChunkData::fromArray([
+                'chunk' => $candidates[$index]->chunk,
+                'similarity' => $candidates[$index]->similarity,
+                'score' => $score,
+            ]);
+        }
+
+        return ['chunks' => $chunks, 'reranked' => true, 'rerank_tokens' => $reranked->tokens, 'rerank_cost_usd' => $reranked->cost_usd];
+    }
+
+    private static function textOf(HelpArticleChunk $chunk): string
+    {
+        return ChunkData::fromArray(['position' => $chunk->position, 'content' => $chunk->content, 'heading' => $chunk->heading])->textToEmbed($chunk->article->title);
+    }
+
+    private static function reranks(): bool
+    {
+        return (bool) config('support.articles.rerank.enabled');
+    }
+
+    /**
+     * The chunks that the first stage gives to the reranker.
+     */
+    private static function rerankCandidates(): int
+    {
+        return max(1, min((int) config('support.articles.rerank.candidates'), (int) config('support.articles.search.max_chunks')));
     }
 
     /**

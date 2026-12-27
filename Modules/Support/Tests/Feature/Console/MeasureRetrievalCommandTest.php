@@ -10,6 +10,12 @@ use Illuminate\Testing\PendingCommand;
 use Laravel\Ai\Embeddings;
 use Laravel\Ai\Exceptions\ProviderOverloadedException;
 use Laravel\Ai\Prompts\EmbeddingsPrompt;
+use Laravel\Ai\Prompts\RerankingPrompt;
+use Laravel\Ai\Reranking;
+use Laravel\Ai\Responses\Data\Meta;
+use Laravel\Ai\Responses\Data\RankedDocument;
+use Laravel\Ai\Responses\Data\RerankingUsage;
+use Laravel\Ai\Responses\RerankingResponse;
 use Modules\Ai\Tests\Support\FakeVectors;
 use Modules\Support\Actions\SearchHelpArticleChunks;
 use Modules\Support\Actions\SearchHelpArticles;
@@ -264,5 +270,46 @@ class MeasureRetrievalCommandTest extends TestCase
         $this->assertInstanceOf(PendingCommand::class, $command);
 
         return $command;
+    }
+
+    /**
+     * Each candidate gets the score 0.6, so the minimum score 0.7 gives an empty block. The scores of the second line come
+     * from the cache.
+     */
+    #[Test]
+    public function the_reranker_options_print_one_line_for_each_reranker_with_its_settings_and_its_paid_tokens(): void
+    {
+        $requests = 0;
+        Reranking::fake(function (RerankingPrompt $prompt) use (&$requests): RerankingResponse {
+            $requests++;
+
+            return new RerankingResponse(
+                array_map(fn (string $document, int $index): RankedDocument => new RankedDocument($index, $document, 0.6), $prompt->documents, array_keys($prompt->documents)),
+                new RerankingUsage(1_000),
+                new Meta('voyageai', $prompt->model),
+            );
+        });
+        $cases = count((new RetrievalEval)->dataset()->inGroup('off')->all());
+
+        $this->measure(['--reranker' => 'none,rerank-3', '--candidates' => '5', '--min-score' => '0.5,0.7', '--min' => '0.30', '--limit' => '3', '--group' => 'off'])
+            ->expectsOutputToContain(sprintf('  %-13s  %10s  %9s  %13s', 'Reranker', 'Candidates', 'Min score', 'Rerank tokens'))
+            ->expectsOutputToContain(sprintf('%-14s  %5s  %10s', '0.30', 3, '2,500'))
+            ->expectsOutputToContain(sprintf('  %-13s  %10s  %9s  %13s', 'rerank-3', 5, '0.50', '1,000'))
+            ->expectsOutputToContain(sprintf('  %-13s  %10s  %9s  %13s', 'rerank-3', 5, '0.70', '1,000'))
+            ->expectsOutputToContain(sprintf('Paid reranking tokens: %s. Cost: $%.6f.', number_format($cases * 1_000), $cases * 1_000 * 0.05 / 1_000_000))
+            ->assertSuccessful();
+
+        $this->assertSame($cases, $requests);
+        $this->assertSame([false, 'rerank-3', 20], [config('support.articles.rerank.enabled'), config('ai.providers.voyageai.models.reranking.default'), config('support.articles.rerank.candidates')]);
+    }
+
+    #[Test]
+    #[TestWith(['--reranker', 'rerank-9', 'The reranker rerank-9 has no price in Modules/Ai/config/prices.php.'])]
+    #[TestWith(['--candidates', '1', 'Each count of candidates must be a whole number from 2 to 40.'])]
+    #[TestWith(['--candidates', '41', 'Each count of candidates must be a whole number from 2 to 40.'])]
+    #[TestWith(['--min-score', '1.2', 'Each minimum score must be a number from 0 to 1.'])]
+    public function a_reranker_option_that_is_not_valid_fails_before_a_request(string $option, string $value, string $error): void
+    {
+        $this->measure([$option => $value])->expectsOutputToContain($error)->assertFailed();
     }
 }

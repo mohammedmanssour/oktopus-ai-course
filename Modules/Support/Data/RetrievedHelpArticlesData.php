@@ -25,6 +25,12 @@ class RetrievedHelpArticlesData
 
     public RetrievalStatus $status = RetrievalStatus::Completed;
 
+    /** True when the reranker was on and failed, so the order is the order of the search (ADR 0052). */
+    public bool $rerank_failed = false;
+
+    /** The tokens of the reranking, also when its scores came from the cache. */
+    public int $rerank_tokens = 0;
+
     /**
      * A result with no chunk and a status.
      */
@@ -52,5 +58,15 @@ class RetrievedHelpArticlesData
         $similarity = ($this->chunks[0] ?? null)?->similarity;
 
         return $similarity === null ? null : round($similarity, 3);
+    }
+
+    /**
+     * The score of the reranker for the first chunk in the block, with 3 decimals. Null when no reranker set the order.
+     */
+    public function firstScore(): ?float
+    {
+        $score = ($this->chunks[0] ?? null)?->score;
+
+        return $score === null ? null : round($score, 3);
     }
 }

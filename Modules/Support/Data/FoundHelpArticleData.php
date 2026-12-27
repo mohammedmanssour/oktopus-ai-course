@@ -25,4 +25,7 @@ class FoundHelpArticleData
      * keyword search found the article (ADR 0050).
      */
     public ?float $similarity = null;
+
+    /** The score of the reranker for that chunk (ADR 0052). Null when no reranker set the order. */
+    public ?float $score = null;
 }

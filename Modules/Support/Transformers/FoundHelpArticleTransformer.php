@@ -10,7 +10,8 @@ use Modules\Support\Data\FoundHelpArticleData;
  * One result of a search of the help articles: the article, a short extract of its body, the section of its best
  * chunk, and its similarity to the question. An app opens the article at the section (ADR 0039): the anchor is
  * Str::slug() of the heading. The section is null when the best chunk is the start of the article. A developer reads the similarity to understand a bad result. The page of an app does not show it.
- * It is null when the embedding provider failed and the keyword search found the article (ADR 0050).
+ * It is null when the embedding provider failed and the keyword search found the article (ADR 0050). The sequence of the
+ * articles is their rank. With the reranker, it is not the sequence of the similarities (ADR 0052).
  * The response has no vector.
  */
 class FoundHelpArticleTransformer extends TransformerAbstract

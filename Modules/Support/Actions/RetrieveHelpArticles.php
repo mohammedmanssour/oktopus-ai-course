@@ -117,6 +117,8 @@ class RetrieveHelpArticles
             'not_fit' => $notFit,
             'estimated_tokens' => $tokens,
             'status' => $found->origin === ChunkSearchOrigin::Keyword ? RetrievalStatus::KeywordsOnly : RetrievalStatus::Completed,
+            'rerank_failed' => $found->rerank_failed,
+            'rerank_tokens' => $found->rerank_tokens,
         ]);
     }
 

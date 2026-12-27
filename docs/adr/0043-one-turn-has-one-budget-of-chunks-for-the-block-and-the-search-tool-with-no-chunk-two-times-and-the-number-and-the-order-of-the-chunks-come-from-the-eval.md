@@ -57,3 +57,7 @@ The table, on 2026-12-25, with `claude-sonnet-5-5`: the 36 cases of the groups `
 - A change of a setting needs a new run of the eval. The version of the run names the settings.
 - The evals `assistant` and `conversation` use the same settings, and their version does not name them yet.
 - Module 15 changes the rank and measures the limit again. Module 16 adds the parent section of a chunk inside the same budget.
+
+## Note (ADR 0052)
+
+The rank is better since the reranker, so the limit was measured again. The block has 4 chunks. The two known losses of a block of 4 passed 3 of 3 runs. The budget of a turn did not change.

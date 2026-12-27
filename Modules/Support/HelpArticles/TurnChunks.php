@@ -170,15 +170,22 @@ final class TurnChunks
      * result of a search. The section of an article is the section of its chunk with the highest similarity. A
      * repeated chunk counts with the similarity of its search: the model has its text.
      *
-     * A chunk of the keyword search has no similarity (ADR 0050). When the turn has one, the sequence decides: the block,
-     * then each search, each with its best chunk first.
+     * With the reranker, the score replaces the similarity (ADR 0052): the chunk with the best score answers best.
+     *
+     * A chunk of the keyword search has no similarity (ADR 0050), and a chunk has no score when the reranker failed for its
+     * search. When some chunks of the turn have the number and others do not, the sequence decides: the block, then each
+     * search, each with its best chunk first.
      */
     public function articles(): TurnArticles
     {
         $chunks = [...$this->block, ...$this->found()];
 
-        if (array_all($chunks, fn (FoundHelpArticleChunkData $found): bool => $found->similarity !== null)) {
-            usort($chunks, fn (FoundHelpArticleChunkData $a, FoundHelpArticleChunkData $b): int => $b->similarity <=> $a->similarity);
+        $rank = array_any($chunks, fn (FoundHelpArticleChunkData $found): bool => $found->score !== null)
+            ? fn (FoundHelpArticleChunkData $found): ?float => $found->score
+            : fn (FoundHelpArticleChunkData $found): ?float => $found->similarity;
+
+        if (array_all($chunks, fn (FoundHelpArticleChunkData $found): bool => $rank($found) !== null)) {
+            usort($chunks, fn (FoundHelpArticleChunkData $a, FoundHelpArticleChunkData $b): int => $rank($b) <=> $rank($a));
         }
 
         return TurnArticles::ofChunks($chunks);

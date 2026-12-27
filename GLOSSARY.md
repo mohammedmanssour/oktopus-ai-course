@@ -352,6 +352,18 @@ _Avoid_: Full-text search (that is the technique), fuzzy search, exact search, l
 A search that runs the vector search and the keyword search for one question, and merges the two lists into one. The merge reads the positions, not the scores. In Oktopus, it is a mode of the search that is off: `hybrid_all` does it for each question, and `hybrid_exact` only for a question with an exact term. The fallback of a failed provider is not a hybrid search: it has one list.
 _Avoid_: Combined search, mixed search, two-way search
 
+**Candidate** (of a search):
+A chunk that the first stage of the search gives to the reranker. It has no minimum similarity, and the channel of the request can read it. A candidate is not a result: the reranker and the minimum score decide.
+_Avoid_: Hit, result (for this meaning), the applicant of a driver application
+
+**Reranker**:
+A model that reads a question and a chunk together, and gives a score for how well the chunk answers the question. It is the second stage of the search: it sets the order of the candidates. It finds no new chunk, and it writes no text. The search works without it.
+_Avoid_: Cross-encoder (that is the technique), judge, second search
+
+**Minimum score**:
+The lowest score of the reranker of a chunk that a search returns. It replaces the minimum similarity when the reranker worked. A score of one reranking model does not compare with a score of a different model.
+_Avoid_: Threshold (alone), confidence, probability
+
 **Search question**:
 The text with which code searches the help articles for one message, before the prompt. By default, it is the words of the user. It can also be the last question joined with the new one, or one complete question that a small model writes. It is for the search only: the prompt keeps the words of the user.
 _Avoid_: Query rewriting, standalone question, condensed question, the query of the search tool (the large model writes that one)

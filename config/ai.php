@@ -18,7 +18,7 @@ return [
     'default_for_audio' => 'openai',
     'default_for_transcription' => 'openai',
     'default_for_embeddings' => 'voyageai',
-    'default_for_reranking' => 'cohere',
+    'default_for_reranking' => 'voyageai',
     'default_for_classification' => 'typesafe',
 
     /*
@@ -47,6 +47,13 @@ return [
             // the vectors that the search reads. This cache is for the text that has no row: a job that failed after
             // its request, an article that returns to an earlier text, and a measurement of a chunk size.
             'document_seconds' => (int) env('AI_EMBEDDING_DOCUMENT_CACHE_SECONDS', 60 * 60 * 24 * 30),
+        ],
+        // The SDK has no cache for the scores of a reranker, so RerankTexts has its own (ADR 0052). The key is a hash of
+        // the model, the query, and each document, so a changed article makes a new key. The cache holds numbers only.
+        // An own store lets a measurement of the time run with no stored score: AI_RERANKING_CACHE_STORE=array.
+        'reranking' => [
+            'store' => env('AI_RERANKING_CACHE_STORE', env('CACHE_STORE', 'database')),
+            'seconds' => (int) env('AI_RERANKING_CACHE_SECONDS', 60 * 60 * 24 * 7),
         ],
     ],
 
@@ -193,6 +200,19 @@ return [
                     'max_text_tokens' => 32_000,
                     'max_request_texts' => 1_000,
                     'max_request_tokens' => 320_000,
+                ],
+                // Each reranking of Oktopus comes from this model (ADR 0052). The minimum score of the help articles
+                // (support.articles.rerank.min_score) was measured with it: a score of one model does not compare with
+                // a score of a different model. Measure the minimum again when you change the model.
+                'reranking' => [
+                    'default' => 'rerank-3',
+                    // The limits that VoyageAI documents for rerank-3 and rerank-3-lite: the tokens of the query, of the
+                    // query and one document, and of one request, and the documents of one request. RerankTexts refuses
+                    // a request above them before it is sent.
+                    'max_query_tokens' => 8_000,
+                    'max_pair_tokens' => 32_000,
+                    'max_request_documents' => 1_000,
+                    'max_request_tokens' => 600_000,
                 ],
             ],
         ],

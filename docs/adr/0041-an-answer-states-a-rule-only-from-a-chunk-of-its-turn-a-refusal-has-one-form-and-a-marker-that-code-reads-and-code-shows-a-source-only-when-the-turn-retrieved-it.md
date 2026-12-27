@@ -64,3 +64,7 @@ The runs, on 2026-12-25, with `claude-sonnet-5-5`:
 ## Note (ADR 0048)
 
 Since Module 14, Lesson 4, the stream removes `[NO_ANSWER]` from its text parts. The consequence about the second marker in the stream is corrected.
+
+## Note (ADR 0052)
+
+The score of a reranker is measured now. With a minimum score of 0.50, 17 of the 20 questions of the groups `none` and `off` get an empty block, and no passage is lost. It is not each question, so the model still decides, with the rules of this record.

@@ -221,4 +221,26 @@ class TurnChunksTest extends TestCase
     {
         return array_map(fn (FoundHelpArticleChunkData $found): string => $found->chunk->article->slug.'#'.$found->chunk->position, $chunks);
     }
+
+    /**
+     * The reranker can put a chunk with a lower similarity first (ADR 0052).
+     */
+    #[Test]
+    public function with_the_reranker_the_section_is_the_section_of_the_chunk_with_the_best_score(): void
+    {
+        $id = 7;
+        $cost = $this->foundChunk('when-the-driver-cancels', 'It costs you nothing.', position: 1, similarity: 0.41, articleId: $id, heading: 'The cost', section: 1);
+        $next = $this->foundChunk('when-the-driver-cancels', 'Request a new trip.', position: 2, similarity: 0.62, articleId: $id, heading: 'What to do', section: 2);
+        $cost->score = 0.9;
+        $next->score = 0.6;
+
+        $turn = TurnChunks::none();
+        $turn->addSearch([$next]);
+        $turn->addSearch([$cost]);
+        $this->assertSame(['heading' => 'The cost', 'anchor' => 'the-cost'], $turn->articles()->section('when-the-driver-cancels'));
+
+        // The reranker failed for the second search: no number compares the two chunks, so the sequence decides.
+        $cost->score = null;
+        $this->assertSame(['heading' => 'What to do', 'anchor' => 'what-to-do'], $turn->articles()->section('when-the-driver-cancels'));
+    }
 }

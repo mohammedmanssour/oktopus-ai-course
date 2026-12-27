@@ -7,6 +7,9 @@ use Illuminate\Support\ServiceProvider;
 use Laravel\Ai\Events\EmbeddingsFailed;
 use Laravel\Ai\Events\EmbeddingsGenerated;
 use Laravel\Ai\Events\GeneratingEmbeddings;
+use Laravel\Ai\Events\Reranked;
+use Laravel\Ai\Events\Reranking;
+use Laravel\Ai\Events\RerankingFailed;
 use Modules\Ai\Console\ContextConversationCommand;
 use Modules\Ai\Console\ContextRunsCommand;
 use Modules\Ai\Console\ContextShowCommand;
@@ -19,6 +22,7 @@ use Modules\Ai\Context\CompactedSteps;
 use Modules\Ai\Context\LimitedRuns;
 use Modules\Ai\Evals\EvalRegistry;
 use Modules\Ai\Listeners\LogEmbeddingRequests;
+use Modules\Ai\Listeners\LogRerankingRequests;
 use Modules\Ai\Support\Pricing;
 
 /**
@@ -36,6 +40,9 @@ use Modules\Ai\Support\Pricing;
  *
  * It has the embeddings (ADR 0031): the action EmbedTexts that makes each embedding of Oktopus, a log line for each
  * embedding request (LogEmbeddingRequests), and the command ai:similarity.
+ *
+ * It has the reranker (ADR 0052): the action RerankTexts that makes each reranking of Oktopus, and a log line for each
+ * reranking request (LogRerankingRequests).
  */
 class AiServiceProvider extends ServiceProvider
 {
@@ -53,7 +60,8 @@ class AiServiceProvider extends ServiceProvider
         $this->app->scoped(LimitedRuns::class);
         $this->app->scoped(CompactedSteps::class);
         $this->app->scoped(LogEmbeddingRequests::class);
-        $this->app->bind(Pricing::class, fn (): Pricing => new Pricing((array) config('prices.models'), (array) config('prices.embedding_models')));
+        $this->app->scoped(LogRerankingRequests::class);
+        $this->app->bind(Pricing::class, fn (): Pricing => new Pricing((array) config('prices.models'), (array) config('prices.embedding_models'), (array) config('prices.reranking_models')));
     }
 
     public function boot(): void
@@ -63,6 +71,9 @@ class AiServiceProvider extends ServiceProvider
         Event::listen(GeneratingEmbeddings::class, [LogEmbeddingRequests::class, 'started']);
         Event::listen(EmbeddingsGenerated::class, [LogEmbeddingRequests::class, 'generated']);
         Event::listen(EmbeddingsFailed::class, [LogEmbeddingRequests::class, 'failed']);
+        Event::listen(Reranking::class, [LogRerankingRequests::class, 'started']);
+        Event::listen(Reranked::class, [LogRerankingRequests::class, 'reranked']);
+        Event::listen(RerankingFailed::class, [LogRerankingRequests::class, 'failed']);
 
         if ($this->app->runningInConsole()) {
             $this->commands([
