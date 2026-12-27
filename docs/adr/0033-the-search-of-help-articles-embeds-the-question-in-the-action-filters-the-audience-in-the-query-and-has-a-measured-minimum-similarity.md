@@ -54,3 +54,7 @@ Since Module 12, the vector search reads chunks. `SearchHelpArticleChunks` has t
 ## Note (ADR 0040)
 
 Since Module 12, Lesson 4, the vector of a document is cached too, for 30 days (`ai.caching.embeddings.document_seconds`). The input type is a part of the key, so a document and a query with the same text have different keys.
+
+## Note (ADR 0050)
+
+Since Module 15, a failure of the provider is not always a 503. A keyword search reads the chunks from a full-text index, and `similarity` is then null in the response. The 503 stays for a question whose words are in no chunk.

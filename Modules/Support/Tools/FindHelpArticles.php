@@ -50,6 +50,7 @@ use Modules\Users\Enums\Channel;
  * - A query below 3 or above 300 characters is a message to the model, not a search.
  * - One run can search `support.articles.tool.max_searches` times. The next call makes no request, and its result
  *   says so. The step limit of the agent is the last guard, not the first.
+ * - When the embedding provider failed and the keyword search found chunks, a line above them says so (ADR 0050).
  * - A search with no result, and a search that failed, each give one line. A failed search does not stop the run:
  *   the answer says that the help articles are not available now.
  * - The run counts its searches and holds their chunks in TurnChunks, which the action that builds the agent gives
@@ -64,10 +65,10 @@ final class FindHelpArticles extends SimilaritySearch
 {
     /**
      * The most characters of a result: a block at `support.articles.context.max_tokens` (2,500 estimated tokens, which
-     * are approximately 6,150 characters of text), its tags, and the two lines about the chunks that are not in it. A
-     * test holds it.
+     * are approximately 6,150 characters of text), its tags, the line of the keyword search, and the two lines about the
+     * chunks that are not in it. A test holds it.
      */
-    public const int MaxResultCharacters = 6_650;
+    public const int MaxResultCharacters = 6_850;
 
     public const string NoMatch = 'No help article matches this search.';
 
@@ -154,7 +155,7 @@ final class FindHelpArticles extends SimilaritySearch
         return match (true) {
             $retrieved->status === RetrievalStatus::Unavailable => self::Unavailable,
             $retrieved->chunks === [] => self::NoMatch,
-            default => HelpArticlesBlock::forSearch($search),
+            default => HelpArticlesBlock::forSearch($search, $retrieved->status),
         };
     }
 }

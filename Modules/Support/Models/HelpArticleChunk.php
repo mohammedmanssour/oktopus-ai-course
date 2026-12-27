@@ -31,6 +31,7 @@ use Modules\Users\Enums\Channel;
  * @property ?string $heading the heading of the section where the chunk starts, or null before the first heading
  * @property ?string $anchor the name of that section in a link
  * @property int $section_position the place of that section in the article, from 0
+ * @property string $search_vector the words of the heading and of the content for the keyword search; PostgreSQL calculates it (ADR 0050)
  * @property string $chunker the name and the settings of the chunker that made the chunk (ChunkerVersion)
  * @property ?Carbon $created_at
  * @property ?Carbon $updated_at
@@ -61,12 +62,13 @@ class HelpArticleChunk extends Model
 
     /**
      * The vector is 1,024 numbers. It is never in an API response or a log: it is large, and it can give back a
-     * part of its text.
+     * part of its text. The words of the keyword search repeat the content.
      *
      * @var list<string>
      */
     protected $hidden = [
         'embedding',
+        'search_vector',
     ];
 
     /**

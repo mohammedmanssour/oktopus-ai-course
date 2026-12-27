@@ -25,6 +25,7 @@ use Modules\Users\Enums\Channel;
  * - The question is normalized: lower case, and one space between words. So "How do I pay it?" and "how do i
  *   pay  it?" have one vector, and the second search reads it from the cache.
  * - When no chunk is near enough, the result is an empty list. It is a result, not an error.
+ * - When the embedding provider fails, the articles come from the keyword search, with no similarity (ADR 0050).
  */
 class SearchHelpArticles
 {
@@ -32,7 +33,7 @@ class SearchHelpArticles
         AsObject;
 
     /**
-     * @throws HelpArticleSearchUnavailableException when the AI provider could not embed the question
+     * @throws HelpArticleSearchUnavailableException when the AI provider could not embed the question, and the keyword search found nothing
      */
     public function handle(Channel $channel, HelpArticleSearchData $search): HelpArticleSearchResultData
     {
@@ -56,6 +57,7 @@ class SearchHelpArticles
 
         return HelpArticleSearchResultData::fromArray([
             'articles' => array_slice(array_values($articles), 0, $limit),
+            'origin' => $found->origin,
             'question' => $found->question,
             'min_similarity' => $found->min_similarity,
             'limit' => $limit,

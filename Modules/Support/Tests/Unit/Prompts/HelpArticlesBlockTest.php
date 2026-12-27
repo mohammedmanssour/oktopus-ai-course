@@ -141,6 +141,19 @@ class HelpArticlesBlockTest extends TestCase
     }
 
     #[Test]
+    public function the_chunks_of_the_keyword_search_have_a_line_above_them_and_the_block_still_becomes_one_line(): void
+    {
+        $retrieved = $this->retrieved();
+        $retrieved->status = RetrievalStatus::KeywordsOnly;
+
+        $block = (string) HelpArticlesBlock::for($retrieved);
+
+        $this->assertStringStartsWith("<help_articles>\n".HelpArticlesBlock::KeywordsOnly."\n<help_article slug=\"pay-an-unpaid-trip\"", $block);
+        $this->assertSame(['pay-an-unpaid-trip'], HelpArticlesBlock::slugs($block));
+        $this->assertSame('Help articles of that turn: pay-an-unpaid-trip.', HelpArticlesBlock::asOneLine($block));
+    }
+
+    #[Test]
     public function with_the_retrieval_off_there_is_no_block(): void
     {
         $this->assertNull(HelpArticlesBlock::for(RetrievedHelpArticlesData::without(RetrievalStatus::Off)));

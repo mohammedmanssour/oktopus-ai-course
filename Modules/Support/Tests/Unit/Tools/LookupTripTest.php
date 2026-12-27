@@ -196,6 +196,24 @@ class LookupTripTest extends TestCase
         $this->assertStringNotContainsString('help_article', (new LookupTrip($user))->handle(new Request(['trip_id' => $cancelled->id])));
     }
 
+    /**
+     * The line above the rules says that they are the rules for this cancellation reason. A keyword result cannot say it.
+     */
+    #[Test]
+    public function when_only_the_keyword_search_answers_the_result_is_the_trip_and_the_turn_gets_no_chunk(): void
+    {
+        HelpArticle::factory()->withChunk(FakeVectors::vector([1, 0]))->create(['slug' => 'cancel-a-trip', 'body' => 'A cancellation costs nothing.']);
+        EmbedTexts::mock()->shouldReceive('handle')->once()->andThrow(new AiProviderUnavailableException(new Exception('Rate limit exceeded.')));
+        $user = User::factory()->create();
+        $trip = Trip::factory()->for($user, 'rider')->cancelled()->create(['cancellation_reason' => TripCancellationReason::RiderCancelled]);
+        $turn = TurnChunks::none();
+
+        $result = (new LookupTrip($user, $turn))->handle(new Request(['trip_id' => $trip->id]));
+
+        $this->assertStringNotContainsString(LookupTrip::RuleLine, $result);
+        $this->assertSame([], $turn->foundSlugs());
+    }
+
     #[Test]
     public function when_the_search_fails_the_result_is_the_trip(): void
     {

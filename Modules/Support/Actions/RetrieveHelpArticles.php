@@ -11,6 +11,7 @@ use Modules\Support\Data\FoundHelpArticleChunkData;
 use Modules\Support\Data\HelpArticleSearchData;
 use Modules\Support\Data\RetrievedHelpArticlesData;
 use Modules\Support\Data\SearchQuestionData;
+use Modules\Support\Enums\ChunkSearchOrigin;
 use Modules\Support\Enums\RetrievalMode;
 use Modules\Support\Enums\RetrievalStatus;
 use Modules\Support\Exceptions\HelpArticleSearchUnavailableException;
@@ -33,6 +34,8 @@ use Modules\Users\Enums\Channel;
  *   never cut.
  * - A failed search does not stop the question. The assistant can still read trips and payments with its tools.
  *   The result has no chunk and the status Unavailable, and a warning is in the log.
+ * - When the embedding provider failed and the keyword search found chunks, the status is KeywordsOnly (ADR 0050). The
+ *   prompt says it, because a chunk with a word of the question can be of a different subject.
  * - A text below the minimum length of a search, such as "ok", makes no request. The length is the length of the
  *   text as the search embeds it (SearchHelpArticles::normalize()), so a text of spaces that cannot be seen
  *   makes no request too.
@@ -112,7 +115,7 @@ class RetrieveHelpArticles
             'chunks' => $chunks,
             'not_fit' => $notFit,
             'estimated_tokens' => $tokens,
-            'status' => RetrievalStatus::Completed,
+            'status' => $found->origin === ChunkSearchOrigin::Keyword ? RetrievalStatus::KeywordsOnly : RetrievalStatus::Completed,
         ]);
     }
 

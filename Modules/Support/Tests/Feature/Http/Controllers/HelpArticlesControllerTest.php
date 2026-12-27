@@ -149,6 +149,20 @@ class HelpArticlesControllerTest extends TestCase
         $this->assertStringNotContainsString('org-123', (string) $response->getContent());
     }
 
+    /**
+     * The admin policy has the word "refund" three times. The filter is in the keyword query too.
+     */
+    #[Test]
+    public function when_the_ai_provider_fails_a_rider_gets_the_articles_with_a_word_of_the_question_and_no_similarity(): void
+    {
+        EmbedTexts::mock()->shouldReceive('handle')->andThrow(new AiProviderUnavailableException(new Exception('Rate limit of org-123 exceeded.')));
+
+        $this->search(Channel::UserApp, ['question' => 'How do I get a refund for an open trip?'])
+            ->assertOk()
+            ->assertJsonPath('data.*.slug', ['ask-for-a-refund'])
+            ->assertJsonPath('data.0.similarity', null);
+    }
+
     #[Test]
     public function the_rate_limit_stops_a_user_in_the_three_apps_together_and_not_a_different_user(): void
     {

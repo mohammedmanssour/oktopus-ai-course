@@ -13,6 +13,7 @@ use Modules\Ai\Tests\Support\FakeVectors;
 use Modules\Support\Actions\PrepareQuestion;
 use Modules\Support\Actions\ReadUserState;
 use Modules\Support\Actions\RecordTokenUsage;
+use Modules\Support\Actions\SearchHelpArticleChunksByKeyword;
 use Modules\Support\Actions\SearchHelpArticles;
 use Modules\Support\Agents\SearchQuestionAgent;
 use Modules\Support\Conversations\ContextLimit;
@@ -260,6 +261,7 @@ class PrepareQuestionTest extends TestCase
     {
         $this->withHelpArticles();
         EmbedTexts::mock()->shouldReceive('handle')->andThrow(new AiProviderUnavailableException(new Exception('Rate limit exceeded.')));
+        SearchHelpArticleChunksByKeyword::mock()->shouldReceive('handle')->andReturn(collect());
 
         $prepared = PrepareQuestion::make()->handle(User::factory()->create(), $this->question());
 

@@ -169,12 +169,17 @@ final class TurnChunks
      * The articles of the turn, for the check of a source: each article that has a chunk in the block or in the
      * result of a search. The section of an article is the section of its chunk with the highest similarity. A
      * repeated chunk counts with the similarity of its search: the model has its text.
+     *
+     * A chunk of the keyword search has no similarity (ADR 0050). When the turn has one, the sequence decides: the block,
+     * then each search, each with its best chunk first.
      */
     public function articles(): TurnArticles
     {
         $chunks = [...$this->block, ...$this->found()];
 
-        usort($chunks, fn (FoundHelpArticleChunkData $a, FoundHelpArticleChunkData $b): int => $b->similarity <=> $a->similarity);
+        if (array_all($chunks, fn (FoundHelpArticleChunkData $found): bool => $found->similarity !== null)) {
+            usort($chunks, fn (FoundHelpArticleChunkData $a, FoundHelpArticleChunkData $b): int => $b->similarity <=> $a->similarity);
+        }
 
         return TurnArticles::ofChunks($chunks);
     }

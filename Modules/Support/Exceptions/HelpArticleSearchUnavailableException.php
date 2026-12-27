@@ -7,7 +7,8 @@ use Throwable;
 
 /**
  * The search of the help articles could not embed the question: the AI provider failed, refused, or did not answer
- * in time. The search has no second way to find an article yet, so it fails fast and returns no partial result.
+ * in time. The keyword search then found nothing too (ADR 0050). An empty list would say that no article exists, and
+ * nobody knows that, so the search fails.
  * The text of the provider is in the previous exception, for the log.
  */
 class HelpArticleSearchUnavailableException extends HTTPException

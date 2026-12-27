@@ -23,7 +23,10 @@ class ChunksAreReadThroughTheAudienceTest extends TestCase
     use ScansPhpFiles;
 
     /** The classes that read chunks for a user. Each one calls readableIn(). */
-    private const array ReadForAUser = ['Modules/Support/Actions/SearchHelpArticleChunks.php'];
+    private const array ReadForAUser = [
+        'Modules/Support/Actions/SearchHelpArticleChunks.php',
+        'Modules/Support/Actions/SearchHelpArticleChunksByKeyword.php',
+    ];
 
     /** The classes that write or count chunks, with no user. */
     private const array HaveNoUser = [

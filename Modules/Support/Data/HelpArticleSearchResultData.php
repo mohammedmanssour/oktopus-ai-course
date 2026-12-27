@@ -2,6 +2,7 @@
 
 namespace Modules\Support\Data;
 
+use Modules\Support\Enums\ChunkSearchOrigin;
 use MohammedManssour\DTO\Concerns\AsDTO;
 
 /**
@@ -11,13 +12,16 @@ class HelpArticleSearchResultData
 {
     use AsDTO;
 
-    /** @var list<FoundHelpArticleData> the articles at or above the minimum similarity, the nearest first */
+    /** @var list<FoundHelpArticleData> the articles of the chunks, each one time, the best first */
     public array $articles = [];
+
+    /** Which search found the articles: by meaning, or by keywords after a failure of the embedding provider. */
+    public ChunkSearchOrigin $origin = ChunkSearchOrigin::Vector;
 
     /** The question as the search embedded it: lower case, with one space between words. */
     public string $question;
 
-    /** The lowest similarity of a result in this search. */
+    /** The lowest similarity of a result in this search. The keyword search does not use it. */
     public float $min_similarity;
 
     /** The most articles of this search. */

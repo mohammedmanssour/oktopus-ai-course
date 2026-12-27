@@ -70,6 +70,7 @@ class AnswersEvalTest extends TestCase
             'unknown_sources' => ['pay-with-cash'],
             'unretrieved_sources' => ['payment-methods'],
             'help_articles' => ['pay-an-unpaid-trip'],
+            'retrieval' => 'completed',
             'tool_calls' => [],
             'steps' => 1,
             'searches' => 0,

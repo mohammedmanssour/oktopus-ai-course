@@ -44,10 +44,13 @@ class RetrievedHelpArticlesData
     }
 
     /**
-     * The similarity of the nearest chunk in the block, with 3 decimals. Null when the block has no chunk.
+     * The similarity of the nearest chunk in the block, with 3 decimals. Null when the block has no chunk, and when the
+     * keyword search found it.
      */
     public function firstSimilarity(): ?float
     {
-        return $this->chunks === [] ? null : round($this->chunks[0]->similarity, 3);
+        $similarity = ($this->chunks[0] ?? null)?->similarity;
+
+        return $similarity === null ? null : round($similarity, 3);
     }
 }

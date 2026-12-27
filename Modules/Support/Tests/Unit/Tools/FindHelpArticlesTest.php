@@ -208,11 +208,26 @@ class FindHelpArticlesTest extends TestCase
     public function a_search_that_failed_gives_one_line_and_counts(): void
     {
         $turn = TurnChunks::none();
-        $this->article('when-the-driver-cancels', [1, 0.1]);
+        $this->article('apply-to-drive', [1, 0.1], 'Your licence is a photo.');
         EmbedTexts::mock()->shouldReceive('handle')->once()->andThrow(new AiProviderUnavailableException(new Exception('Rate limit exceeded.')));
 
         $this->assertSame(FindHelpArticles::Unavailable, $this->find(turn: $turn));
         $this->assertSame(1, $turn->searches());
+    }
+
+    #[Test]
+    public function a_result_of_the_keyword_search_has_a_line_above_its_articles_and_its_articles_are_in_the_turn(): void
+    {
+        $turn = TurnChunks::none();
+        $this->article('when-the-driver-cancels', [0, 1], 'The cancellation of a driver costs you nothing.');
+        EmbedTexts::mock()->shouldReceive('handle')->andThrow(new AiProviderUnavailableException(new Exception('Rate limit exceeded.')));
+
+        $first = $this->find(turn: $turn);
+        $second = $this->find(turn: $turn);
+
+        $this->assertStringStartsWith("<help_articles>\n".HelpArticlesBlock::KeywordsOnly."\n<help_article slug=\"when-the-driver-cancels\"", $first);
+        $this->assertStringNotContainsString(HelpArticlesBlock::KeywordsOnly, $second, 'The second result has no new text.');
+        $this->assertTrue($turn->articles()->has('when-the-driver-cancels'));
     }
 
     #[Test]
@@ -357,7 +372,7 @@ class FindHelpArticlesTest extends TestCase
         $result = $this->find();
 
         $this->assertGreaterThan(5000, mb_strlen($result), 'The result has '.mb_strlen($result).' characters.');
-        $this->assertLessThanOrEqual(FindHelpArticles::MaxResultCharacters, mb_strlen($result));
+        $this->assertLessThanOrEqual(FindHelpArticles::MaxResultCharacters - mb_strlen(HelpArticlesBlock::KeywordsOnly."\n"), mb_strlen($result), 'The line of the keyword search has its place.');
         $this->assertLessThan(12, count(HelpArticlesBlock::slugs($result)));
     }
 

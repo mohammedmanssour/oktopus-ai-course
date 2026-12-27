@@ -120,6 +120,19 @@ class HelpArticleChunkTest extends TestCase
     }
 
     #[Test]
+    public function postgresql_calculates_the_words_of_a_chunk_from_its_heading_and_its_content_and_again_after_a_change(): void
+    {
+        $chunk = HelpArticleChunk::factory()->create(['heading' => 'Unpaid trips', 'content' => 'Tap Pay.']);
+
+        $this->assertSame("'pay':4 'tap':3 'trip':2B 'unpaid':1B", $chunk->refresh()->search_vector);
+
+        $chunk->update(['heading' => null, 'content' => 'Select a card.']);
+
+        $this->assertSame("'card':3 'select':1", $chunk->refresh()->search_vector);
+        $this->assertArrayNotHasKey('search_vector', $chunk->toArray());
+    }
+
+    #[Test]
     public function the_vector_is_not_in_the_array_form_of_a_chunk(): void
     {
         $chunk = HelpArticleChunk::factory()->create();

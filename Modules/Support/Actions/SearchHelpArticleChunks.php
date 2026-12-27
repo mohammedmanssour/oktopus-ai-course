@@ -3,6 +3,7 @@
 namespace Modules\Support\Actions;
 
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Log;
 use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
 use Modules\Ai\Actions\EmbedTexts;
@@ -12,13 +13,14 @@ use Modules\Ai\Exceptions\AiProviderUnavailableException;
 use Modules\Support\Data\FoundHelpArticleChunkData;
 use Modules\Support\Data\HelpArticleChunkSearchResultData;
 use Modules\Support\Data\HelpArticleSearchData;
+use Modules\Support\Enums\ChunkSearchOrigin;
 use Modules\Support\Exceptions\HelpArticleSearchUnavailableException;
 use Modules\Support\Models\HelpArticleChunk;
 use Modules\Users\Enums\Channel;
 
 /**
  * Finds the chunks of the help articles that are nearest in meaning to a question, for a request of one channel
- * (ADR 0037). It is the one vector search of the help articles: the search page of an app (SearchHelpArticles) and
+ * (ADR 0037). It is the one search of the help articles: the search page of an app (SearchHelpArticles) and
  * the retrieval of a prompt (RetrieveHelpArticles) call it.
  *
  * - The question is normalized (SearchHelpArticles::normalize()), so two forms of one question have one vector, and
@@ -31,6 +33,9 @@ use Modules\Users\Enums\Channel;
  * - The query does not read the vector column: a result has no vector. Each chunk has its article, for the slug and
  *   the title.
  * - When no chunk is near enough, the result is an empty list. It is a result, not an error.
+ * - When the embedding provider fails or is too slow, the keyword search reads the same table (ADR 0050,
+ *   SearchHelpArticleChunksByKeyword). The result says it in `origin`, and one warning is in the log. When no chunk has a
+ *   word of the question, the search fails: an empty list would say that no article exists.
  */
 class SearchHelpArticleChunks
 {
@@ -40,7 +45,7 @@ class SearchHelpArticleChunks
     /**
      * @param  HelpArticleSearchData  $search  the question, the most chunks, and the lowest similarity
      *
-     * @throws HelpArticleSearchUnavailableException when the AI provider could not embed the question
+     * @throws HelpArticleSearchUnavailableException when the AI provider could not embed the question, and the keyword search found nothing
      */
     public function handle(Channel $channel, HelpArticleSearchData $search): HelpArticleChunkSearchResultData
     {
@@ -52,7 +57,13 @@ class SearchHelpArticleChunks
         try {
             $embedded = EmbedTexts::make()->handle([$question], EmbeddingPurpose::Query);
         } catch (AiProviderUnavailableException|AiProviderTimeoutException $exception) {
-            throw new HelpArticleSearchUnavailableException($exception);
+            return HelpArticleChunkSearchResultData::fromArray([
+                'chunks' => $this->byKeyword($channel, $question, $limit, $exception)->all(),
+                'origin' => ChunkSearchOrigin::Keyword,
+                'question' => $question,
+                'min_similarity' => $minSimilarity,
+                'limit' => $limit,
+            ]);
         }
 
         return HelpArticleChunkSearchResultData::fromArray([
@@ -63,6 +74,30 @@ class SearchHelpArticleChunks
             'tokens' => $embedded->tokens,
             'cost_usd' => $embedded->cost_usd,
         ]);
+    }
+
+    /**
+     * The chunks of the keyword search, after a failure of the embedding provider. The log line has no text of the user.
+     *
+     * @return Collection<int, FoundHelpArticleChunkData>
+     *
+     * @throws HelpArticleSearchUnavailableException when no chunk has a word of the question
+     */
+    private function byKeyword(Channel $channel, string $question, int $limit, AiProviderUnavailableException|AiProviderTimeoutException $failure): Collection
+    {
+        $chunks = SearchHelpArticleChunksByKeyword::make()->handle($channel, $question, $limit);
+
+        if ($chunks->isEmpty()) {
+            throw new HelpArticleSearchUnavailableException($failure);
+        }
+
+        Log::warning('The embedding provider failed. The help articles were searched by keywords only.', [
+            'channel' => $channel->value,
+            'exception' => $failure::class,
+            'chunks' => $chunks->count(),
+        ]);
+
+        return $chunks;
     }
 
     /**

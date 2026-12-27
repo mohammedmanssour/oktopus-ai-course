@@ -26,6 +26,7 @@ use Modules\Support\Data\FoundHelpArticleChunkData;
 use Modules\Support\Data\FoundHelpArticleData;
 use Modules\Support\Data\HelpArticleSearchData;
 use Modules\Support\Data\SearchQuestionData;
+use Modules\Support\Enums\ChunkSearchOrigin;
 use Modules\Support\Enums\HelpArticleAudience;
 use Modules\Support\Enums\RetrievalStatus;
 use Modules\Support\Enums\SearchQuestionMode;
@@ -225,6 +226,10 @@ final class RetrievalEval implements AgentEval, HasMetrics
             $passageRank = self::passageRank($case, $channel, $search, $accepted);
         } catch (HelpArticleSearchUnavailableException $exception) {
             return Output::error(sprintf('The search is unavailable (%s).', class_basename($exception->getPrevious() ?? $exception)));
+        }
+
+        if ($ranking->origin === ChunkSearchOrigin::Keyword) {
+            return Output::error('The embedding provider failed, and the keyword search answered. This is not a score of the search.');
         }
 
         $block = RetrieveHelpArticles::make()->forQuestion($channel, $search);

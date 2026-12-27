@@ -344,6 +344,10 @@ _Avoid_: Agentic RAG, naive RAG, retrieval strategy, search mode (the search que
 A message that has a meaning only with the turn before it, such as "And if I do it?". The model reads the history, so it knows the subject. A search with the words of the message does not.
 _Avoid_: Second question (it can name its subject), contextual query, multi-turn query
 
+**Keyword search**:
+A search that finds the chunks that have a word of the question, in a form of that word. PostgreSQL does it with a full-text index and no AI provider. In Oktopus, it runs only when the embedding provider failed. Its results have a rank and no similarity, and they can be about a different subject.
+_Avoid_: Full-text search (that is the technique), fuzzy search, exact search, lexical search
+
 **Search question**:
 The text with which code searches the help articles for one message, before the prompt. By default, it is the words of the user. It can also be the last question joined with the new one, or one complete question that a small model writes. It is for the search only: the prompt keeps the words of the user.
 _Avoid_: Query rewriting, standalone question, condensed question, the query of the search tool (the large model writes that one)

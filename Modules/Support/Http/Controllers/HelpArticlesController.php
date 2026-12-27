@@ -23,7 +23,9 @@ class HelpArticlesController extends Controller
      * The articles that are nearest in meaning to `question`, the nearest first. An empty list is a 200: no article
      * is near enough, and the client shows the way to send a support request.
      *
-     * @throws HelpArticleSearchUnavailableException when the AI provider could not embed the question: 503
+     * When the embedding provider fails, the articles come from the keyword search, and `similarity` is null (ADR 0050).
+     *
+     * @throws HelpArticleSearchUnavailableException when the AI provider could not embed the question, and no article has a word of it: 503
      */
     public function index(SearchHelpArticlesRequest $request): JsonResponse
     {

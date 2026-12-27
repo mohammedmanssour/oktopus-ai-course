@@ -81,6 +81,23 @@ class TurnChunksTest extends TestCase
     }
 
     /**
+     * The embedding provider can fail between the block and a search. A similarity then compares with nothing.
+     */
+    #[Test]
+    public function with_a_chunk_of_the_keyword_search_the_first_chunk_of_the_turn_gives_the_section(): void
+    {
+        $id = 7;
+        $turn = TurnChunks::none();
+        $turn->addSearch([
+            $this->foundChunk('when-the-driver-cancels', 'It costs you nothing.', position: 1, similarity: null, articleId: $id, heading: 'The cost', section: 1),
+            $this->foundChunk('when-the-driver-cancels', 'Request a new trip.', position: 2, similarity: null, articleId: $id, heading: 'What to do', section: 2),
+        ]);
+        $turn->addSearch([$this->foundChunk('when-the-driver-cancels', 'The start.', position: 3, similarity: 0.62, articleId: $id, heading: 'The end', section: 3)]);
+
+        $this->assertSame(['heading' => 'The cost', 'anchor' => 'the-cost'], $turn->articles()->section('when-the-driver-cancels'));
+    }
+
+    /**
      * Fadi's turn: the search finds two new chunks, and two chunks that the block has. The model gets the new ones.
      */
     #[Test]

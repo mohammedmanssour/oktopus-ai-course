@@ -4,6 +4,7 @@ namespace Modules\Support\Tests\Unit\Actions;
 
 use Exception;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Log;
 use Laravel\Ai\Embeddings;
 use Laravel\Ai\Prompts\EmbeddingsPrompt;
 use Modules\Ai\Actions\EmbedTexts;
@@ -11,9 +12,11 @@ use Modules\Ai\Exceptions\AiProviderTimeoutException;
 use Modules\Ai\Exceptions\AiProviderUnavailableException;
 use Modules\Ai\Tests\Support\FakeVectors;
 use Modules\Support\Actions\SearchHelpArticleChunks;
+use Modules\Support\Actions\SearchHelpArticleChunksByKeyword;
 use Modules\Support\Data\FoundHelpArticleChunkData;
 use Modules\Support\Data\HelpArticleChunkSearchResultData;
 use Modules\Support\Data\HelpArticleSearchData;
+use Modules\Support\Enums\ChunkSearchOrigin;
 use Modules\Support\Enums\HelpArticleAudience;
 use Modules\Support\Exceptions\HelpArticleSearchUnavailableException;
 use Modules\Support\Models\HelpArticle;
@@ -184,8 +187,45 @@ class SearchHelpArticleChunksTest extends TestCase
 
     #[Test]
     #[DataProvider('providerErrors')]
-    public function an_error_of_the_ai_provider_becomes_the_exception_of_the_search(Throwable $error): void
+    public function when_the_ai_provider_fails_the_keyword_search_gives_the_chunks_and_one_warning_is_in_the_log(Throwable $error): void
     {
+        $this->chunk(HelpArticle::factory()->create(), 0, [0, 1], 'Tap Pay to settle the trip.');
+        $this->chunk(HelpArticle::factory()->create(), 0, [1, 0], 'A near chunk with no word of the question.');
+        $this->chunk(HelpArticle::factory()->forAudience(HelpArticleAudience::Admin)->create(), 0, [1, 0], 'Pay: an admin policy.');
+        EmbedTexts::mock()->shouldReceive('handle')->once()->andThrow($error);
+        Log::shouldReceive('warning')->once()->with('The embedding provider failed. The help articles were searched by keywords only.', [
+            'channel' => 'user-app',
+            'exception' => $error::class,
+            'chunks' => 1,
+        ]);
+
+        $result = $this->search();
+
+        $this->assertSame(ChunkSearchOrigin::Keyword, $result->origin);
+        $this->assertSame(['Tap Pay to settle the trip.'], $this->contents($result));
+        $this->assertNull($result->chunks[0]->similarity);
+        $this->assertSame([self::QUESTION, 0, 0.0], [$result->question, $result->tokens, $result->cost_usd]);
+    }
+
+    /**
+     * No near chunk is a result of the vector search. It is not a reason to search by keywords.
+     */
+    #[Test]
+    public function a_vector_search_that_works_makes_no_keyword_search_also_when_it_finds_nothing(): void
+    {
+        SearchHelpArticleChunksByKeyword::mock()->shouldNotReceive('handle');
+        $this->chunk(HelpArticle::factory()->create(), 0, [0, 1], 'Tap Pay to settle the trip.');
+
+        $result = $this->search();
+
+        $this->assertSame([ChunkSearchOrigin::Vector, []], [$result->origin, $result->chunks]);
+    }
+
+    #[Test]
+    #[DataProvider('providerErrors')]
+    public function when_the_ai_provider_fails_and_no_chunk_has_a_word_of_the_question_the_search_fails(Throwable $error): void
+    {
+        $this->chunk(HelpArticle::factory()->create(), 0, [1, 0], 'Your licence is a photo.');
         EmbedTexts::mock()->shouldReceive('handle')->andThrow($error);
 
         try {

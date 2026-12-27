@@ -8,6 +8,7 @@ use Illuminate\Console\Command;
 use Modules\Support\Actions\SearchHelpArticles;
 use Modules\Support\Data\FoundHelpArticleData;
 use Modules\Support\Data\HelpArticleSearchData;
+use Modules\Support\Enums\ChunkSearchOrigin;
 use Modules\Support\Exceptions\HelpArticleSearchUnavailableException;
 use Modules\Users\Enums\Channel;
 
@@ -53,11 +54,15 @@ class SearchHelpArticlesCommand extends Command
         $this->line(sprintf('Question: %s', $result->question));
         $this->line(sprintf('App: %s. Minimum similarity: %.2f. Limit: %d.', $channel->value, $result->min_similarity, $result->limit));
 
+        if ($result->origin === ChunkSearchOrigin::Keyword) {
+            $this->warn('The embedding provider failed. These articles have a word of the question. The minimum similarity was not used.');
+        }
+
         if ($result->articles === []) {
             $this->line('No help article is at or above the minimum similarity.');
         } else {
             $this->table(['#', 'Similarity', 'Article', 'Audience'], array_map(
-                fn (FoundHelpArticleData $found, int $index): array => [$index + 1, sprintf('%.3f', $found->similarity), $found->article->slug, $found->article->audience->value],
+                fn (FoundHelpArticleData $found, int $index): array => [$index + 1, $found->similarity === null ? '-' : sprintf('%.3f', $found->similarity), $found->article->slug, $found->article->audience->value],
                 $result->articles,
                 array_keys($result->articles),
             ));

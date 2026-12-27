@@ -10,6 +10,7 @@ use Modules\Support\Data\FoundHelpArticleData;
  * One result of a search of the help articles: the article, a short extract of its body, the section of its best
  * chunk, and its similarity to the question. An app opens the article at the section (ADR 0039): the anchor is
  * Str::slug() of the heading. The section is null when the best chunk is the start of the article. A developer reads the similarity to understand a bad result. The page of an app does not show it.
+ * It is null when the embedding provider failed and the keyword search found the article (ADR 0050).
  * The response has no vector.
  */
 class FoundHelpArticleTransformer extends TransformerAbstract
@@ -18,7 +19,7 @@ class FoundHelpArticleTransformer extends TransformerAbstract
     public const int ExtractLength = 160;
 
     /**
-     * @return array{slug: string, title: string, audience: string, extract: string, section: ?array{heading: string, anchor: ?string}, similarity: float}
+     * @return array{slug: string, title: string, audience: string, extract: string, section: ?array{heading: string, anchor: ?string}, similarity: ?float}
      */
     public function transform(FoundHelpArticleData $found): array
     {
@@ -31,7 +32,7 @@ class FoundHelpArticleTransformer extends TransformerAbstract
                 'heading' => $found->chunk->heading,
                 'anchor' => $found->chunk->anchor,
             ],
-            'similarity' => round($found->similarity, 3),
+            'similarity' => $found->similarity === null ? null : round($found->similarity, 3),
         ];
     }
 

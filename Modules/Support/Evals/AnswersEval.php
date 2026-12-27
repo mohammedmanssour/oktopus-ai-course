@@ -231,6 +231,7 @@ final class AnswersEval implements AgentEval
             'unknown_sources' => $answer->unknown_sources,
             'unretrieved_sources' => $answer->unretrieved_sources,
             'help_articles' => $articles->slugs(),
+            'retrieval' => $articles->status->value,
             'tool_calls' => array_map(fn (ToolCallData $toolCall): array => $toolCall->toArray(), $answer->tool_calls),
             'steps' => $answer->meta->steps,
             'searches' => self::searches($answer),

@@ -42,7 +42,8 @@ use Modules\Support\Models\HelpArticleChunk;
  *
  * The block has a line in place of the articles when the retrieval gave none. The model then knows that a search
  * ran, and it knows the difference between "no article matches", "the search failed", and "code did not search" (ADR
- * 0045). With the retrieval off, the prompt has no block.
+ * 0045). With the retrieval off, the prompt has no block. When the keyword search found the chunks, a line above them
+ * says that they can be about a different subject (ADR 0050).
  *
  * The SDK stores the prompt, so the block of each turn is in the history of a stored conversation (ADR 0028).
  * asOneLine() is the form of an old block: CompactConversation sends it in place of the block of each earlier turn,
@@ -65,6 +66,9 @@ final class HelpArticlesBlock
     public const string NoMatch = 'No help article matches this question.';
 
     public const string Unavailable = 'The search of the help articles failed for this question. No help article is available.';
+
+    /** The line above the chunks of the keyword search (ADR 0050). A chunk with a word of the question can be of a different subject. */
+    public const string KeywordsOnly = 'The search by meaning failed, so code searched by single words. The text below has words of the question, and it can be about a different subject. Use it only if it answers the question.';
 
     /** The line for a message that needs no help article, by the small model (ADR 0045). It can be wrong, so the tool stays open. */
     public const string NotNeeded = 'Code did not search the help articles, because this message looks like it needs none. If the message needs one, search for it when you have a search tool.';
@@ -94,6 +98,7 @@ final class HelpArticlesBlock
             $retrieved->status === RetrievalStatus::Unavailable => [self::Unavailable],
             $retrieved->status === RetrievalStatus::NotNeeded => [self::NotNeeded],
             $retrieved->chunks === [] => [self::NoMatch],
+            $retrieved->status === RetrievalStatus::KeywordsOnly => [self::KeywordsOnly, self::articles($retrieved->chunks)],
             default => [self::articles($retrieved->chunks)],
         };
 
@@ -103,12 +108,14 @@ final class HelpArticlesBlock
     /**
      * The result of a search of the model that found a chunk: the new chunks as articles, a line with the articles of
      * the chunks that the turn already has, and a line with the count of the chunks that did not fit the budget of the
-     * turn. The lines are inside the block, so searchAsOneLine() replaces them with it.
+     * turn. The lines are inside the block, so searchAsOneLine() replaces them with it. The status of the retrieval adds
+     * the line of the keyword search, when the result has a new chunk.
      */
-    public static function forSearch(TurnSearchData $search): string
+    public static function forSearch(TurnSearchData $search, RetrievalStatus $status = RetrievalStatus::Completed): string
     {
         return implode("\n", array_filter([
             '<'.self::Tag.'>',
+            $search->new === [] || $status !== RetrievalStatus::KeywordsOnly ? null : self::KeywordsOnly,
             $search->new === [] ? null : self::articles($search->new),
             $search->repeated === [] ? null : sprintf(self::Repeated, implode(', ', $search->repeatedSlugs())),
             $search->left_out === 0 ? null : sprintf(self::LeftOut, $search->left_out),

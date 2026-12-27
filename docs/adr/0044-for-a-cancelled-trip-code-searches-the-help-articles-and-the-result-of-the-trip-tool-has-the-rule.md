@@ -50,3 +50,7 @@ Measured on 2026-12-25 with `claude-sonnet-5-5` and the eval `answers`:
 - The fixed queries depend on the help articles. When an article about a cancellation changes, run the group `unseen` and the group `data` of the eval `answers`.
 - The text of a tool result changes the answers, and the version of an eval run does not name it. Compare runs before and after this commit by their date.
 - The trip tool of the driver app (`LookupDrivenTrip`) does not search. No case of the eval measures a cancelled trip of a driver.
+
+## Note (ADR 0050)
+
+Since Module 15, the embedding provider can fail and a keyword search can answer. The tool then adds no rule: a chunk that shares a word with the fixed query can have the rule of a different cancellation reason.

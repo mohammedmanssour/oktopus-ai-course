@@ -346,13 +346,28 @@ class RetrievalEvalTest extends TestCase
     #[Test]
     public function a_failed_search_is_an_error_of_the_provider_and_not_a_miss(): void
     {
-        $this->article('pay-an-unpaid-trip', [1, 0.1]);
+        $this->article('pay-an-unpaid-trip', [1, 0.1], attributes: ['body' => 'Your licence is a photo.']);
         EmbedTexts::mock()->shouldReceive('handle')->andThrow(new AiProviderTimeoutException(new Exception('cURL error 28')));
 
         $result = $this->runCase($this->case(['pay-an-unpaid-trip']));
 
         $this->assertFalse($result->hasAnswer());
         $this->assertSame('The search is unavailable (AiProviderTimeoutException).', $result->output->error);
+    }
+
+    /**
+     * An outage during a run must not change the score of the search with no sign.
+     */
+    #[Test]
+    public function an_answer_of_the_keyword_search_is_an_error_and_not_a_score(): void
+    {
+        $this->article('pay-an-unpaid-trip', [1, 0.1], attributes: ['body' => 'Tap Pay to settle the trip.']);
+        EmbedTexts::mock()->shouldReceive('handle')->andThrow(new AiProviderTimeoutException(new Exception('cURL error 28')));
+
+        $result = $this->runCase($this->case(['pay-an-unpaid-trip']));
+
+        $this->assertFalse($result->hasAnswer());
+        $this->assertSame('The embedding provider failed, and the keyword search answered. This is not a score of the search.', $result->output->error);
     }
 
     #[Test]

@@ -20,6 +20,9 @@ class FoundHelpArticleData
     /** The nearest chunk of the article, without its vector. Its section is the place of the answer in the article. */
     public HelpArticleChunk $chunk;
 
-    /** The similarity of the nearest chunk of the article to the question: 1 minus the cosine distance. */
-    public float $similarity;
+    /**
+     * The similarity of the nearest chunk of the article to the question: 1 minus the cosine distance. Null when the
+     * keyword search found the article (ADR 0050).
+     */
+    public ?float $similarity = null;
 }

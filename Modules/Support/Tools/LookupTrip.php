@@ -10,6 +10,7 @@ use Laravel\Ai\Contracts\Tool;
 use Laravel\Ai\Tools\Request;
 use Modules\Billing\Models\Payment;
 use Modules\Support\Actions\RetrieveHelpArticles;
+use Modules\Support\Enums\RetrievalStatus;
 use Modules\Support\HelpArticles\TurnChunks;
 use Modules\Support\Prompts\HelpArticlesBlock;
 use Modules\Support\Tools\Results\TripDetail;
@@ -125,6 +126,9 @@ final class LookupTrip implements Tool
     /**
      * The chunks about the cancellation of the trip that the turn does not have, as a block after a line. A search
      * that fails gives no text: the trip is the result that the model asked for (RetrieveHelpArticles logs the failure).
+     *
+     * A result of the keyword search gives no text too (ADR 0050). RuleLine says that the chunks have the rule of this
+     * cancellation reason, and a chunk that shares a word with the query can have the rule of a different reason.
      */
     private function rules(Trip $trip): string
     {
@@ -133,6 +137,11 @@ final class LookupTrip implements Tool
         }
 
         $retrieved = RetrieveHelpArticles::make()->handle(Channel::UserApp, self::ruleQuery($trip->cancellation_reason), self::RuleChunks);
+
+        if ($retrieved->status === RetrievalStatus::KeywordsOnly) {
+            return '';
+        }
+
         $search = $this->turn->addSearch($retrieved->chunks, byCode: true);
 
         return $search->new === [] ? '' : "\n\n".self::RuleLine."\n".HelpArticlesBlock::forSearch($search);

@@ -85,9 +85,21 @@ class SearchHelpArticlesCommandTest extends TestCase
     {
         EmbedTexts::mock()->shouldReceive('handle')->andThrow(new AiProviderTimeoutException(new Exception('cURL error 28: Operation timed out after 5001 milliseconds')));
 
-        $this->search('How do I pay it?')
+        $this->search('A question with no word of an article: zebra')
             ->expectsOutput('The search of help articles is unavailable. Try again later. cURL error 28: Operation timed out after 5001 milliseconds')
             ->assertFailed();
+    }
+
+    #[Test]
+    public function an_answer_of_the_keyword_search_has_a_warning_and_no_similarity(): void
+    {
+        HelpArticle::factory()->withChunk(FakeVectors::vector([0, 1]))->create(['slug' => 'report-a-safety-problem', 'body' => 'Tap Pay to settle the trip.']);
+        EmbedTexts::mock()->shouldReceive('handle')->andThrow(new AiProviderTimeoutException(new Exception('cURL error 28')));
+
+        $this->search('Settle the trip')
+            ->expectsOutput('The embedding provider failed. These articles have a word of the question. The minimum similarity was not used.')
+            ->expectsOutputToContain('report-a-safety-problem')
+            ->assertSuccessful();
     }
 
     /**

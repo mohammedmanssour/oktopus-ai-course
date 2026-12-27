@@ -162,9 +162,25 @@ class RetrieveHelpArticlesTest extends TestCase
 
     #[Test]
     #[DataProvider('providerErrors')]
+    public function when_the_provider_fails_the_chunks_of_the_keyword_search_have_the_status_keywords_only(Throwable $error): void
+    {
+        $this->article('pay-an-unpaid-trip', [0, 1], ['body' => 'Tap Pay to settle the trip.']);
+        $this->article('apply-to-drive', [1, 0], ['body' => 'Your licence is a photo.']);
+        EmbedTexts::mock()->shouldReceive('handle')->andThrow($error);
+
+        $retrieved = RetrieveHelpArticles::make()->handle(Channel::UserApp, self::QUESTION);
+
+        $this->assertSame(RetrievalStatus::KeywordsOnly, $retrieved->status);
+        $this->assertSame(['pay-an-unpaid-trip'], $retrieved->slugs());
+        $this->assertNull($retrieved->firstSimilarity());
+        $this->assertSame(RetrieveHelpArticles::estimatedTokens($retrieved->chunks), $retrieved->estimated_tokens);
+    }
+
+    #[Test]
+    #[DataProvider('providerErrors')]
     public function a_failed_search_returns_no_chunk_and_writes_a_warning(Throwable $error): void
     {
-        $this->article('pay-an-unpaid-trip', [1, 0.1]);
+        $this->article('apply-to-drive', [1, 0.1], ['body' => 'Your licence is a photo.']);
         EmbedTexts::mock()->shouldReceive('handle')->andThrow($error);
         Log::shouldReceive('warning')->once()->with('The retrieval of help articles failed. The question continues with no articles.', [
             'channel' => 'user-app',

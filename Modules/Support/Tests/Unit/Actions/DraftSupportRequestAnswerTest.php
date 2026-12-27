@@ -14,6 +14,7 @@ use Modules\Ai\Exceptions\AiProviderUnavailableException;
 use Modules\Ai\Tests\Support\FakeVectors;
 use Modules\Support\Actions\AnswerQuestion;
 use Modules\Support\Actions\DraftSupportRequestAnswer;
+use Modules\Support\Actions\SearchHelpArticleChunksByKeyword;
 use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Agents\SupportInstructions;
 use Modules\Support\Enums\HelpArticleAudience;
@@ -109,6 +110,7 @@ class DraftSupportRequestAnswerTest extends TestCase
         $supportRequest = SupportRequest::factory()->create(['body' => 'How do I pay my last trip?']);
         $this->withRetrievalFor($supportRequest->body);
         EmbedTexts::mock()->shouldReceive('handle')->andThrow(new AiProviderUnavailableException(new Exception('Rate limit exceeded.')));
+        SearchHelpArticleChunksByKeyword::mock()->shouldReceive('handle')->andReturn(collect());
         SupportAgent::fake([$this->textResponse('Open the trip in the app.', 5400, 180)]);
 
         $draft = DraftSupportRequestAnswer::make()->handle(User::factory()->create(), $supportRequest);
