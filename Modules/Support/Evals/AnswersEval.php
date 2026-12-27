@@ -143,6 +143,7 @@ final class AnswersEval implements AgentEval
         return [
             'mode' => RetrievalMode::configured()->value,
             'min_similarity' => (float) config('support.articles.search.min_similarity'),
+            ...RetrievalEval::searchModeSettings(),
             'order' => ChunkOrder::configured()->value,
             'block_limit' => RetrieveHelpArticles::limit(),
             'block_max_tokens' => RetrieveHelpArticles::maxTokens(),

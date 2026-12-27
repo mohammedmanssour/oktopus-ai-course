@@ -58,6 +58,10 @@ class SearchHelpArticlesCommand extends Command
             $this->warn('The embedding provider failed. These articles have a word of the question. The minimum similarity was not used.');
         }
 
+        if ($result->origin === ChunkSearchOrigin::Hybrid) {
+            $this->line('The vector list and the keyword list were merged. The position comes from the two lists, and not from the similarity.');
+        }
+
         if ($result->articles === []) {
             $this->line('No help article is at or above the minimum similarity.');
         } else {

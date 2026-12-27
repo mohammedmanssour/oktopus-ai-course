@@ -26,6 +26,7 @@ use Modules\Support\Data\FoundHelpArticleChunkData;
 use Modules\Support\Data\FoundHelpArticleData;
 use Modules\Support\Data\HelpArticleSearchData;
 use Modules\Support\Data\SearchQuestionData;
+use Modules\Support\Enums\ChunkSearchMode;
 use Modules\Support\Enums\ChunkSearchOrigin;
 use Modules\Support\Enums\HelpArticleAudience;
 use Modules\Support\Enums\RetrievalStatus;
@@ -80,7 +81,7 @@ use Modules\Users\Enums\Channel;
  * - `mrr`, the mean reciprocal rank: it measures a stage that orders them.
  *
  * The version of a run (instructionsVersion) is the version of the settings: the embedding model, the dimensions, the
- * three settings of the block, the name and the settings of the chunker, and the hash of each article with current
+ * search mode, the three settings of the block, the name and the settings of the chunker, and the hash of each article with current
  * chunks. A score compares only with a score of the same version: a score of whole articles is not a score of chunks.
  *
  * A case of the group `follow_up` has turns before its question (`input.history`, ADR 0045). The run makes the search
@@ -174,6 +175,7 @@ final class RetrievalEval implements AgentEval, HasMetrics
             'limit' => RetrieveHelpArticles::limit(),
             'max_tokens' => RetrieveHelpArticles::maxTokens(),
             'chunker' => app(Chunker::class)->settings(),
+            ...self::searchModeSettings(),
             ...self::searchQuestionSettings(),
             'articles' => HelpArticle::query()->withCurrentChunks()->orderBy('slug')->pluck('content_hash', 'slug')->all(),
         ], JSON_THROW_ON_ERROR)), 0, 8);
@@ -220,6 +222,7 @@ final class RetrievalEval implements AgentEval, HasMetrics
         try {
             $ranking = SearchHelpArticles::make()->handle($channel, HelpArticleSearchData::fromArray([
                 'question' => $search->text,
+                'user_text' => $search->user_text,
                 'limit' => (int) config('support.articles.search.max_limit'),
                 'min_similarity' => 0.0,
             ]));
@@ -356,6 +359,21 @@ final class RetrievalEval implements AgentEval, HasMetrics
     }
 
     /**
+     * The settings of the search: its mode, and the values of the merge in a hybrid mode (ADR 0051).
+     *
+     * @return array<string, float|int|string>
+     */
+    public static function searchModeSettings(): array
+    {
+        $mode = ChunkSearchMode::configured();
+
+        return ['search_mode' => $mode->value, ...($mode === ChunkSearchMode::Vector ? [] : [
+            'hybrid_candidates' => (int) config('support.articles.search.hybrid.candidates'),
+            'hybrid_keyword_weight' => (float) config('support.articles.search.hybrid.keyword_weight'),
+        ])];
+    }
+
+    /**
      * The settings of the search question: its mode, and what writes it in the mode `written`.
      *
      * @return array<string, int|string>
@@ -464,7 +482,7 @@ final class RetrievalEval implements AgentEval, HasMetrics
             return ['passage_rank' => null];
         }
 
-        $found = SearchHelpArticleChunks::make()->handle($channel, HelpArticleSearchData::fromArray(['question' => $search->text]));
+        $found = SearchHelpArticleChunks::make()->handle($channel, HelpArticleSearchData::fromArray(['question' => $search->text, 'user_text' => $search->user_text]));
 
         foreach ($found->chunks as $index => $chunk) {
             if (self::passageTexts($case, $accepted, [$chunk]) === ['hit_passage' => $passage]) {

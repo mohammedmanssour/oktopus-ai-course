@@ -13,8 +13,11 @@ use Modules\Ai\Exceptions\AiProviderUnavailableException;
 use Modules\Support\Data\FoundHelpArticleChunkData;
 use Modules\Support\Data\HelpArticleChunkSearchResultData;
 use Modules\Support\Data\HelpArticleSearchData;
+use Modules\Support\Enums\ChunkSearchMode;
 use Modules\Support\Enums\ChunkSearchOrigin;
 use Modules\Support\Exceptions\HelpArticleSearchUnavailableException;
+use Modules\Support\HelpArticles\ExactTerms;
+use Modules\Support\HelpArticles\RankFusion;
 use Modules\Support\Models\HelpArticleChunk;
 use Modules\Users\Enums\Channel;
 
@@ -36,6 +39,8 @@ use Modules\Users\Enums\Channel;
  * - When the embedding provider fails or is too slow, the keyword search reads the same table (ADR 0050,
  *   SearchHelpArticleChunksByKeyword). The result says it in `origin`, and one warning is in the log. When no chunk has a
  *   word of the question, the search fails: an empty list would say that no article exists.
+ * - `support.articles.search.mode` can add the keyword search to a search that works (ChunkSearchMode, ADR 0051). RankFusion
+ *   merges the two lists. The default is the vector search only, because each merge made the question set worse.
  */
 class SearchHelpArticleChunks
 {
@@ -66,14 +71,76 @@ class SearchHelpArticleChunks
             ]);
         }
 
+        $vector = $embedded->vectors[0];
+        $matching = $this->matching($channel, $search->user_text ?? $search->question, $question, $vector);
+
         return HelpArticleChunkSearchResultData::fromArray([
-            'chunks' => $this->nearest($channel, $embedded->vectors[0], $minSimilarity, $limit)->all(),
+            'chunks' => ($matching->isEmpty()
+                ? $this->nearest($channel, $vector, $minSimilarity, $limit)
+                : $this->merged($this->nearest($channel, $vector, $minSimilarity, self::candidates()), $matching, $limit))->all(),
+            'origin' => $matching->isEmpty() ? ChunkSearchOrigin::Vector : ChunkSearchOrigin::Hybrid,
             'question' => $question,
             'min_similarity' => $minSimilarity,
             'limit' => $limit,
             'tokens' => $embedded->tokens,
             'cost_usd' => $embedded->cost_usd,
         ]);
+    }
+
+    /**
+     * The second list of a hybrid search, by the mode. It is empty in the mode `vector`, for a question with no exact term
+     * in the mode `hybrid_exact`, and when no chunk matches. The vector search is then the complete search.
+     *
+     * @param  string  $userText  the words of the user, for the exact terms
+     * @param  list<float>  $vector
+     * @return Collection<int, FoundHelpArticleChunkData>
+     */
+    private function matching(Channel $channel, string $userText, string $question, array $vector): Collection
+    {
+        return match ($this->mode()) {
+            ChunkSearchMode::Vector => new Collection,
+            ChunkSearchMode::HybridAll => SearchHelpArticleChunksByKeyword::make()->handle($channel, $question, self::candidates(), $vector),
+            ChunkSearchMode::HybridExact => ($terms = ExactTerms::in($userText)) === []
+                ? new Collection
+                : SearchHelpArticleChunksByKeyword::make()->forExactTerms($channel, $terms, self::candidates(), $vector),
+        };
+    }
+
+    /**
+     * One list from the two lists, the best first. A chunk of the keyword list can have a similarity below the minimum:
+     * the word is its evidence. The limit comes after the merge, so the order does not change with the limit.
+     *
+     * @param  Collection<int, FoundHelpArticleChunkData>  $nearest
+     * @param  Collection<int, FoundHelpArticleChunkData>  $matching
+     * @return Collection<int, FoundHelpArticleChunkData>
+     */
+    private function merged(Collection $nearest, Collection $matching, int $limit): Collection
+    {
+        $id = fn (FoundHelpArticleChunkData $found): int => $found->chunk->id;
+        $chunks = $matching->keyBy($id)->union($nearest->keyBy($id));
+        $points = RankFusion::merge(
+            [$nearest->map($id)->values()->all(), $matching->map($id)->values()->all()],
+            [1.0, (float) config('support.articles.search.hybrid.keyword_weight')],
+        );
+
+        return collect(array_keys($points))->take($limit)->map(fn (int $id): FoundHelpArticleChunkData => $chunks[$id]);
+    }
+
+    /**
+     * The chunks that each of the two searches gives to the merge.
+     */
+    private static function candidates(): int
+    {
+        return max(1, (int) config('support.articles.search.hybrid.candidates'));
+    }
+
+    /**
+     * The measurement of a chunk size always uses the vector search (SearchChunksInMemory): its chunks are in no table, so
+     * they have no full-text index.
+     */
+    protected function mode(): ChunkSearchMode
+    {
+        return ChunkSearchMode::configured();
     }
 
     /**

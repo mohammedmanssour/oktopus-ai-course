@@ -408,8 +408,13 @@ class RetrievalEvalTest extends TestCase
         config(['support.conversations.search_question.earlier_turns' => 1]);
         $versions[] = $eval->instructionsVersion();
 
-        $this->assertCount(9, array_unique($versions));
-        $this->assertSame($versions[8], $eval->instructionsVersion(), 'The same settings give the same version.');
+        config(['support.articles.search.mode' => 'hybrid_all']);
+        $versions[] = $eval->instructionsVersion();
+        config(['support.articles.search.hybrid.keyword_weight' => 0.3]);
+        $versions[] = $eval->instructionsVersion();
+
+        $this->assertCount(11, array_unique($versions));
+        $this->assertSame($versions[10], $eval->instructionsVersion(), 'The same settings give the same version.');
         $this->assertMatchesRegularExpression('/^[0-9a-f]{8}$/', $versions[0]);
     }
 

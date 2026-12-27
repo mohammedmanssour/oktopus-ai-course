@@ -195,6 +195,29 @@ return [
 
         'search' => [
             /*
+             * Which searches run for a question when the embedding provider works (ChunkSearchMode, ADR 0051): `vector`,
+             * `hybrid_all` (the vector search and the keyword search for each question), or `hybrid_exact` (the keyword
+             * search only for a question with an exact term). RankFusion merges the two lists.
+             *
+             * Measured on 2026-12-27 with the question set (127 questions, runs 179 to 181). The passage is first for 45 of 61
+             * questions of the groups answered and long with `vector`, 38 with `hybrid_all`, and 45 with `hybrid_exact`.
+             * Mean reciprocal rank: 0.833, 0.744, and 0.833. For the group exact: 0.958, 0.944, and 0.938. So no merge has
+             * a gain, and the default is `vector`. The code stays for an application with codes that have no meaning.
+             * Measure again when an article gets such a code, or when the count of the articles grows much.
+             */
+            'mode' => env('SUPPORT_ARTICLE_SEARCH_MODE', 'vector'),
+
+            /*
+             * The merge of a hybrid mode. Each search gives `candidates` chunks to it. Two lists of 20 are 40 different
+             * chunks at most, which is `max_chunks`. `keyword_weight` is the vote of the keyword list. The vote of the
+             * vector list is 1.
+             */
+            'hybrid' => [
+                'candidates' => (int) env('SUPPORT_ARTICLE_SEARCH_HYBRID_CANDIDATES', 20),
+                'keyword_weight' => (float) env('SUPPORT_ARTICLE_SEARCH_KEYWORD_WEIGHT', 1.0),
+            ],
+
+            /*
              * The lowest similarity of a chunk of a help article that a search returns (ADR 0033 and ADR 0037). Below
              * it, the search returns no article, and the client shows the way to send a support request.
              *

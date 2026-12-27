@@ -46,3 +46,7 @@ Measured on 2026-12-27, with a wrong API key and an empty cache (93 chunks, limi
 - During an outage, more questions that no article answers get a near chunk. The rules for a refusal (ADR 0041) must hold.
 - A count of the warning shows an outage. Without it, the fallback hides the outage from the team.
 - The fallback needs PostgreSQL only. When PostgreSQL is down, no part of Oktopus works.
+
+## Note (ADR 0051)
+
+The two searches together are measured now. They are a mode of the search, and the mode is off. The fallback works in each mode.

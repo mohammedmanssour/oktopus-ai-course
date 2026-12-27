@@ -28,7 +28,10 @@ class EmbeddingsComeFromEmbedTextsTest extends TestCase
     private const array CallTheSdk = ['Modules/Ai/Actions/EmbedTexts.php'];
 
     /** The classes that can build a vector query. */
-    private const array BuildAVectorQuery = ['Modules/Support/Actions/SearchHelpArticleChunks.php'];
+    private const array BuildAVectorQuery = [
+        'Modules/Support/Actions/SearchHelpArticleChunks.php',
+        'Modules/Support/Actions/SearchHelpArticleChunksByKeyword.php',
+    ];
 
     #[Test]
     public function only_embed_texts_calls_the_embeddings_of_the_sdk(): void

@@ -41,6 +41,7 @@ class SearchHelpArticles
 
         $found = SearchHelpArticleChunks::make()->handle($channel, HelpArticleSearchData::fromArray([
             'question' => $search->question,
+            'user_text' => $search->user_text,
             'limit' => $limit * (int) config('support.articles.search.chunks_for_one_article'),
             'min_similarity' => $search->min_similarity,
         ]));

@@ -15,6 +15,9 @@ class SearchQuestionData
 
     public string $text;
 
+    /** The words of the user, when a small model wrote the text. Null: the text has the words of the user. */
+    public ?string $user_text = null;
+
     public SearchQuestionOrigin $origin = SearchQuestionOrigin::Own;
 
     /** False when the small model said that no help article can help, such as for "Thank you.". Only a valid result can say it. */

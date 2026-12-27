@@ -97,6 +97,7 @@ class WriteSearchQuestionTest extends TestCase
 
         $this->assertSame(SearchQuestionOrigin::Own, $english->origin);
         $this->assertSame(['How do I cancel a trip?', SearchQuestionOrigin::Written], [$arabic->text, $arabic->origin]);
+        $this->assertSame([null, 'كيف ألغي رحلتي؟'], [$english->user_text, $arabic->user_text]);
         SearchQuestionAgent::assertPrompted(fn (AgentPrompt $prompt): bool => ! str_contains($prompt->prompt, '<conversation>'));
     }
 

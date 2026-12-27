@@ -15,6 +15,12 @@ class HelpArticleSearchData
     /** The question, in the words of the user. */
     public string $question;
 
+    /**
+     * The words of the user, when the question is a different text: a small model wrote it (SearchQuestionMode). The search
+     * reads the exact terms from the words of the user, because a model can change a code. Null: the question is the words of the user.
+     */
+    public ?string $user_text = null;
+
     /** The most articles to return. Null: `default_limit`. A value above `max_limit` becomes `max_limit`. */
     public ?int $limit = null;
 

@@ -6,6 +6,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Modules\Ai\Tests\Support\FakeVectors;
 use Modules\Support\Actions\IngestHelpArticle;
 use Modules\Support\Actions\SearchHelpArticleChunks;
+use Modules\Support\Actions\SearchHelpArticleChunksByKeyword;
 use Modules\Support\Data\FoundHelpArticleChunkData;
 use Modules\Support\Data\HelpArticleSearchData;
 use Modules\Support\Enums\HelpArticleAudience;
@@ -65,6 +66,20 @@ class SearchChunksInMemoryTest extends TestCase
         $this->assertSame($expected, array_keys($inTable));
         $this->assertSame($expected, array_keys($inMemory));
         $this->assertEqualsWithDelta($inTable, $inMemory, 1e-6);
+    }
+
+    /**
+     * A merge would read the chunks of the table, which have a different size.
+     */
+    #[Test]
+    public function it_is_a_vector_search_in_a_hybrid_mode_too(): void
+    {
+        config(['support.articles.search.mode' => 'hybrid_all']);
+        SearchHelpArticleChunksByKeyword::mock()->shouldNotReceive('handle');
+
+        $found = $this->search(SearchChunksInMemory::of(app(Chunker::class)), Channel::UserApp, 0.5, 10);
+
+        $this->assertSame(['cancel-a-trip#1', 'cancel-a-trip#0'], array_keys($found));
     }
 
     /**

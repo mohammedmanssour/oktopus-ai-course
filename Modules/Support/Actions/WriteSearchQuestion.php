@@ -112,6 +112,7 @@ class WriteSearchQuestion
 
         return SearchQuestionData::fromArray([
             'text' => trim($result['question']),
+            'user_text' => $question,
             'origin' => SearchQuestionOrigin::Written,
             'needs_help_articles' => $result['needs_help_articles'],
             'input_tokens' => $response->usage->inputTokens,

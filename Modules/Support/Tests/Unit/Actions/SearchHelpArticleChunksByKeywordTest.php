@@ -70,6 +70,31 @@ class SearchHelpArticleChunksByKeywordTest extends TestCase
     }
 
     #[Test]
+    public function the_search_of_exact_terms_needs_the_words_of_one_term_next_to_each_other(): void
+    {
+        $this->chunk('| `expired_card` | Use a different card. |');
+        $this->chunk('The code card_declined.');
+        $this->chunk('Your card is not expired.');
+
+        $this->assertSame(['| `expired_card` | Use a different card. |'], $this->contents($this->searchTerms(['expired_card'])));
+        $this->assertCount(2, $this->searchTerms(['expired_card', 'card_declined']));
+        $this->assertCount(0, $this->searchTerms(['expird_card']));
+        $this->assertCount(0, $this->searchTerms([]));
+    }
+
+    #[Test]
+    public function an_exact_term_with_an_operator_or_a_text_that_is_not_valid_is_no_error(): void
+    {
+        $this->chunk('Tap Pay to settle the trip.');
+
+        foreach (["it's | & ! (", "\0", "\xB1", "'); drop table trips; --", 'the'] as $term) {
+            $this->assertCount(0, $this->searchTerms([$term]), $term);
+        }
+
+        $this->assertCount(1, $this->searchTerms(['| & (', 'tap pay']));
+    }
+
+    #[Test]
     public function a_chunk_with_more_words_of_the_question_is_first_and_a_word_in_the_heading_has_more_weight(): void
     {
         $this->chunk('A refund goes to your card.');
@@ -211,5 +236,14 @@ class SearchHelpArticleChunksByKeywordTest extends TestCase
     private function contents(array $found): array
     {
         return array_map(fn (FoundHelpArticleChunkData $chunk): string => $chunk->chunk->content, $found);
+    }
+
+    /**
+     * @param  list<string>  $terms
+     * @return list<FoundHelpArticleChunkData>
+     */
+    private function searchTerms(array $terms): array
+    {
+        return array_values(SearchHelpArticleChunksByKeyword::make()->forExactTerms(Channel::UserApp, $terms, 10)->all());
     }
 }

@@ -11,6 +11,7 @@ use Modules\Ai\Support\EmbeddingLimits;
 use Modules\Ai\Support\Similarity;
 use Modules\Support\Actions\SearchHelpArticleChunks;
 use Modules\Support\Data\FoundHelpArticleChunkData;
+use Modules\Support\Enums\ChunkSearchMode;
 use Modules\Support\Enums\HelpArticleAudience;
 use Modules\Support\HelpArticles\Chunker;
 use Modules\Support\HelpArticles\CleanText;
@@ -26,6 +27,9 @@ use Modules\Users\Enums\Channel;
  * Only the source of the chunks is different. The question, its vector, the minimum similarity, and the limit are the
  * code of SearchHelpArticleChunks. The rank is exact: PHP compares the vector of the question with each chunk that the
  * channel can read.
+ *
+ * It is a vector search in each mode of the configuration (ADR 0051). The keyword search reads the table, so a merge would
+ * mix the chunks of two sizes.
  */
 final class SearchChunksInMemory extends SearchHelpArticleChunks
 {
@@ -77,6 +81,11 @@ final class SearchChunksInMemory extends SearchHelpArticleChunks
         }
 
         return new self($chunks, $vectors, $tokens);
+    }
+
+    protected function mode(): ChunkSearchMode
+    {
+        return ChunkSearchMode::Vector;
     }
 
     protected function nearest(Channel $channel, array $vector, float $minSimilarity, int $limit): Collection

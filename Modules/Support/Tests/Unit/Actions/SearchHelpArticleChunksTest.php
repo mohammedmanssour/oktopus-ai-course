@@ -4,8 +4,10 @@ namespace Modules\Support\Tests\Unit\Actions;
 
 use Exception;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
 use Laravel\Ai\Embeddings;
+use Laravel\Ai\Events\EmbeddingsGenerated;
 use Laravel\Ai\Prompts\EmbeddingsPrompt;
 use Modules\Ai\Actions\EmbedTexts;
 use Modules\Ai\Exceptions\AiProviderTimeoutException;
@@ -16,6 +18,7 @@ use Modules\Support\Actions\SearchHelpArticleChunksByKeyword;
 use Modules\Support\Data\FoundHelpArticleChunkData;
 use Modules\Support\Data\HelpArticleChunkSearchResultData;
 use Modules\Support\Data\HelpArticleSearchData;
+use Modules\Support\Enums\ChunkSearchMode;
 use Modules\Support\Enums\ChunkSearchOrigin;
 use Modules\Support\Enums\HelpArticleAudience;
 use Modules\Support\Exceptions\HelpArticleSearchUnavailableException;
@@ -26,6 +29,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 use Throwable;
+use ValueError;
 
 /**
  * The vectors are fixed directions (FakeVectors). The question "how do i pay it?" has the direction [1, 0]. The
@@ -234,6 +238,168 @@ class SearchHelpArticleChunksTest extends TestCase
         } catch (HelpArticleSearchUnavailableException $exception) {
             $this->assertSame($error, $exception->getPrevious());
         }
+    }
+
+    /**
+     * The two lists: [near, second] by meaning, and [both words, second] by keywords. "second" is in both.
+     */
+    #[Test]
+    public function the_mode_hybrid_all_merges_the_two_lists_and_a_keyword_chunk_enters_below_the_minimum_similarity(): void
+    {
+        config(['support.articles.search.mode' => 'hybrid_all']);
+        $article = HelpArticle::factory()->create();
+        $this->chunk($article, 0, [1, 0], 'near');
+        $this->chunk($article, 1, [1, 0.2], 'Pay the trip.');
+        $this->chunk($article, 2, [0, 1], 'Pay, pay, and pay.');
+
+        $result = $this->search();
+
+        $this->assertSame(ChunkSearchOrigin::Hybrid, $result->origin);
+        $this->assertSame(['Pay the trip.', 'near', 'Pay, pay, and pay.'], $this->contents($result));
+        $this->assertEqualsWithDelta(0.0, $result->chunks[2]->similarity, 0.001);
+        $this->assertSame(['Pay the trip.'], $this->contents($this->search(limit: 1)), 'The limit comes after the merge.');
+    }
+
+    #[Test]
+    public function a_merge_embeds_the_question_one_time_only(): void
+    {
+        config(['support.articles.search.mode' => 'hybrid_all']);
+        $this->chunk(HelpArticle::factory()->create(), 0, [1, 0], 'Pay the trip.');
+        $requests = 0;
+        Event::listen(EmbeddingsGenerated::class, function () use (&$requests): void {
+            $requests++;
+        });
+
+        $this->assertSame(ChunkSearchOrigin::Hybrid, $this->search()->origin);
+        $this->assertSame(1, $requests);
+    }
+
+    #[Test]
+    public function the_weight_of_the_keyword_list_is_the_weight_of_the_configuration(): void
+    {
+        config(['support.articles.search.mode' => 'hybrid_all', 'support.articles.search.hybrid.keyword_weight' => 0.0]);
+        $article = HelpArticle::factory()->create();
+        $this->chunk($article, 0, [1, 0], 'near');
+        $this->chunk($article, 1, [1, 0.2], 'Pay the trip.');
+
+        $this->assertSame(['near', 'Pay the trip.'], $this->contents($this->search()));
+    }
+
+    #[Test]
+    public function the_mode_hybrid_exact_makes_no_keyword_query_for_a_question_with_no_exact_term(): void
+    {
+        config(['support.articles.search.mode' => 'hybrid_exact']);
+        SearchHelpArticleChunksByKeyword::mock()->shouldNotReceive('handle', 'forExactTerms');
+        $this->chunk(HelpArticle::factory()->create(), 0, [1, 0], 'near');
+
+        $result = $this->search();
+
+        $this->assertSame([ChunkSearchOrigin::Vector, ['near']], [$result->origin, $this->contents($result)]);
+    }
+
+    #[Test]
+    public function the_mode_hybrid_exact_finds_the_chunk_with_the_exact_term_and_not_a_chunk_with_one_word_of_it(): void
+    {
+        config(['support.articles.search.mode' => 'hybrid_exact']);
+        FakeVectors::fake(['what is expired_card?' => [1, 0]]);
+        $article = HelpArticle::factory()->create();
+        $this->chunk($article, 0, [0, 1], 'Add a card to pay.');
+        $this->chunk($article, 1, [0, 1], '| `expired_card` | Use a different card. |');
+
+        $result = $this->search('What is expired_card?');
+
+        $this->assertSame([ChunkSearchOrigin::Hybrid, ['| `expired_card` | Use a different card. |']], [$result->origin, $this->contents($result)]);
+    }
+
+    /**
+     * A small model wrote the question and changed the code. The words of the user still have it.
+     */
+    #[Test]
+    public function the_exact_terms_come_from_the_words_of_the_user_and_not_from_a_written_question(): void
+    {
+        config(['support.articles.search.mode' => 'hybrid_exact']);
+        $this->chunk(HelpArticle::factory()->create(), 0, [0, 1], 'The code expired_card.');
+
+        $result = SearchHelpArticleChunks::make()->handle(Channel::UserApp, HelpArticleSearchData::fromArray([
+            'question' => self::QUESTION,
+            'user_text' => 'And expired_card?',
+        ]));
+
+        $this->assertSame(['The code expired_card.'], $this->contents($result));
+    }
+
+    #[Test]
+    public function an_exact_term_with_no_chunk_gives_the_complete_vector_search(): void
+    {
+        config(['support.articles.search.mode' => 'hybrid_exact', 'support.articles.search.hybrid.candidates' => 1]);
+        FakeVectors::fake(['do_not_honor' => [1, 0]]);
+        $article = HelpArticle::factory()->create();
+        $this->chunk($article, 0, [1, 0], 'near');
+        $this->chunk($article, 1, [1, 0.2], 'second');
+
+        $result = $this->search('do_not_honor');
+
+        $this->assertSame([ChunkSearchOrigin::Vector, ['near', 'second']], [$result->origin, $this->contents($result)]);
+    }
+
+    /**
+     * The policy has the exact term, and it is the nearest chunk too.
+     */
+    #[Test]
+    #[DataProvider('hybridModes')]
+    public function an_exact_term_of_an_admin_policy_never_gives_its_chunk_to_a_rider(ChunkSearchMode $mode): void
+    {
+        config(['support.articles.search.mode' => $mode->value]);
+        FakeVectors::fake(['driver_application' => [1, 0]]);
+        $this->chunk(HelpArticle::factory()->forAudience(HelpArticleAudience::Admin)->create(), 0, [1, 0], 'The category driver_application.');
+        $this->chunk(HelpArticle::factory()->create(), 0, [1, 0.2], 'A rider article.');
+
+        $this->assertSame(['A rider article.'], $this->contents($this->search('driver_application')));
+        $this->assertContains('The category driver_application.', $this->contents($this->search('driver_application', Channel::AdminPanel)));
+    }
+
+    #[Test]
+    #[DataProvider('hybridModes')]
+    public function a_merge_has_no_chunk_with_a_vector_of_a_different_model(ChunkSearchMode $mode): void
+    {
+        config(['support.articles.search.mode' => $mode->value]);
+        FakeVectors::fake(['expired_card' => [1, 0]]);
+        $this->chunk(HelpArticle::factory()->create(), 0, [1, 0], 'The code expired_card.', ['embedding_model' => 'voyage-3.5']);
+
+        $this->assertSame([], $this->search('expired_card')->chunks);
+    }
+
+    #[Test]
+    #[DataProvider('hybridModes')]
+    public function when_the_ai_provider_fails_a_hybrid_mode_uses_the_fallback(ChunkSearchMode $mode): void
+    {
+        config(['support.articles.search.mode' => $mode->value]);
+        $this->chunk(HelpArticle::factory()->create(), 0, [0, 1], 'Tap Pay to settle the trip.');
+        EmbedTexts::mock()->shouldReceive('handle')->once()->andThrow(new AiProviderUnavailableException(new Exception('Rate limit exceeded.')));
+
+        $result = $this->search();
+
+        $this->assertSame([ChunkSearchOrigin::Keyword, ['Tap Pay to settle the trip.']], [$result->origin, $this->contents($result)]);
+        $this->assertNull($result->chunks[0]->similarity);
+    }
+
+    /**
+     * @return array<string, array{ChunkSearchMode}>
+     */
+    public static function hybridModes(): array
+    {
+        return ['each question' => [ChunkSearchMode::HybridAll], 'an exact term only' => [ChunkSearchMode::HybridExact]];
+    }
+
+    #[Test]
+    public function the_default_mode_is_the_vector_search_and_a_value_that_is_not_a_mode_is_an_error(): void
+    {
+        $this->assertSame(ChunkSearchMode::Vector, ChunkSearchMode::configured());
+
+        config(['support.articles.search.mode' => 'hybrid']);
+        $this->expectException(ValueError::class);
+
+        ChunkSearchMode::configured();
     }
 
     /**
