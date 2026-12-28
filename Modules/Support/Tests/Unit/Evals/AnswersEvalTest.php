@@ -83,6 +83,18 @@ class AnswersEvalTest extends TestCase
     }
 
     #[Test]
+    public function an_answer_to_one_part_of_a_message_passes_source_and_fails_source_parts(): void
+    {
+        SupportAgent::fake([$this->textResponse(self::ANSWER, 5400, 180)]);
+
+        $result = $this->runCase($this->case(['source' => ['pay-an-unpaid-trip', 'payment-methods'], 'source_parts' => [['pay-an-unpaid-trip'], ['payment-methods']]]));
+
+        $this->assertTrue($result->score('source')?->passed);
+        $this->assertFalse($result->score('source_parts')?->passed);
+        $this->assertSame([['pay-an-unpaid-trip']], $result->score('source_parts')->output);
+    }
+
+    #[Test]
     public function an_answer_with_no_source_line_fails_names_source_and_source(): void
     {
         SupportAgent::fake([$this->textResponse('Open the trip in the app, and tap Pay.', 5400, 180)]);

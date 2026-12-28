@@ -42,7 +42,9 @@ use Modules\Users\Models\User;
  * 0043). A count of the last one that grows shows a budget that is too small.
  *
  * `help_articles_search_question` names where the search question came from (SearchQuestionOrigin, ADR 0045), and not its
- * text. A count of `failed` shows a small model that is slow or not available.
+ * text. A count of `failed` shows a small model that is slow or not available. `help_articles_parts` is the count of the
+ * parts of a divided message (DivideQuestion, ADR 0053), and 0 for one search. `help_articles_division_failed` is true when
+ * the small model failed to divide the message.
  */
 class LogAnswer
 {
@@ -61,7 +63,11 @@ class LogAnswer
                 'help_articles_not_fit' => $articles->not_fit,
                 'help_articles_retrieval' => $articles->status->value,
             ]),
-            ...($search === null ? [] : ['help_articles_search_question' => $search->origin->value]),
+            ...($search === null ? [] : [
+                'help_articles_search_question' => $search->origin->value,
+                'help_articles_parts' => count($search->parts),
+                'help_articles_division_failed' => $search->division_failed,
+            ]),
             ...($turn === null ? [] : [
                 'help_article_searches' => $turn->searches(),
                 'help_articles_found' => $turn->foundSlugs(),

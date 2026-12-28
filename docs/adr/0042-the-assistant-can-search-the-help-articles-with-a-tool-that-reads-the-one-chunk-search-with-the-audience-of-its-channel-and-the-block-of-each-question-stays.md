@@ -63,3 +63,7 @@ The runs, on 2026-12-25, with `claude-sonnet-5-5`:
 - The query goes to the embedding provider. The instructions forbid an id, a name, a date, and an amount in it, and code does not check this. The log has no text of a query.
 - The architecture test `ToolsStartAtTheUserTest` now has a list of tools that start at the channel. A tool goes on it only when it reads no row of a user.
 - A stored turn from before this record has no search result. Its sources come from its stored prompt only.
+
+## Note (ADR 0053)
+
+The tool is also the second search for a message with two parts. The block can have the answer of one part only. One line in the instructions of the tool now says so. Before the line, the model answered 7 of 18 such messages completely, and after it 22 of 24.

@@ -1088,6 +1088,219 @@
             "input": {"channel": "user-app", "question": "What is driver_application?"},
             "expected": {"articles": []},
             "note": "A control: the category is in an admin policy only. The user app cannot read it, and no article of the user app has the code."
+        },
+        {
+            "id": "two-cash-and-email",
+            "source": "edge",
+            "group": "two_part",
+            "input": {"channel": "user-app", "question": "Can I pay in cash, and how do I change my email address?"},
+            "expected": {
+                "articles": ["payment-methods", "change-your-account-details"],
+                "parts": [
+                    {"question": "Can I pay in cash?", "articles": ["payment-methods"], "passage": ["Oktopus takes payments by card only."]},
+                    {"question": "How do I change my email address?", "articles": ["change-your-account-details"], "passage": ["| Email address | No other account can have it. |"]}
+                ]
+            },
+            "note": "Two subjects in one sentence. The first part has its answer in one line of payment-methods. The second part has the table of the account details."
+        },
+        {
+            "id": "two-fare-and-refund-time",
+            "source": "edge",
+            "group": "two_part",
+            "input": {"channel": "user-app", "question": "Why is my fare higher than the estimate? And how long does a refund take?"},
+            "expected": {
+                "articles": ["estimate-and-final-fare", "after-a-refund"],
+                "parts": [
+                    {"question": "Why is my fare higher than the estimate?", "articles": ["estimate-and-final-fare"], "passage": ["So a trip that takes longer than predicted, for example in heavy traffic, has a final fare above the estimate."]},
+                    {"question": "How long does a refund take?", "articles": ["after-a-refund"], "passage": ["After that, your bank decides when the money shows on your account."]}
+                ]
+            },
+            "note": "Two sentences, each with its own question mark."
+        },
+        {
+            "id": "two-old-car-and-rides",
+            "source": "edge",
+            "group": "two_part",
+            "input": {"channel": "user-app", "question": "My car is from 2009, can I drive with it? And can I still book rides for myself?"},
+            "expected": {
+                "articles": ["apply-to-drive"],
+                "parts": [
+                    {"question": "My car is from 2009. Can I drive with it?", "articles": ["apply-to-drive"], "passage": ["Oktopus does not check a vehicle model, a vehicle age, or a vehicle document."]},
+                    {"question": "Can I still book rides for myself as a driver?", "articles": ["apply-to-drive"], "passage": ["You ride in the user app and drive in the driver app"]}
+                ]
+            },
+            "note": "The two answers are in one article, and in two chunks that are far apart. So a hit of the article says nothing about the second part."
+        },
+        {
+            "id": "two-cancel-and-cash-ar",
+            "source": "edge",
+            "group": "two_part",
+            "input": {"channel": "user-app", "question": "كيف ألغي الرحلة، وهل أقدر أدفع كاش؟"},
+            "expected": {
+                "articles": ["cancel-a-trip", "payment-methods"],
+                "parts": [
+                    {"question": "How do I cancel a trip?", "articles": ["cancel-a-trip"], "passage": ["You can cancel your trip before the pickup."]},
+                    {"question": "Can I pay in cash?", "articles": ["payment-methods"], "passage": ["Oktopus takes payments by card only."]}
+                ]
+            },
+            "note": "In Arabic: how do I cancel the trip, and can I pay cash?"
+        },
+        {
+            "id": "three-cash-distance-no-driver",
+            "source": "edge",
+            "group": "two_part",
+            "input": {"channel": "user-app", "question": "Can I pay in cash, how far can I go, and what if no driver comes?"},
+            "expected": {
+                "articles": ["payment-methods", "request-a-trip", "when-no-driver-accepts"],
+                "parts": [
+                    {"question": "Can I pay in cash?", "articles": ["payment-methods"], "passage": ["Oktopus takes payments by card only."]},
+                    {"question": "How far can a trip go?", "articles": ["request-a-trip"], "passage": ["A trip must be from 100 metres to 200 kilometres."]},
+                    {"question": "What happens if no driver accepts my trip?", "articles": ["when-no-driver-accepts"], "passage": ["If no driver accepts the trip in 5 minutes, Oktopus cancels it."]}
+                ]
+            },
+            "note": "Three parts in one sentence. This is the most parts that the small model can write."
+        },
+        {
+            "id": "two-tip-and-cash",
+            "source": "edge",
+            "group": "two_part",
+            "input": {"channel": "user-app", "question": "How do I tip my driver, and can I pay for the trip in cash?"},
+            "expected": {
+                "articles": ["payment-methods"],
+                "parts": [
+                    {"question": "How do I tip my driver?", "articles": []},
+                    {"question": "Can I pay in cash?", "articles": ["payment-methods"], "passage": ["Oktopus takes payments by card only."]}
+                ]
+            },
+            "note": "No article is about a tip, so the first part accepts no article. The second part has its answer. A refusal of the complete message is wrong."
+        },
+        {
+            "id": "two-km-and-cancel-fee",
+            "source": "edge",
+            "group": "two_part",
+            "input": {"channel": "user-app", "question": "What does one km cost now, and do I pay a fee if I cancel?"},
+            "expected": {
+                "articles": ["how-a-tariff-makes-a-fare", "cancel-a-trip"],
+                "parts": [
+                    {"question": "What does one kilometre cost now?", "articles": ["how-a-tariff-makes-a-fare"], "passage": ["| From | Base fare | Each kilometre | Each minute | Minimum fare |", "| 15 October 2026 | 6.00 AED | 2.00 AED |"]},
+                    {"question": "Do I pay a fee if I cancel a trip?", "articles": ["cancel-a-trip"], "passage": ["Oktopus has no cancellation fee."]}
+                ]
+            },
+            "note": "A price and a rule. The word \"now\" asks for the current tariff."
+        },
+        {
+            "id": "two-reapply-and-pdf",
+            "source": "edge",
+            "group": "two_part",
+            "input": {"channel": "user-app", "question": "My application was rejected. Can I apply again, and can the licence be a PDF?"},
+            "expected": {
+                "articles": ["a-rejected-application", "apply-to-drive"],
+                "parts": [
+                    {"question": "My driver application was rejected. Can I apply again?", "articles": ["a-rejected-application"], "passage": ["You can apply again immediately."]},
+                    {"question": "Can the image of my licence be a PDF?", "articles": ["apply-to-drive"], "passage": ["JPG, JPEG, PNG, or PDF, 5 MB or smaller."]}
+                ]
+            },
+            "note": "Two parts about one subject, the driver application. The answers are in two articles."
+        },
+        {
+            "id": "two-password-and-card",
+            "source": "edge",
+            "group": "two_part",
+            "input": {"channel": "user-app", "question": "I forgot my password and my card expired. What do I do?"},
+            "expected": {
+                "articles": ["sign-in", "a-refused-payment", "payment-methods"],
+                "parts": [
+                    {"question": "I forgot my password. What do I do?", "articles": ["sign-in"], "passage": ["Select \"Forgot password\", and type your email address."]},
+                    {"question": "My card expired. What do I do?", "articles": ["a-refused-payment", "payment-methods"]}
+                ]
+            },
+            "note": "Two problems and one question. Two articles answer the second part: the table of the bank codes, and the steps to add a card. So the second part has no passage."
+        },
+        {
+            "id": "two-refund-and-history",
+            "source": "edge",
+            "group": "two_part",
+            "input": {"channel": "user-app", "question": "How do I ask for a refund and how do I delete my chat history?"},
+            "expected": {
+                "articles": ["ask-for-a-refund", "your-conversations-with-the-assistant"],
+                "parts": [
+                    {"question": "How do I ask for a refund?", "articles": ["ask-for-a-refund"], "passage": ["The app has no refund button. Send a support request:"]},
+                    {"question": "How do I delete my chat history?", "articles": ["your-conversations-with-the-assistant"], "passage": ["You can delete each conversation in the app."]}
+                ]
+            },
+            "note": "Two subjects with no comma and no second question mark."
+        },
+        {
+            "id": "two-who-cancels",
+            "source": "edge",
+            "group": "two_part",
+            "input": {"channel": "user-app", "question": "What is the difference between me cancelling and the driver cancelling?"},
+            "expected": {
+                "articles": ["cancel-a-trip", "when-the-driver-cancels"],
+                "parts": [
+                    {"question": "What happens when I cancel a trip?", "articles": ["cancel-a-trip"], "passage": ["A cancellation costs nothing."]},
+                    {"question": "What happens when my driver cancels the trip?", "articles": ["when-the-driver-cancels"], "passage": ["The cancellation of a driver costs you nothing."]}
+                ]
+            },
+            "note": "Two subjects and one question. No word and no mark shows the second part."
+        },
+        {
+            "id": "two-offline-and-ignore",
+            "source": "edge",
+            "group": "two_part",
+            "input": {"channel": "driver-app", "question": "How do I go offline, and is there a penalty if I ignore a request?"},
+            "expected": {
+                "articles": ["go-online-and-offline", "accept-a-trip-request"],
+                "parts": [
+                    {"question": "How do I go offline?", "articles": ["go-online-and-offline"], "passage": ["Select \"Go offline\". You receive no new trip requests."]},
+                    {"question": "Is there a penalty if I ignore a trip request?", "articles": ["accept-a-trip-request"], "passage": ["Oktopus has no penalty for a request that you do not accept."]}
+                ]
+            },
+            "note": "The driver app: two rules about the work of a driver."
+        },
+        {
+            "id": "two-no-show-and-share",
+            "source": "edge",
+            "group": "two_part",
+            "input": {"channel": "driver-app", "question": "The rider was not there so I cancelled. Does it cost me, and how much of a fare does Oktopus keep?"},
+            "expected": {
+                "articles": ["cancel-an-accepted-trip", "how-the-fare-of-your-trip-is-calculated"],
+                "parts": [
+                    {"question": "I cancelled a trip because the rider was not there. Does it cost me?", "articles": ["cancel-an-accepted-trip"], "passage": ["Oktopus has no cancellation fee for a rider or for a driver."]},
+                    {"question": "How much of a fare does Oktopus keep?", "articles": ["how-the-fare-of-your-trip-is-calculated"], "passage": ["The tariff also has a platform fee of 20%: the part of the fare that Oktopus keeps."]}
+                ]
+            },
+            "note": "The driver app: a sentence that tells what occurred, and then two questions."
+        },
+        {
+            "id": "two-driver-cancelled-and-held",
+            "source": "edge",
+            "group": "two_part",
+            "input": {"channel": "user-app", "question": "My driver cancelled and there is money held on my card. Do I pay, and when do I get it back?"},
+            "expected": {
+                "articles": ["when-the-driver-cancels", "the-reserved-amount-on-your-card"],
+                "parts": [
+                    {"question": "My driver cancelled the trip. Do I pay?", "articles": ["when-the-driver-cancels"], "passage": ["The cancellation of a driver costs you nothing."]},
+                    {"question": "When do I get the money back that is held on my card?", "articles": ["the-reserved-amount-on-your-card"], "passage": ["Your bank decides when the amount shows as free again."]}
+                ]
+            },
+            "note": "Two near parts: one event gives the two questions."
+        },
+        {
+            "id": "control-one-ride-two-problems",
+            "source": "edge",
+            "group": "two_part",
+            "input": {"channel": "user-app", "question": "My driver went through a red light and shouted at me."},
+            "expected": {"articles": ["report-a-safety-problem"], "passage": ["Oktopus marks each safety report as urgent."]},
+            "note": "A control: two things occurred in one trip, and they are one report. The word \"and\" does not show two parts."
+        },
+        {
+            "id": "control-waited-and-waited",
+            "source": "edge",
+            "group": "two_part",
+            "input": {"channel": "user-app", "question": "I waited and waited and nobody came. What now?"},
+            "expected": {"articles": ["when-no-driver-accepts"], "passage": ["Wait some minutes, and request the trip again."]},
+            "note": "A control: one subject with the word \"and\" two times."
         }
     ]
 }

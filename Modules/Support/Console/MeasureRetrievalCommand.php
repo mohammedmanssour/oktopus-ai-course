@@ -51,6 +51,9 @@ use Modules\Support\Models\HelpArticleChunk;
  * configuration. The scores come from the cache after the first request, so more minimum scores and more limits cost
  * nothing.
  *
+ * The sub-question step (ADR 0053) is off for the command. It would make one request to a small model for each question and
+ * each combination, and two requests can divide one message in two ways. Run ai:eval retrieval to measure it.
+ *
  * The command writes no row, and it changes the configuration only for its own process. Each question makes one
  * embedding request at most: the first combination embeds it, and each other combination reads its vector from the
  * cache. So a table of nine combinations costs one run of the eval. Each index in memory costs one embedding of all
@@ -105,6 +108,7 @@ class MeasureRetrievalCommand extends Command
         }
 
         $settings = config()->get('support.articles');
+        config(['support.articles.sub_questions.enabled' => false]);
         $modelKey = sprintf('ai.providers.%s.models.reranking.default', config('ai.default_for_reranking'));
         $model = RerankTexts::model();
         $reranks = array_any($rerankers, fn (?array $reranker): bool => $reranker !== null);

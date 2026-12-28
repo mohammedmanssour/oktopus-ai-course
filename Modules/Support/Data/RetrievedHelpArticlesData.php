@@ -32,6 +32,20 @@ class RetrievedHelpArticlesData
     public int $rerank_tokens = 0;
 
     /**
+     * The sub-questions of a divided message with no chunk in the search (ADR 0053): no help article matches them.
+     *
+     * @var list<string>
+     */
+    public array $empty_parts = [];
+
+    /**
+     * The sub-questions of a divided message whose search failed. The other parts keep their chunks.
+     *
+     * @var list<string>
+     */
+    public array $failed_parts = [];
+
+    /**
      * A result with no chunk and a status.
      */
     public static function without(RetrievalStatus $status): static

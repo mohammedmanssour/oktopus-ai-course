@@ -16,6 +16,7 @@ use Modules\Support\Actions\RecordTokenUsage;
 use Modules\Support\Actions\SearchHelpArticleChunksByKeyword;
 use Modules\Support\Actions\SearchHelpArticles;
 use Modules\Support\Agents\SearchQuestionAgent;
+use Modules\Support\Agents\SubQuestionAgent;
 use Modules\Support\Conversations\ContextLimit;
 use Modules\Support\Conversations\Conversation;
 use Modules\Support\Data\QuestionData;
@@ -298,11 +299,29 @@ class PrepareQuestionTest extends TestCase
     }
 
     #[Test]
+    public function the_parts_of_a_message_are_searched_and_the_prompt_keeps_the_words_of_the_user(): void
+    {
+        $this->withHelpArticles();
+        config(['support.articles.sub_questions.enabled' => true]);
+        FakeVectors::fake([SearchHelpArticles::normalize(self::QUESTION) => [1, 0], 'how do i tip my driver?' => [0, 1]]);
+        SubQuestionAgent::fake([['questions' => [self::QUESTION, 'How do I tip my driver?']]])->preventStrayPrompts();
+        $message = 'Why is it higher, and how do I tip?';
+
+        $prepared = PrepareQuestion::make()->handle(User::factory()->create(), QuestionData::fromArray(['question' => $message]));
+
+        $this->assertSame([self::QUESTION, 'How do I tip my driver?'], $prepared->search->parts);
+        $this->assertStringContainsString($message, $prepared->prompt);
+        $this->assertStringContainsString('No help article matches this part of the message: "How do I tip my driver?"', $prepared->prompt);
+        $this->assertCount(1, $prepared->articles->chunks);
+    }
+
+    #[Test]
     public function a_user_at_the_budget_causes_no_request_to_the_small_model(): void
     {
         $this->withHelpArticles();
-        config(['support.conversations.search_question.mode' => 'written']);
+        config(['support.conversations.search_question.mode' => 'written', 'support.articles.sub_questions.enabled' => true]);
         SearchQuestionAgent::fake()->preventStrayPrompts();
+        SubQuestionAgent::fake()->preventStrayPrompts();
         $user = User::factory()->create();
         RecordTokenUsage::make()->handle($user, 400, 600);
 
@@ -311,6 +330,7 @@ class PrepareQuestionTest extends TestCase
             $this->fail('A user at the budget did not throw.');
         } catch (TokenBudgetExceededException) {
             SearchQuestionAgent::assertNeverPrompted();
+            SubQuestionAgent::assertNeverPrompted();
         }
     }
 

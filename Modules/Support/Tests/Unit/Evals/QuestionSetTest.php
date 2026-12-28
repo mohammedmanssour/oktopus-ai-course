@@ -20,7 +20,8 @@ use Tests\TestCase;
  * rules of the set are tests: each accepted article exists and the app of its case can read it, each article has a
  * question, a passage is text of its article that one chunk holds, a question of the source `demo` is a real support request of the demo data, a question of the group
  * `long` is about a long article, a question of the groups `none` and `off` accepts no article, and the term of a question
- * of the group `exact` is in its article, or in no article for a control.
+ * of the group `exact` is in its article, or in no article for a control. Each part of a message of the group `two_part`
+ * has a label with the same rules.
  */
 class QuestionSetTest extends TestCase
 {
@@ -31,7 +32,7 @@ class QuestionSetTest extends TestCase
     private const int LongArticleWords = 400;
 
     #[Test]
-    public function each_case_has_a_known_source_group_and_app_a_question_a_note_and_only_its_articles_and_its_passage(): void
+    public function each_case_has_a_known_source_group_and_app_a_question_a_note_and_only_the_keys_of_its_label(): void
     {
         foreach ($this->cases() as $case) {
             $this->assertContains($case->source, ['demo', 'edge'], $case->id);
@@ -40,7 +41,11 @@ class QuestionSetTest extends TestCase
             $this->assertSame($case->group === 'follow_up' ? ['channel', 'question', 'history'] : ['channel', 'question'], array_keys($case->input), $case->id);
             $this->assertSame($case->group === 'follow_up', RetrievalEval::history($case) !== [], "{$case->id}: only a case of the group follow_up has turns before it.");
             $this->assertNotSame('', RetrievalEval::question($case), $case->id);
-            $this->assertSame($case->hasExpectedValueFor('passage') ? ['articles', 'passage'] : ['articles'], array_keys($case->expected), $case->id);
+            $this->assertSame(match (true) {
+                $case->hasExpectedValueFor('parts') => ['articles', 'parts'],
+                $case->hasExpectedValueFor('passage') => ['articles', 'passage'],
+                default => ['articles'],
+            }, array_keys($case->expected), $case->id);
             $this->assertNotEmpty($case->note, "{$case->id} has no note: write the reason of the label.");
         }
     }
@@ -84,11 +89,14 @@ class QuestionSetTest extends TestCase
     #[Test]
     public function each_passage_is_text_of_its_one_accepted_article_and_one_chunk_holds_it(): void
     {
-        $chunker = app(Chunker::class);
         $withPassage = 0;
 
         foreach ($this->cases() as $case) {
             $passage = RetrievalEval::passage($case);
+
+            if ($case->hasExpectedValueFor('parts')) {
+                continue;
+            }
 
             if ($passage === []) {
                 $this->assertNotCount(1, RetrievalEval::accepted($case), "{$case->id} accepts one article and has no passage.");
@@ -99,19 +107,48 @@ class QuestionSetTest extends TestCase
             $withPassage++;
             $accepted = RetrievalEval::accepted($case);
             $this->assertCount(1, $accepted, "{$case->id} has a passage, so it accepts one article.");
-            $body = $this->body($accepted[0]);
-
-            foreach ($passage as $text) {
-                $this->assertStringContainsString($text, $body, "{$case->id} has a text that {$accepted[0]} does not hold.");
-            }
-
-            $this->assertTrue(
-                array_any($chunker->chunk(CleanText::clean($body)), fn (ChunkData $chunk): bool => array_all($passage, fn (string $text): bool => str_contains($chunk->content, $text))),
-                "No chunk of {$accepted[0]} holds the passage of {$case->id}.",
-            );
+            $this->assertOneChunkHolds($passage, $accepted[0], $case->id);
         }
 
         $this->assertGreaterThanOrEqual(61, $withPassage);
+    }
+
+    /**
+     * The label of a message is the list of the articles of its parts, so `hit_at_k` and `source` read the same articles as
+     * `hit_parts` and `source_parts`. A control has one subject, and it has no parts.
+     */
+    #[Test]
+    public function each_part_of_a_message_has_its_question_its_articles_and_a_passage_that_one_chunk_holds(): void
+    {
+        $messages = $controls = 0;
+
+        foreach ($this->cases() as $case) {
+            $parts = RetrievalEval::parts($case);
+            $this->assertSame($case->group === 'two_part' && ! str_starts_with($case->id, 'control-'), $parts !== [], "{$case->id}: only a message of the group two_part that is not a control has parts.");
+
+            if ($parts === []) {
+                $controls += $case->group === 'two_part' ? 1 : 0;
+
+                continue;
+            }
+
+            $messages++;
+            $this->assertLessThanOrEqual(3, count($parts), $case->id);
+            $this->assertSame(array_values(array_unique(array_merge(...array_column($parts, 'articles')))), RetrievalEval::accepted($case), "{$case->id}: the accepted articles are not the articles of its parts.");
+
+            foreach ($parts as $part) {
+                if ($part['passage'] === []) {
+                    $this->assertNotCount(1, $part['articles'], "{$case->id} has a part with one article and no passage.");
+
+                    continue;
+                }
+
+                $this->assertCount(1, $part['articles'], "{$case->id} has a part with a passage, so the part accepts one article.");
+                $this->assertOneChunkHolds($part['passage'], $part['articles'][0], $case->id);
+            }
+        }
+
+        $this->assertSame([14, 2], [$messages, $controls]);
     }
 
     #[Test]
@@ -238,6 +275,23 @@ class QuestionSetTest extends TestCase
     private function cases(): array
     {
         return array_values((new RetrievalEval)->dataset()->cases->all());
+    }
+
+    /**
+     * @param  list<string>  $passage
+     */
+    private function assertOneChunkHolds(array $passage, string $slug, string $id): void
+    {
+        $body = $this->body($slug);
+
+        foreach ($passage as $text) {
+            $this->assertStringContainsString($text, $body, "{$id} has a text that {$slug} does not hold.");
+        }
+
+        $this->assertTrue(
+            array_any(app(Chunker::class)->chunk(CleanText::clean($body)), fn (ChunkData $chunk): bool => array_all($passage, fn (string $text): bool => str_contains($chunk->content, $text))),
+            "No chunk of {$slug} holds the passage of {$id}.",
+        );
     }
 
     private function body(string $slug): string

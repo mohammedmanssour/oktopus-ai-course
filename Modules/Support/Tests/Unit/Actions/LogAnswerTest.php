@@ -249,4 +249,17 @@ class LogAnswerTest extends TestCase
 
         LogAnswer::make()->handle($user, $this->answer(65, 596), $this->retrieved(), search: SearchQuestionData::own('And if I do it?', SearchQuestionOrigin::Failed));
     }
+
+    #[Test]
+    public function with_a_divided_message_the_line_has_the_count_of_its_parts_and_not_their_text(): void
+    {
+        Log::shouldReceive('info')->once()->with('The model answered a question.', Mockery::on(function (array $context): bool {
+            $this->assertSame([2, false], [$context['help_articles_parts'], $context['help_articles_division_failed']]);
+            $this->assertStringNotContainsString('cash', (string) json_encode($context));
+
+            return true;
+        }));
+
+        LogAnswer::make()->handle(User::factory()->create(), $this->answer(65, 596), $this->retrieved(), search: SearchQuestionData::fromArray(['text' => 'Cash, and a tip?', 'parts' => ['Can I pay in cash?', 'How do I tip?']]));
+    }
 }

@@ -159,6 +159,32 @@ class AnswersDatasetTest extends TestCase
         }
     }
 
+    /**
+     * The parts of a message come from the question set, as its accepted articles do. A part that no article answers is not
+     * in the field. An answer names two sources at most (rule 12 of the instructions), so a message with three parts has one
+     * text of `answer_has` for each part, and no `source_parts`.
+     */
+    #[Test]
+    public function each_message_with_parts_has_a_case_that_checks_each_part_that_an_article_answers(): void
+    {
+        $questions = array_filter((new RetrievalEval)->dataset()->inGroup('two_part')->all(), fn ($question): bool => RetrievalEval::parts($question) !== []);
+        $cases = array_filter((new AnswersEval)->dataset()->cases->all(), fn ($case): bool => $case->group === 'two_part');
+        $expected = array_column(array_map(fn ($case): array => [$case->input['question_id'], $case->expected], $cases), 1, 0);
+
+        foreach ($questions as $question) {
+            $answered = array_values(array_filter(array_column(RetrievalEval::parts($question), 'articles')));
+
+            if (count($answered) > 2) {
+                $this->assertArrayNotHasKey('source_parts', $expected[$question->id], $question->id);
+                $this->assertCount(count($answered), $expected[$question->id]['answer_has'] ?? [], $question->id);
+            } else {
+                $this->assertSame($answered, $expected[$question->id]['source_parts'] ?? null, $question->id);
+            }
+        }
+
+        $this->assertCount(count($questions), $cases);
+    }
+
     #[Test]
     public function the_dataset_has_each_kind_of_case(): void
     {

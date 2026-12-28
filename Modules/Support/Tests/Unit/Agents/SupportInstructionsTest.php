@@ -159,6 +159,7 @@ class SupportInstructionsTest extends TestCase
 
         $this->assertStringContainsString($part, $text);
         $this->assertStringContainsString('Call FindHelpArticles when a tool result gave you the subject of the message, and the block does not give the rule for that subject.', $part);
+        $this->assertStringContainsString('When the block answers only one of them, search for the other one before you answer, with a query about that question only.', $part);
         $this->assertStringContainsString('When the block gives the rule that the message asks for, answer from it and do not search.', $part);
         $this->assertStringContainsString('Write no id, no name, no date, and no amount in the query.', $part);
         $this->assertStringContainsString('A result of a search that you made for the newest message is a block of the same form.', $text);

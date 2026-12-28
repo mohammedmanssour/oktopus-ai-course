@@ -14,6 +14,7 @@ use Laravel\Ai\Reranking;
 use Modules\Shared\Support\Money;
 use Modules\Support\Agents\ConversationSummaryAgent;
 use Modules\Support\Agents\SearchQuestionAgent;
+use Modules\Support\Agents\SubQuestionAgent;
 use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Agents\SupportRequestTriageAgent;
 
@@ -33,6 +34,7 @@ abstract class TestCase extends BaseTestCase
         SupportRequestTriageAgent::class,
         ConversationSummaryAgent::class,
         SearchQuestionAgent::class,
+        SubQuestionAgent::class,
     ];
 
     protected function setUp(): void

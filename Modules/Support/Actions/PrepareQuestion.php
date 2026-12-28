@@ -53,7 +53,8 @@ use Modules\Users\Models\User;
  * The retrieval searches with the search question of the message (WriteSearchQuestion, ADR 0045): the words of the user,
  * or a text with the subject of the turns before. The prompt keeps the words of the user. A user at the budget causes no
  * request to the small model that can write it, and the refusals keep their sequence: a full conversation gives a 409
- * before the budget gives a 429.
+ * before the budget gives a 429. DivideQuestion can divide the search question of a message with two parts (ADR 0053), with
+ * the same rule for a user at the budget.
  *
  * A conversation script (RunConversationScript) asks its questions through the same checks, with two changes: the
  * moment of a turn comes from the script, and a run that uses no daily token budget skips the budget check.
@@ -89,7 +90,9 @@ class PrepareQuestion
 
         $state = ReadUserState::make()->handle($user, $channel);
 
-        $search = WriteSearchQuestion::make()->handle($question->question, $conversation->history ?? [], canAsk: ! $checkBudget || ! self::isAtBudget($user));
+        $canAsk = ! $checkBudget || ! self::isAtBudget($user);
+        $search = WriteSearchQuestion::make()->handle($question->question, $conversation->history ?? [], $canAsk);
+        $search = DivideQuestion::make()->handle($search, $canAsk);
 
         $articles = RetrieveHelpArticles::make()->forQuestion($channel, $search);
 

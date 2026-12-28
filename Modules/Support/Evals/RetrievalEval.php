@@ -18,11 +18,13 @@ use Modules\Ai\Evals\Output;
 use Modules\Ai\Evals\Scorers\Equals;
 use Modules\Ai\Evals\Scorers\IncludesOneOf;
 use Modules\Ai\Exceptions\DatasetNotValidException;
+use Modules\Support\Actions\DivideQuestion;
 use Modules\Support\Actions\RetrieveHelpArticles;
 use Modules\Support\Actions\SearchHelpArticleChunks;
 use Modules\Support\Actions\SearchHelpArticles;
 use Modules\Support\Actions\WriteSearchQuestion;
 use Modules\Support\Agents\SearchQuestionAgent;
+use Modules\Support\Agents\SubQuestionAgent;
 use Modules\Support\Data\FoundHelpArticleChunkData;
 use Modules\Support\Data\FoundHelpArticleData;
 use Modules\Support\Data\HelpArticleSearchData;
@@ -32,6 +34,7 @@ use Modules\Support\Enums\ChunkSearchOrigin;
 use Modules\Support\Enums\HelpArticleAudience;
 use Modules\Support\Enums\RetrievalStatus;
 use Modules\Support\Enums\SearchQuestionMode;
+use Modules\Support\Evals\Scorers\HasEachPart;
 use Modules\Support\Exceptions\HelpArticleSearchUnavailableException;
 use Modules\Support\HelpArticles\Chunker;
 use Modules\Support\Models\HelpArticle;
@@ -59,6 +62,9 @@ use Modules\Users\Enums\Channel;
  *   (`expected.passage`, ADR 0038). A passage is the exact texts that a reader needs together, such as the name of a
  *   column and a cell below it. A cut between the two fails the field. The label names no chunk, so it stays correct
  *   when the chunker changes.
+ * - `hit_parts`: for a message with two parts or more (`expected.parts`, ADR 0053), the block has the answer of each part
+ *   that an article answers. A part with a passage needs a chunk with the passage, and a part with no passage needs a chunk
+ *   of an accepted article. `hit_at_k` passes with one part only, so it cannot see a missing part.
  * - `empty`: for a case that accepts no article, the block is empty. No article answers the question, so each
  *   chunk in the block is text that the model can use for a wrong answer, and tokens that the user pays for.
  * - `readable`: the app of the case can read each chunk of the block now: the audience of the chunk and the current
@@ -66,7 +72,7 @@ use Modules\Users\Enums\Channel;
  *   the field must pass for each case.
  *
  * Each case scores `readable`. A case scores `hit_at_1` and `hit_at_k` when it accepts an article, `hit_passage` when it
- * also has a passage, and `empty` when it accepts none.
+ * also has a passage, `hit_parts` when it has parts, and `empty` when it accepts none.
  *
  * The run stores each chunk of the block with its slug, its position, and its similarity, the estimated tokens of the
  * block, and the chunks that did not fit. It also stores a ranking: a search of the 10 best articles with no minimum,
@@ -92,6 +98,10 @@ use Modules\Users\Enums\Channel;
  * Each case makes one embedding request at most: the ranking embeds the question, and the two other searches read the
  * vector from the cache. A repeated run reads each question from the cache and costs nothing.
  *
+ * With the sub-question step on (DivideQuestion, ADR 0053), each case makes one request to the small model, and the run
+ * stores the parts. The block has the merge of their searches. `rank`, `ranking`, and `passage_rank` still read one search
+ * with the complete message: they measure the two stages of the search, and `hit_passage` and `hit_parts` measure the step.
+ *
  * With the reranker (ADR 0052), the block and `passage_rank` have the order of the reranker and its minimum score. The
  * ranking has its own minimum, so it stays a search of the first stage. The first of the two reranked searches makes the
  * request, and the second one reads the scores from the cache. `rerank_tokens` has the tokens. The cost of the run does not
@@ -113,10 +123,12 @@ final class RetrievalEval implements AgentEval, HasMetrics
      *   a message that names its subject, and a message that needs no article and accepts none.
      * - `exact`: a question with an exact term: a code, or a message that the app shows. Some have the term with an error,
      *   or with no mark. Its controls have a term that no article of the app has, and they accept none.
+     * - `two_part`: a message with two questions or three, each with its own label in `expected.parts`. Its controls have one
+     *   subject and the word "and", and they have no parts.
      *
      * @var list<string>
      */
-    public const array Groups = ['answered', 'long', 'none', 'off', 'follow_up', 'exact'];
+    public const array Groups = ['answered', 'long', 'none', 'off', 'follow_up', 'exact', 'two_part'];
 
     /**
      * The groups whose cases accept no article.
@@ -183,6 +195,7 @@ final class RetrievalEval implements AgentEval, HasMetrics
             'chunker' => app(Chunker::class)->settings(),
             ...self::searchModeSettings(),
             ...self::rerankSettings(),
+            ...self::subQuestionSettings(),
             ...self::searchQuestionSettings(),
             'articles' => HelpArticle::query()->withCurrentChunks()->orderBy('slug')->pluck('content_hash', 'slug')->all(),
         ], JSON_THROW_ON_ERROR)), 0, 8);
@@ -224,7 +237,11 @@ final class RetrievalEval implements AgentEval, HasMetrics
             return Output::error('The block is off: support.articles.context.limit is 0, or support.articles.mode is tool.');
         }
 
-        $search = WriteSearchQuestion::make()->handle($question, $history);
+        $search = DivideQuestion::make()->handle(WriteSearchQuestion::make()->handle($question, $history));
+
+        if ($search->division_failed) {
+            return Output::error('The small model failed to divide the message. This is not a score of the sub-question step.');
+        }
 
         try {
             $ranking = SearchHelpArticles::make()->handle($channel, HelpArticleSearchData::fromArray([
@@ -278,6 +295,7 @@ final class RetrievalEval implements AgentEval, HasMetrics
                 'rank' => $rank,
                 ...$passageRank,
                 'ranking' => self::articles($ranking->articles),
+                ...self::division($search),
                 ...($history === [] ? [] : ['search_question' => [
                     'text' => $search->text,
                     'origin' => $search->origin->value,
@@ -289,6 +307,7 @@ final class RetrievalEval implements AgentEval, HasMetrics
                     'hit_at_1' => array_slice($slugs, 0, 1),
                     'hit_at_k' => $slugs,
                     ...self::passageTexts($case, $accepted, $block->chunks),
+                    ...self::partsFound($case, $block->chunks),
                 ]),
                 'readable' => self::notReadable($channel, $block->chunks),
             ],
@@ -302,7 +321,8 @@ final class RetrievalEval implements AgentEval, HasMetrics
      * the hit at 1, and each article of the block for the hit at k. The output has the two keys only for a case that
      * accepts an article, so a case that accepts none scores no hit. Such a case has the key `empty`: its block must
      * equal its accepted articles, which are an empty list. The scorer of the passage compares with the passage of
-     * the case: the texts that the best chunk holds must equal it. The last scorer reads no label: for each case,
+     * the case: the texts that the best chunk holds must equal it. The scorer of the parts compares with the parts of
+     * the case: the block must have each part that an article answers. The last scorer reads no label: for each case,
      * the chunks that the app cannot read must be an empty list.
      */
     public function scorers(): array
@@ -311,6 +331,7 @@ final class RetrievalEval implements AgentEval, HasMetrics
             IncludesOneOf::field('hit_at_1')->expectedIn('articles'),
             IncludesOneOf::field('hit_at_k')->expectedIn('articles'),
             Equals::field('hit_passage')->expectedIn('passage'),
+            HasEachPart::field('hit_parts')->expectedIn('parts'),
             Equals::field('empty')->expectedIn('articles'),
             Equals::field('readable')->expecting([]),
         ];
@@ -402,6 +423,31 @@ final class RetrievalEval implements AgentEval, HasMetrics
     }
 
     /**
+     * The settings of the sub-question step (ADR 0053). With the step off, there is none, as for the reranker.
+     *
+     * @return array<string, int|string>
+     */
+    public static function subQuestionSettings(): array
+    {
+        return DivideQuestion::isOn() ? [
+            'sub_question_model' => (string) config('support.articles.sub_questions.model'),
+            'sub_question_instructions' => (new SubQuestionAgent)->instructionsVersion(),
+            'sub_question_limit' => (int) config('support.articles.sub_questions.limit'),
+        ] : [];
+    }
+
+    /**
+     * What the sub-question step did with the message, as a run stores it: the parts, and whether it failed. Nothing when the
+     * step is off.
+     *
+     * @return array{parts?: list<string>, division_failed?: bool}
+     */
+    public static function division(?SearchQuestionData $search): array
+    {
+        return DivideQuestion::isOn() && $search !== null ? ['parts' => $search->parts, 'division_failed' => $search->division_failed] : [];
+    }
+
+    /**
      * The settings of the search question: its mode, and what writes it in the mode `written`.
      *
      * @return array<string, int|string>
@@ -456,6 +502,67 @@ final class RetrievalEval implements AgentEval, HasMetrics
         }
 
         return $passage;
+    }
+
+    /**
+     * The parts of the message of the case (`expected.parts`), in the sequence of the message. Each part has its question
+     * as a person wrote it, its accepted articles, and its passage. A part that no article answers accepts none. An empty
+     * list: the message has one subject.
+     *
+     * @return list<array{question: string, articles: list<string>, passage: list<string>}>
+     *
+     * @throws DatasetNotValidException when the case has fewer than two parts, or a part with no question or no list of articles
+     */
+    public static function parts(EvalCase $case): array
+    {
+        if (! $case->hasExpectedValueFor('parts')) {
+            return [];
+        }
+
+        $parts = $case->expected['parts'];
+
+        if (! is_array($parts) || ! array_is_list($parts) || count($parts) < 2) {
+            throw new DatasetNotValidException("The case {$case->id} has no list of two parts or more in expected.parts.");
+        }
+
+        return array_map(function (mixed $part) use ($case): array {
+            if (! is_array($part) || ! is_string($part['question'] ?? null) || trim($part['question']) === '') {
+                throw new DatasetNotValidException("The case {$case->id} has a part with no question.");
+            }
+
+            $label = new EvalCase($case->id, $case->source, $case->input, array_diff_key($part, ['question' => true]));
+
+            return ['question' => $part['question'], 'articles' => self::accepted($label), 'passage' => self::passage($label)];
+        }, $parts);
+    }
+
+    /**
+     * The key `hit_parts` of the output, or no key when the message has one subject, or when no article answers a part.
+     * Its value is the names of the parts whose answer is in the block, so a failure shows which part is missing. The
+     * scorer gives the names (HasEachPart). A part that no article answers is not in the value.
+     *
+     * @param  list<FoundHelpArticleChunkData>  $chunks
+     * @return array{hit_parts?: list<string>}
+     */
+    private static function partsFound(EvalCase $case, array $chunks): array
+    {
+        $answered = 0;
+        $found = [];
+
+        foreach (self::parts($case) as $index => $part) {
+            if ($part['articles'] === []) {
+                continue;
+            }
+
+            $answered++;
+
+            if (array_any($chunks, fn (FoundHelpArticleChunkData $chunk): bool => in_array($chunk->chunk->article->slug, $part['articles'], true)
+                && array_all($part['passage'], fn (string $text): bool => str_contains($chunk->chunk->content, $text)))) {
+                $found[] = HasEachPart::partName($index + 1, $part['articles']);
+            }
+        }
+
+        return $answered === 0 ? [] : ['hit_parts' => $found];
     }
 
     /**

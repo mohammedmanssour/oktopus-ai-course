@@ -337,6 +337,29 @@ return [
         ],
 
         /*
+         * The sub-question step (DivideQuestion, ADR 0053): a small model divides a message with two parts or three, and
+         * code makes one search for each part. It is off: one line in the instructions of the tool gave as many complete answers
+         * (22 of 24, against 23 of 24). The step saved 14% of the cost of a message whose block missed a part, and it added a
+         * median of 0.8 seconds to each message, also to a message with one subject.
+         */
+        'sub_questions' => [
+            'enabled' => (bool) env('SUPPORT_ARTICLE_SUB_QUESTIONS', false),
+
+            /*
+             * The model that divides the message (SubQuestionAgent). The user waits for it before the first text: 159 requests
+             * on 2026-12-28 had a median of 823 ms and 1,070 ms at most, and one costs approximately $0.0001.
+             */
+            'model' => env('SUPPORT_ARTICLE_SUB_QUESTIONS_MODEL', 'claude-haiku-5-5'),
+
+            /*
+             * The most chunks of the block of a divided message. A message with one part has `context.limit`. The maximum of
+             * tokens of the block, `context.max_tokens`, does not change. With 4 and with 6 chunks, the block had each part for
+             * 13 of 14 messages, and 4 chunks have 25% fewer tokens (841 against 1,119).
+             */
+            'limit' => (int) env('SUPPORT_ARTICLE_SUB_QUESTIONS_LIMIT', 4),
+        ],
+
+        /*
          * The chunks of the help articles (IngestHelpArticle, ADR 0037).
          */
         'chunks' => [

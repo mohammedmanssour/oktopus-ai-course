@@ -8,6 +8,7 @@ use Lorisleiva\Actions\Concerns\AsObject;
 use Modules\Ai\Context\ContextEstimate;
 use Modules\Ai\Context\ContextSizes;
 use Modules\Support\Data\FoundHelpArticleChunkData;
+use Modules\Support\Data\HelpArticleChunkSearchResultData;
 use Modules\Support\Data\HelpArticleSearchData;
 use Modules\Support\Data\RetrievedHelpArticlesData;
 use Modules\Support\Data\SearchQuestionData;
@@ -16,6 +17,7 @@ use Modules\Support\Enums\RetrievalMode;
 use Modules\Support\Enums\RetrievalStatus;
 use Modules\Support\Exceptions\HelpArticleSearchUnavailableException;
 use Modules\Support\HelpArticles\TurnChunks;
+use Modules\Support\HelpArticles\TurnsMerge;
 use Modules\Support\Prompts\HelpArticlesBlock;
 use Modules\Users\Enums\Channel;
 
@@ -50,6 +52,10 @@ use Modules\Users\Enums\Channel;
  *
  * The text is the search question of the message (WriteSearchQuestion, ADR 0045). By default, it is the text of the
  * user. forQuestion() makes no search when the small model said that no help article can help.
+ *
+ * A message with two parts or three has one search for each of them (forParts(), DivideQuestion, ADR 0053). The lists take
+ * turns in the block (TurnsMerge), so each part has its best chunk there. The block of a divided message has its own limit,
+ * `support.articles.sub_questions.limit`, and the maximum of tokens of each block.
  */
 class RetrieveHelpArticles
 {
@@ -61,9 +67,59 @@ class RetrieveHelpArticles
      */
     public function forQuestion(Channel $channel, SearchQuestionData $search): RetrievedHelpArticlesData
     {
-        return $search->needs_help_articles || self::limit() === 0
-            ? $this->handle($channel, $search->text, userText: $search->user_text)
-            : RetrievedHelpArticlesData::without(RetrievalStatus::NotNeeded);
+        return match (true) {
+            self::limit() === 0 => RetrievedHelpArticlesData::without(RetrievalStatus::Off),
+            ! $search->needs_help_articles => RetrievedHelpArticlesData::without(RetrievalStatus::NotNeeded),
+            $search->parts !== [] => $this->forParts($channel, $search->parts, $search->user_text ?? $search->text),
+            default => $this->handle($channel, $search->text, userText: $search->user_text),
+        };
+    }
+
+    /**
+     * The block of a divided message. A part gives as many chunks as a message with one part at most, so a part with no
+     * article does not fill the block with chunks of the other one.
+     *
+     * @param  non-empty-list<string>  $parts
+     */
+    private function forParts(Channel $channel, array $parts, string $userText): RetrievedHelpArticlesData
+    {
+        $limit = max(1, (int) config('support.articles.sub_questions.limit'));
+
+        $results = SearchHelpArticleChunks::make()->forParts($channel, array_map(fn (string $part): HelpArticleSearchData => HelpArticleSearchData::fromArray([
+            'question' => $part,
+            'user_text' => $userText,
+            'limit' => min($limit, self::limit()),
+        ]), $parts));
+
+        $found = array_filter($results, fn (?HelpArticleChunkSearchResultData $result): bool => $result !== null);
+
+        if (count($found) < count($parts)) {
+            Log::warning('The retrieval of help articles failed for a part of a message.', ['channel' => $channel->value, 'parts' => count($parts), 'failed' => count($parts) - count($found)]);
+        }
+
+        if ($found === []) {
+            return RetrievedHelpArticlesData::without(RetrievalStatus::Unavailable);
+        }
+
+        $key = fn (FoundHelpArticleChunkData $chunk): string => $chunk->chunk->help_article_id.'#'.$chunk->chunk->position;
+        $byKey = [];
+
+        foreach ($found as $result) {
+            foreach ($result->chunks as $chunk) {
+                $byKey[$key($chunk)] ??= $chunk;
+            }
+        }
+
+        $merged = TurnsMerge::merge(array_values(array_map(fn (HelpArticleChunkSearchResultData $result): array => array_map($key, $result->chunks), $found)));
+
+        return RetrievedHelpArticlesData::fromArray([
+            ...self::fitted(array_map(fn (string $id): FoundHelpArticleChunkData => $byKey[$id], $merged), $limit),
+            'status' => array_any($found, fn (HelpArticleChunkSearchResultData $result): bool => $result->origin === ChunkSearchOrigin::Keyword) ? RetrievalStatus::KeywordsOnly : RetrievalStatus::Completed,
+            'rerank_failed' => array_any($found, fn (HelpArticleChunkSearchResultData $result): bool => $result->rerank_failed),
+            'rerank_tokens' => array_sum(array_map(fn (HelpArticleChunkSearchResultData $result): int => $result->rerank_tokens, $found)),
+            'empty_parts' => array_values(array_filter($parts, fn (int $index): bool => isset($found[$index]) && $found[$index]->chunks === [], ARRAY_FILTER_USE_KEY)),
+            'failed_parts' => array_values(array_diff_key($parts, $found)),
+        ]);
     }
 
     /**
@@ -95,11 +151,31 @@ class RetrieveHelpArticles
             return RetrievedHelpArticlesData::without(RetrievalStatus::Unavailable);
         }
 
+        return RetrievedHelpArticlesData::fromArray([
+            ...self::fitted($found->chunks, $limit),
+            'status' => $found->origin === ChunkSearchOrigin::Keyword ? RetrievalStatus::KeywordsOnly : RetrievalStatus::Completed,
+            'rerank_failed' => $found->rerank_failed,
+            'rerank_tokens' => $found->rerank_tokens,
+        ]);
+    }
+
+    /**
+     * The chunks that go in the block: whole, the best first, up to the limit and to the maximum of tokens.
+     *
+     * @param  list<FoundHelpArticleChunkData>  $found
+     * @return array{chunks: list<FoundHelpArticleChunkData>, not_fit: int, estimated_tokens: int}
+     */
+    private static function fitted(array $found, int $limit): array
+    {
         $chunks = [];
         $tokens = 0;
         $notFit = 0;
 
-        foreach ($found->chunks as $chunk) {
+        foreach ($found as $chunk) {
+            if (count($chunks) === $limit) {
+                break;
+            }
+
             $size = self::estimatedTokens([...$chunks, $chunk]);
 
             if ($size > self::maxTokens()) {
@@ -112,14 +188,7 @@ class RetrieveHelpArticles
             $tokens = $size;
         }
 
-        return RetrievedHelpArticlesData::fromArray([
-            'chunks' => $chunks,
-            'not_fit' => $notFit,
-            'estimated_tokens' => $tokens,
-            'status' => $found->origin === ChunkSearchOrigin::Keyword ? RetrievalStatus::KeywordsOnly : RetrievalStatus::Completed,
-            'rerank_failed' => $found->rerank_failed,
-            'rerank_tokens' => $found->rerank_tokens,
-        ]);
+        return ['chunks' => $chunks, 'not_fit' => $notFit, 'estimated_tokens' => $tokens];
     }
 
     /**

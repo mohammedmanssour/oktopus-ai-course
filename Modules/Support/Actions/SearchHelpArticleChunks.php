@@ -52,6 +52,8 @@ use Modules\Users\Enums\Channel;
  * - The reranker is optional. When it fails, the result is the search with no reranker, and one warning is in the log. It
  *   does not run for zero candidates or one, after a failure of the embedding provider (the two have one provider, and the
  *   user would wait for two timeouts), and for a search with its own minimum similarity (a measurement of the first stage).
+ * - The parts of one message are searched together (forParts(), ADR 0053): one embedding request has each question, so a
+ *   failed provider makes the user wait one time. Each part has its own reranking request, one after the other.
  */
 class SearchHelpArticleChunks
 {
@@ -65,16 +67,66 @@ class SearchHelpArticleChunks
      */
     public function handle(Channel $channel, HelpArticleSearchData $search): HelpArticleChunkSearchResultData
     {
+        return $this->search($channel, $search, $this->embed([$search])[0]);
+    }
+
+    /**
+     * One search for each part of a message, in the same sequence. A search that failed is null, so one part that fails does
+     * not remove the chunks of the others.
+     *
+     * @param  non-empty-list<HelpArticleSearchData>  $searches
+     * @return list<?HelpArticleChunkSearchResultData>
+     */
+    public function forParts(Channel $channel, array $searches): array
+    {
+        $embedded = $this->embed($searches);
+
+        return array_map(function (HelpArticleSearchData $search, array|AiProviderUnavailableException|AiProviderTimeoutException $vector) use ($channel): ?HelpArticleChunkSearchResultData {
+            try {
+                return $this->search($channel, $search, $vector);
+            } catch (HelpArticleSearchUnavailableException) {
+                return null;
+            }
+        }, $searches, $embedded);
+    }
+
+    /**
+     * The vector of the question of each search, from one request. The first one has the tokens and the cost of the request. A
+     * failure of the provider is a value and not an exception, because the keyword search can still answer.
+     *
+     * @param  non-empty-list<HelpArticleSearchData>  $searches
+     * @return non-empty-list<array{vector: list<float>, tokens: int, cost_usd: float}|AiProviderUnavailableException|AiProviderTimeoutException>
+     */
+    private function embed(array $searches): array
+    {
+        try {
+            $embedded = EmbedTexts::make()->handle(array_map(fn (HelpArticleSearchData $search): string => SearchHelpArticles::normalize($search->question), $searches), EmbeddingPurpose::Query);
+        } catch (AiProviderUnavailableException|AiProviderTimeoutException $exception) {
+            return array_fill(0, count($searches), $exception);
+        }
+
+        return array_map(fn (int $index): array => [
+            'vector' => $embedded->vectors[$index],
+            'tokens' => $index === 0 ? $embedded->tokens : 0,
+            'cost_usd' => $index === 0 ? $embedded->cost_usd : 0.0,
+        ], array_keys($searches));
+    }
+
+    /**
+     * @param  array{vector: list<float>, tokens: int, cost_usd: float}|AiProviderUnavailableException|AiProviderTimeoutException  $embedded
+     *
+     * @throws HelpArticleSearchUnavailableException when the AI provider could not embed the question, and the keyword search found nothing
+     */
+    private function search(Channel $channel, HelpArticleSearchData $search, array|AiProviderUnavailableException|AiProviderTimeoutException $embedded): HelpArticleChunkSearchResultData
+    {
         $question = SearchHelpArticles::normalize($search->question);
         $maxChunks = (int) config('support.articles.search.max_chunks');
         $limit = max(1, min($search->limit ?? $maxChunks, $maxChunks));
         $minSimilarity = $search->min_similarity ?? (float) config('support.articles.search.min_similarity');
 
-        try {
-            $embedded = EmbedTexts::make()->handle([$question], EmbeddingPurpose::Query);
-        } catch (AiProviderUnavailableException|AiProviderTimeoutException $exception) {
+        if (! is_array($embedded)) {
             return HelpArticleChunkSearchResultData::fromArray([
-                'chunks' => $this->byKeyword($channel, $question, $limit, $exception)->all(),
+                'chunks' => $this->byKeyword($channel, $question, $limit, $embedded)->all(),
                 'origin' => ChunkSearchOrigin::Keyword,
                 'question' => $question,
                 'min_similarity' => $minSimilarity,
@@ -82,7 +134,7 @@ class SearchHelpArticleChunks
             ]);
         }
 
-        $vector = $embedded->vectors[0];
+        $vector = $embedded['vector'];
         $matching = $this->matching($channel, $search->user_text ?? $search->question, $question, $vector);
         $reranked = $search->min_similarity === null && self::reranks()
             ? $this->reranked($channel, $search->question, $this->firstStage($channel, $vector, $matching, 0.0, self::rerankCandidates()), $limit)
@@ -94,8 +146,8 @@ class SearchHelpArticleChunks
             'question' => $question,
             'min_similarity' => $minSimilarity,
             'limit' => $limit,
-            'tokens' => $embedded->tokens,
-            'cost_usd' => $embedded->cost_usd,
+            'tokens' => $embedded['tokens'],
+            'cost_usd' => $embedded['cost_usd'],
             ...$reranked,
         ]);
     }

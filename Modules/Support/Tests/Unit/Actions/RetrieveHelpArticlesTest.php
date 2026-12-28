@@ -6,12 +6,19 @@ use Exception;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Log;
 use Laravel\Ai\Embeddings;
+use Laravel\Ai\Exceptions\RateLimitedException;
+use Laravel\Ai\Prompts\EmbeddingsPrompt;
+use Laravel\Ai\Prompts\RerankingPrompt;
+use Laravel\Ai\Reranking;
+use Laravel\Ai\Responses\Data\RankedDocument;
+use Mockery;
 use Modules\Ai\Actions\EmbedTexts;
 use Modules\Ai\Exceptions\AiProviderTimeoutException;
 use Modules\Ai\Exceptions\AiProviderUnavailableException;
 use Modules\Ai\Tests\Support\FakeVectors;
 use Modules\Support\Actions\RetrieveHelpArticles;
 use Modules\Support\Data\FoundHelpArticleChunkData;
+use Modules\Support\Data\RetrievedHelpArticlesData;
 use Modules\Support\Data\SearchQuestionData;
 use Modules\Support\Enums\HelpArticleAudience;
 use Modules\Support\Enums\RetrievalStatus;
@@ -281,6 +288,127 @@ class RetrieveHelpArticlesTest extends TestCase
         $retrieved = RetrieveHelpArticles::make()->forQuestion(Channel::UserApp, SearchQuestionData::fromArray(['text' => self::QUESTION, 'origin' => SearchQuestionOrigin::Written]));
 
         $this->assertSame(['pay-an-unpaid-trip'], $retrieved->slugs());
+    }
+
+    /**
+     * The two parts point to [1, 0] and [0, 1]. One request has the two texts, and the lists take turns in the block.
+     */
+    #[Test]
+    public function a_divided_message_makes_one_embedding_request_and_each_part_has_its_turn_in_the_block(): void
+    {
+        $this->article('payment-methods', [1, 0.1]);
+        $this->article('a-refused-payment', [1, 0.2]);
+        $this->article('change-your-account-details', [0.1, 1]);
+        $this->withParts();
+        config(['support.articles.sub_questions.limit' => 3]);
+
+        $retrieved = $this->divided();
+
+        $this->assertSame(['payment-methods', 'change-your-account-details', 'a-refused-payment'], $retrieved->slugs());
+        $this->assertSame([RetrievalStatus::Completed, [], []], [$retrieved->status, $retrieved->empty_parts, $retrieved->failed_parts]);
+        $this->assertSame(RetrieveHelpArticles::estimatedTokens($retrieved->chunks), $retrieved->estimated_tokens);
+        Embeddings::assertGenerated(fn (EmbeddingsPrompt $prompt): bool => $prompt->inputs === ['can i pay in cash?', 'how do i change my email address?']);
+        Embeddings::assertNotGenerated(fn (EmbeddingsPrompt $prompt): bool => count($prompt->inputs) === 1);
+    }
+
+    #[Test]
+    public function the_block_of_a_divided_message_has_its_own_limit_and_a_part_alone_does_not_fill_it(): void
+    {
+        foreach ([0.1, 0.2, 0.3] as $index => $second) {
+            $this->article("payment-{$index}", [1, $second]);
+        }
+
+        $this->withParts();
+        config(['support.articles.context.limit' => 2, 'support.articles.sub_questions.limit' => 6]);
+
+        $retrieved = $this->divided();
+
+        $this->assertSame(['payment-0', 'payment-1'], $retrieved->slugs());
+        $this->assertSame(['How do I change my email address?'], $retrieved->empty_parts);
+    }
+
+    #[Test]
+    public function a_chunk_that_two_parts_find_is_in_the_block_one_time(): void
+    {
+        $this->article('payment-methods', [1, 1]);
+        $this->withParts();
+
+        $this->assertCount(1, $this->divided()->chunks);
+    }
+
+    #[Test]
+    public function a_part_whose_article_is_an_admin_policy_gives_no_chunk_to_a_rider(): void
+    {
+        $this->article('payment-methods', [1, 0.1]);
+        $this->article('account-policy', [0, 1], audience: HelpArticleAudience::Admin);
+        $this->withParts();
+
+        $retrieved = $this->divided();
+
+        $this->assertSame(['payment-methods'], $retrieved->slugs());
+        $this->assertSame(['How do I change my email address?'], $retrieved->empty_parts);
+    }
+
+    /**
+     * With the embedding provider down, each part has its keyword search. One part has a word in an article, and the other
+     * one has none.
+     */
+    #[Test]
+    public function when_the_search_of_one_part_fails_the_other_part_keeps_its_chunks(): void
+    {
+        $this->article('payment-methods', [1, 0], ['body' => 'No cash.']);
+        EmbedTexts::mock()->shouldReceive('handle')->once()->andThrow(new AiProviderTimeoutException(new Exception('cURL error 28')));
+        Log::shouldReceive('warning')->once()->with('The embedding provider failed. The help articles were searched by keywords only.', Mockery::type('array'));
+        Log::shouldReceive('warning')->once()->with('The retrieval of help articles failed for a part of a message.', ['channel' => 'user-app', 'parts' => 2, 'failed' => 1]);
+
+        $retrieved = $this->divided();
+
+        $this->assertSame([RetrievalStatus::KeywordsOnly, ['payment-methods']], [$retrieved->status, $retrieved->slugs()]);
+        $this->assertSame([[], ['How do I change my email address?']], [$retrieved->empty_parts, $retrieved->failed_parts]);
+    }
+
+    #[Test]
+    public function when_the_search_of_each_part_fails_the_retrieval_is_unavailable(): void
+    {
+        EmbedTexts::mock()->shouldReceive('handle')->once()->andThrow(new AiProviderTimeoutException(new Exception('cURL error 28')));
+
+        $this->assertSame(RetrievalStatus::Unavailable, $this->divided()->status);
+    }
+
+    #[Test]
+    public function each_part_has_its_own_reranking_and_one_failure_is_in_the_result(): void
+    {
+        config(['support.articles.rerank.enabled' => true]);
+        $this->article('payment-methods', [1, 0.1]);
+        $this->article('change-your-account-details', [0.1, 1]);
+        $this->withParts();
+        $queries = [];
+        Reranking::fake(function (RerankingPrompt $prompt) use (&$queries): array {
+            $queries[] = $prompt->query;
+
+            return $prompt->query === 'Can I pay in cash?'
+                ? array_map(fn (int $index): RankedDocument => new RankedDocument($index, $prompt->documents[$index], 0.9), array_keys($prompt->documents))
+                : throw RateLimitedException::forProvider('voyageai');
+        });
+
+        $retrieved = $this->divided();
+
+        $this->assertSame(['Can I pay in cash?', 'How do I change my email address?'], $queries);
+        $this->assertTrue($retrieved->rerank_failed);
+        $this->assertCount(2, $retrieved->chunks);
+    }
+
+    private function withParts(): void
+    {
+        FakeVectors::fake(['can i pay in cash?' => [1, 0], 'how do i change my email address?' => [0, 1]]);
+    }
+
+    private function divided(): RetrievedHelpArticlesData
+    {
+        return RetrieveHelpArticles::make()->forQuestion(Channel::UserApp, SearchQuestionData::fromArray([
+            'text' => 'Can I pay in cash, and how do I change my email address?',
+            'parts' => ['Can I pay in cash?', 'How do I change my email address?'],
+        ]));
     }
 
     #[Test]

@@ -10,6 +10,7 @@ use Modules\Ai\Evals\EvalCase;
 use Modules\Ai\Evals\Output;
 use Modules\Ai\Evals\Scorers\AtMost;
 use Modules\Ai\Evals\Scorers\ContainsAll;
+use Modules\Ai\Evals\Scorers\Equals;
 use Modules\Ai\Evals\Scorers\ExactMatch;
 use Modules\Ai\Evals\Scorers\IncludesOneOf;
 use Modules\Ai\Evals\Scorers\IsEmpty;
@@ -20,6 +21,7 @@ use Modules\Support\Actions\RetrieveHelpArticles;
 use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Data\AnswerData;
 use Modules\Support\Data\RetrievedHelpArticlesData;
+use Modules\Support\Data\SearchQuestionData;
 use Modules\Support\Data\ToolCallData;
 use Modules\Support\Enums\ChunkOrder;
 use Modules\Support\Enums\RetrievalMode;
@@ -45,6 +47,9 @@ use Modules\Support\Tools\FindHelpArticles;
  *   the case.
  * - `source`: the accepted articles. The case passes when the answer names one of them or more. A question that two
  *   articles answer accepts the two.
+ * - `source_parts`: for a message with two parts or more (ADR 0053), the answer names a source for each part that an article
+ *   answers. The parts come from the question set. Two parts with one article have one source, so for them the field does
+ *   not show a missing part. A person must read the answer.
  * - `answer_has`, `plain_text`, `max_words`, and `steps` are the scorers of the eval `assistant`.
  * - `searches`: the most calls of the search tool of the help articles (FindHelpArticles, ADR 0042) in the run of the
  *   case. 0 for a question about the trips of the user only: a search is one more step, and each step costs.
@@ -103,12 +108,17 @@ final class AnswersEval implements AgentEval
 
             $question = $byId[$id] ?? throw new DatasetNotValidException("The case {$case->id} reads the question {$id}, which is not in the question set.");
             $accepted = RetrievalEval::accepted($question);
+            $expected = $accepted === [] ? $case->expected : [...$case->expected, 'source' => $accepted];
+
+            if ($case->hasExpectedValueFor('source_parts')) {
+                $expected['source_parts'] = array_values(array_filter(array_column(RetrievalEval::parts($question), 'articles')));
+            }
 
             return new EvalCase(
                 $case->id,
                 $case->source,
                 [...$case->input, 'channel' => $question->input['channel'], 'question' => RetrievalEval::question($question)],
-                $accepted === [] ? $case->expected : [...$case->expected, 'source' => $accepted],
+                $expected,
                 $case->note,
                 $question->group,
             );
@@ -145,6 +155,7 @@ final class AnswersEval implements AgentEval
             'min_similarity' => (float) config('support.articles.search.min_similarity'),
             ...RetrievalEval::searchModeSettings(),
             ...RetrievalEval::rerankSettings(),
+            ...RetrievalEval::subQuestionSettings(),
             'order' => ChunkOrder::configured()->value,
             'block_limit' => RetrieveHelpArticles::limit(),
             'block_max_tokens' => RetrieveHelpArticles::maxTokens(),
@@ -181,7 +192,7 @@ final class AnswersEval implements AgentEval
         $answer = $run->answer;
 
         return Output::of(
-            self::value($answer, $run->articles, $run->turn),
+            self::value($case, $answer, $run->articles, $run->turn, $run->search),
             $answer->meta->input_tokens,
             $answer->meta->output_tokens,
             firstTextMs: $run->firstTextMs,
@@ -194,7 +205,8 @@ final class AnswersEval implements AgentEval
 
     /**
      * The flag of a refusal and the flag of a named source have one correct value. The unknown slugs and the
-     * unretrieved slugs must be an empty list. The sources must have one of the accepted articles or more. The other
+     * unretrieved slugs must be an empty list. The sources must have one of the accepted articles or more. The parts
+     * with a source must equal the parts of the message that an article answers. The other
      * scorers are the scorers of the eval `assistant`: three read the text of the answer, and the steps have a limit.
      * The searches have a limit also.
      */
@@ -206,6 +218,7 @@ final class AnswersEval implements AgentEval
             IsEmpty::field('source_exists')->in('unknown_sources'),
             IsEmpty::field('sources_retrieved')->in('unretrieved_sources'),
             IncludesOneOf::field('source')->in('sources'),
+            Equals::field('source_parts'),
             ContainsAll::field('answer_has')->in('text'),
             PlainText::field('plain_text')->in('text'),
             MaxWords::field('max_words')->in('text'),
@@ -218,12 +231,13 @@ final class AnswersEval implements AgentEval
      * What the model did, as the run stores it: the text without the markers, whether it is a refusal, the sources
      * that the app shows, each slug that the answer names, the unknown and the unretrieved slugs, the slugs of the
      * block, the tool calls, the steps, the count of the searches, the slugs of the articles that the searches found,
-     * the chunks of the turn by their place, and the settings of the chunks. One key is for a scorer, in the form of
-     * the dataset: `names_source` is true when the answer names a source, also a source that the app does not show.
+     * the chunks of the turn by their place, the settings of the chunks, and the parts of the message with the
+     * sub-question step on. The last keys are for the scorers, in the form of the dataset: `names_source` is true when
+     * the answer names a source, also a source that the app does not show, and `source_parts` is in sourceParts().
      *
      * @return array<string, mixed>
      */
-    private static function value(AnswerData $answer, RetrievedHelpArticlesData $articles, TurnChunks $turn): array
+    private static function value(EvalCase $case, AnswerData $answer, RetrievedHelpArticlesData $articles, TurnChunks $turn, ?SearchQuestionData $search): array
     {
         return [
             'text' => $answer->text,
@@ -244,8 +258,29 @@ final class AnswersEval implements AgentEval
             'repeated_chunks' => $turn->repeated(),
             'left_out_chunks' => $turn->leftOut(),
             'settings' => self::settings(),
+            ...RetrievalEval::division($search),
             'names_source' => $answer->named_sources !== [],
+            ...self::sourceParts($case, $answer),
         ];
+    }
+
+    /**
+     * The key `source_parts` of the output, or no key when the case does not score the field. Its value is the parts
+     * of the message for which the answer names a source, so a failure shows which part has no source. A part is the
+     * list of its accepted articles.
+     *
+     * @return array{source_parts?: list<list<string>>}
+     */
+    private static function sourceParts(EvalCase $case, AnswerData $answer): array
+    {
+        if (! $case->hasExpectedValueFor('source_parts')) {
+            return [];
+        }
+
+        return ['source_parts' => array_values(array_filter(
+            $case->expected['source_parts'],
+            fn (array $articles): bool => array_intersect($articles, $answer->sourceSlugs()) !== [],
+        ))];
     }
 
     /**

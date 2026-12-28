@@ -23,7 +23,18 @@ class SearchQuestionData
     /** False when the small model said that no help article can help, such as for "Thank you.". Only a valid result can say it. */
     public bool $needs_help_articles = true;
 
-    /** The tokens of the request to the small model. 0 when no request was made, or when it failed. */
+    /**
+     * The sub-questions of the message (DivideQuestion, ADR 0053): two or three complete questions, one for each part. The
+     * search then uses them, and not the text. Empty: the message has one part, or no model divided it.
+     *
+     * @var list<string>
+     */
+    public array $parts = [];
+
+    /** True when the small model failed to divide the message, so the search uses the complete message. */
+    public bool $division_failed = false;
+
+    /** The tokens of the requests to the small models. 0 when no request was made, or when it failed. */
     public int $input_tokens = 0;
 
     public int $output_tokens = 0;

@@ -19,6 +19,7 @@ use Laravel\Ai\Responses\RerankingResponse;
 use Modules\Ai\Tests\Support\FakeVectors;
 use Modules\Support\Actions\SearchHelpArticleChunks;
 use Modules\Support\Actions\SearchHelpArticles;
+use Modules\Support\Agents\SubQuestionAgent;
 use Modules\Support\Evals\RetrievalEval;
 use Modules\Support\HelpArticles\Chunker;
 use Modules\Support\HelpArticles\CleanText;
@@ -190,8 +191,20 @@ class MeasureRetrievalCommandTest extends TestCase
             ->assertSuccessful();
 
         $this->measure(['--group' => 'later'])
-            ->expectsOutputToContain('The question set has no group later. The groups: answered, long, none, off, follow_up, exact.')
+            ->expectsOutputToContain('The question set has no group later. The groups: answered, long, none, off, follow_up, exact, two_part.')
             ->assertFailed();
+    }
+
+    #[Test]
+    public function the_command_divides_no_message_also_when_the_step_is_on(): void
+    {
+        config(['support.articles.sub_questions.enabled' => true]);
+        SubQuestionAgent::fake()->preventStrayPrompts();
+
+        $this->measure(['--group' => 'off'])->assertSuccessful()->run();
+
+        SubQuestionAgent::assertNeverPrompted();
+        $this->assertTrue(config('support.articles.sub_questions.enabled'));
     }
 
     #[Test]

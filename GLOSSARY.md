@@ -368,6 +368,14 @@ _Avoid_: Threshold (alone), confidence, probability
 The text with which code searches the help articles for one message, before the prompt. By default, it is the words of the user. It can also be the last question joined with the new one, or one complete question that a small model writes. It is for the search only: the prompt keeps the words of the user.
 _Avoid_: Query rewriting, standalone question, condensed question, the query of the search tool (the large model writes that one)
 
+**Query transformation**:
+A step that changes the text of a search before the search runs, such as a written search question or the sub-questions of a message. It changes only what code searches with. The prompt keeps the words of the user, and the model answers them.
+_Avoid_: Prompt rewriting, query expansion, question correction
+
+**Sub-question**:
+One complete question for one part of a message with two subjects or three. A small model writes it, and code makes one search for each sub-question. A reader who sees only the sub-question must understand it: "And how long does it take?" is not a sub-question, because its subject is missing. The step that writes the sub-questions is off by default.
+_Avoid_: Sub-query, split question, follow-up question (that one needs a turn before it)
+
 **Search tool** (of the help articles):
 The tool `FindHelpArticles`, with which the model searches the help articles in a run. The model writes the query, after a tool result gave it the subject of the question, such as a trip that the driver cancelled. The tool reads the same chunk search as the block, with the audience of the channel of the run, and its result has the form of the block. The channel is not an argument: the model cannot select the audience. A run has a maximum of searches.
 _Avoid_: Agentic RAG, retrieval tool, knowledge tool, file search

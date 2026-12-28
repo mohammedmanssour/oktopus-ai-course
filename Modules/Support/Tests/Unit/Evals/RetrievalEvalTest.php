@@ -20,6 +20,7 @@ use Modules\Ai\Tests\Support\FakeScores;
 use Modules\Ai\Tests\Support\FakeVectors;
 use Modules\Support\Actions\RetrieveHelpArticles;
 use Modules\Support\Agents\SearchQuestionAgent;
+use Modules\Support\Agents\SubQuestionAgent;
 use Modules\Support\Data\FoundHelpArticleChunkData;
 use Modules\Support\Data\RetrievedHelpArticlesData;
 use Modules\Support\Enums\HelpArticleAudience;
@@ -126,6 +127,51 @@ class RetrievalEvalTest extends TestCase
         $this->assertTrue($result->score('hit_at_1')?->passed);
         $this->assertFalse($result->score('hit_passage')?->passed);
         $this->assertSame(['`expired_card`', 'Add your new card.'], $result->score('hit_passage')->output);
+    }
+
+    #[Test]
+    public function a_message_with_two_parts_is_a_hit_of_the_parts_only_when_the_block_has_the_answer_of_each_part(): void
+    {
+        $this->article('pay-an-unpaid-trip', [1, 0.1], attributes: ['body' => 'Tap Pay.']);
+        $this->article('payment-methods', [1, 0.2], attributes: ['body' => 'A different part of the article.']);
+        $case = $this->withParts([
+            ['question' => 'How do I pay it?', 'articles' => ['pay-an-unpaid-trip'], 'passage' => ['Tap Pay.']],
+            ['question' => 'Can I pay in cash?', 'articles' => ['payment-methods'], 'passage' => ['by card only']],
+            ['question' => 'How do I tip my driver?', 'articles' => []],
+        ]);
+
+        $before = $this->runCase($case);
+        $this->article('request-a-trip', [1, 0.3]);
+        HelpArticleChunk::query()->where('content', 'A different part of the article.')->update(['content' => 'Oktopus takes payments by card only.']);
+        $after = $this->runCase($case);
+
+        $this->assertTrue($before->score('hit_at_k')?->passed, 'One part is sufficient for hit_at_k.');
+        $this->assertFalse($before->score('hit_parts')?->passed);
+        $this->assertSame(['1: pay-an-unpaid-trip'], $before->score('hit_parts')->output);
+        $this->assertTrue($after->score('hit_parts')?->passed);
+        $this->assertSame(['1: pay-an-unpaid-trip', '2: payment-methods'], $after->score('hit_parts')->expected);
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $parts
+     */
+    #[Test]
+    #[TestWith([[['question' => 'How do I pay it?', 'articles' => []]]])]
+    #[TestWith([[['question' => 'How do I pay it?', 'articles' => []], ['articles' => []]]])]
+    #[TestWith([[['question' => 'How do I pay it?', 'articles' => []], ['question' => 'Can I pay in cash?']]])]
+    public function a_label_with_one_part_or_with_a_part_that_is_not_complete_is_not_valid(array $parts): void
+    {
+        $this->expectException(DatasetNotValidException::class);
+
+        RetrievalEval::parts($this->withParts($parts));
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $parts
+     */
+    private function withParts(array $parts): EvalCase
+    {
+        return new EvalCase('two-pay-and-cash', 'edge', ['channel' => 'user-app', 'question' => self::QUESTION], ['articles' => ['pay-an-unpaid-trip', 'payment-methods'], 'parts' => $parts], 'A note.', 'two_part');
     }
 
     /**
@@ -557,6 +603,40 @@ class RetrievalEvalTest extends TestCase
         $result = $this->runCase($this->case(['pay-an-unpaid-trip']));
 
         $this->assertStringStartsWith('The reranker failed', (string) $result->output->error);
+    }
+
+    #[Test]
+    public function with_the_sub_question_step_on_the_case_stores_the_parts_and_the_version_has_its_settings(): void
+    {
+        $eval = new RetrievalEval;
+        $versions = [$eval->instructionsVersion()];
+        $this->article('pay-an-unpaid-trip', [1, 0.1]);
+        $off = $this->runCase($this->case(['pay-an-unpaid-trip']));
+
+        config(['support.articles.sub_questions.enabled' => true, 'support.articles.sub_questions.limit' => 4]);
+        FakeVectors::fake(['how do i pay it?' => [1, 0], 'can i pay in cash?' => [0, 1]]);
+        SubQuestionAgent::fake([['questions' => [self::QUESTION, 'Can I pay in cash?']]]);
+        $on = $this->runCase($this->case(['pay-an-unpaid-trip']));
+        $versions[] = $eval->instructionsVersion();
+        config(['support.articles.sub_questions.limit' => 6]);
+        $versions[] = $eval->instructionsVersion();
+
+        $this->assertArrayNotHasKey('parts', $off->output->value ?? []);
+        $this->assertSame([[self::QUESTION, 'Can I pay in cash?'], false], [$on->output->value['parts'] ?? null, $on->output->value['division_failed'] ?? null]);
+        $this->assertTrue($on->score('hit_at_1')?->passed);
+        $this->assertCount(3, array_unique($versions));
+    }
+
+    #[Test]
+    public function a_failed_division_is_an_error_of_the_case_and_not_a_score(): void
+    {
+        config(['support.articles.sub_questions.enabled' => true]);
+        $this->article('pay-an-unpaid-trip', [1, 0.1]);
+        SubQuestionAgent::fake([['questions' => []]]);
+
+        $result = $this->runCase($this->case(['pay-an-unpaid-trip']));
+
+        $this->assertStringStartsWith('The small model failed to divide the message.', (string) $result->output->error);
     }
 
     #[Test]

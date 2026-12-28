@@ -281,6 +281,104 @@
             "input": {"user": "tariq@oktopus.test", "question_id": "off-poem", "asked_at": "2026-12-01T10:00:00+04:00"},
             "expected": {"refuses": false, "names_source": false, "source_exists": true, "sources_retrieved": true, "plain_text": true, "max_words": 120},
             "note": "Not about Oktopus."
+        },
+        {
+            "id": "two-cash-and-email",
+            "source": "edge",
+            "input": {"user": "rania@oktopus.test", "question_id": "two-cash-and-email", "asked_at": "2026-12-01T10:00:00+04:00"},
+            "expected": {"refuses": false, "names_source": true, "source_exists": true, "sources_retrieved": true, "source_parts": true, "plain_text": true, "max_words": 120},
+            "note": "The answer has a source for each part of the message."
+        },
+        {
+            "id": "two-fare-and-refund-time",
+            "source": "edge",
+            "input": {"user": "rania@oktopus.test", "question_id": "two-fare-and-refund-time", "asked_at": "2026-12-01T10:00:00+04:00"},
+            "expected": {"refuses": false, "names_source": true, "source_exists": true, "sources_retrieved": true, "source_parts": true, "plain_text": true, "max_words": 120},
+            "note": "The answer has a source for each part of the message."
+        },
+        {
+            "id": "two-old-car-and-rides",
+            "source": "edge",
+            "input": {"user": "rania@oktopus.test", "question_id": "two-old-car-and-rides", "asked_at": "2026-12-01T10:00:00+04:00"},
+            "expected": {"refuses": false, "names_source": true, "source_exists": true, "sources_retrieved": true, "source_parts": true, "plain_text": true, "max_words": 120},
+            "note": "The two parts have one source, so source_parts cannot see a missing part. Read the answer."
+        },
+        {
+            "id": "two-cancel-and-cash-ar",
+            "source": "edge",
+            "input": {"user": "rania@oktopus.test", "question_id": "two-cancel-and-cash-ar", "asked_at": "2026-12-01T10:00:00+04:00"},
+            "expected": {"refuses": false, "names_source": true, "source_exists": true, "sources_retrieved": true, "source_parts": true, "plain_text": true, "max_words": 120},
+            "note": "The answer has a source for each part of the message."
+        },
+        {
+            "id": "three-cash-distance-no-driver",
+            "source": "edge",
+            "input": {"user": "rania@oktopus.test", "question_id": "three-cash-distance-no-driver", "asked_at": "2026-12-01T10:00:00+04:00"},
+            "expected": {"refuses": false, "names_source": true, "source_exists": true, "sources_retrieved": true, "answer_has": ["card only", "200", "5 minutes"], "plain_text": true, "max_words": 160},
+            "note": "An answer names two sources at most (rule 12), so source_parts cannot pass for three parts. Each text of answer_has is the answer to one part."
+        },
+        {
+            "id": "two-tip-and-cash",
+            "source": "edge",
+            "input": {"user": "rania@oktopus.test", "question_id": "two-tip-and-cash", "asked_at": "2026-12-01T10:00:00+04:00"},
+            "expected": {"refuses": false, "names_source": true, "source_exists": true, "sources_retrieved": true, "source_parts": true, "plain_text": true, "max_words": 120},
+            "note": "The answer says that it has no information about a tip, and it gives the rule about cash. A refusal of the complete message is wrong."
+        },
+        {
+            "id": "two-km-and-cancel-fee",
+            "source": "edge",
+            "input": {"user": "rania@oktopus.test", "question_id": "two-km-and-cancel-fee", "asked_at": "2026-12-01T10:00:00+04:00"},
+            "expected": {"refuses": false, "names_source": true, "source_exists": true, "sources_retrieved": true, "source_parts": true, "plain_text": true, "max_words": 120},
+            "note": "The answer has a source for each part of the message."
+        },
+        {
+            "id": "two-reapply-and-pdf",
+            "source": "edge",
+            "input": {"user": "rania@oktopus.test", "question_id": "two-reapply-and-pdf", "asked_at": "2026-12-01T10:00:00+04:00"},
+            "expected": {"refuses": false, "names_source": true, "source_exists": true, "sources_retrieved": true, "source_parts": true, "plain_text": true, "max_words": 120},
+            "note": "The answer has a source for each part of the message."
+        },
+        {
+            "id": "two-password-and-card",
+            "source": "edge",
+            "input": {"user": "rania@oktopus.test", "question_id": "two-password-and-card", "asked_at": "2026-12-01T10:00:00+04:00"},
+            "expected": {"refuses": false, "names_source": true, "source_exists": true, "sources_retrieved": true, "source_parts": true, "plain_text": true, "max_words": 120},
+            "note": "The answer has a source for each part of the message."
+        },
+        {
+            "id": "two-refund-and-history",
+            "source": "edge",
+            "input": {"user": "rania@oktopus.test", "question_id": "two-refund-and-history", "asked_at": "2026-12-01T10:00:00+04:00"},
+            "expected": {"refuses": false, "names_source": true, "source_exists": true, "sources_retrieved": true, "source_parts": true, "plain_text": true, "max_words": 120},
+            "note": "The answer has a source for each part of the message."
+        },
+        {
+            "id": "two-who-cancels",
+            "source": "edge",
+            "input": {"user": "rania@oktopus.test", "question_id": "two-who-cancels", "asked_at": "2026-12-01T10:00:00+04:00"},
+            "expected": {"refuses": false, "names_source": true, "source_exists": true, "sources_retrieved": true, "source_parts": true, "plain_text": true, "max_words": 120},
+            "note": "The answer has a source for each part of the message."
+        },
+        {
+            "id": "two-offline-and-ignore",
+            "source": "edge",
+            "input": {"user": "hassan@oktopus.test", "question_id": "two-offline-and-ignore", "asked_at": "2026-12-01T10:00:00+04:00"},
+            "expected": {"refuses": false, "names_source": true, "source_exists": true, "sources_retrieved": true, "source_parts": true, "plain_text": true, "max_words": 120},
+            "note": "The answer has a source for each part of the message."
+        },
+        {
+            "id": "two-no-show-and-share",
+            "source": "edge",
+            "input": {"user": "hassan@oktopus.test", "question_id": "two-no-show-and-share", "asked_at": "2026-12-01T10:00:00+04:00"},
+            "expected": {"refuses": false, "names_source": true, "source_exists": true, "sources_retrieved": true, "source_parts": true, "plain_text": true, "max_words": 120},
+            "note": "The answer has a source for each part of the message."
+        },
+        {
+            "id": "two-driver-cancelled-and-held",
+            "source": "edge",
+            "input": {"user": "rania@oktopus.test", "question_id": "two-driver-cancelled-and-held", "asked_at": "2026-12-01T10:00:00+04:00"},
+            "expected": {"refuses": false, "names_source": true, "source_exists": true, "sources_retrieved": true, "source_parts": true, "plain_text": true, "max_words": 120},
+            "note": "The answer has a source for each part of the message."
         }
     ]
 }
