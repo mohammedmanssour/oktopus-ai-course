@@ -13,6 +13,7 @@ use Laravel\Ai\Embeddings;
 use Laravel\Ai\Reranking;
 use Modules\Shared\Support\Money;
 use Modules\Support\Agents\ConversationSummaryAgent;
+use Modules\Support\Agents\HypotheticalAnswerAgent;
 use Modules\Support\Agents\SearchQuestionAgent;
 use Modules\Support\Agents\SubQuestionAgent;
 use Modules\Support\Agents\SupportAgent;
@@ -35,6 +36,7 @@ abstract class TestCase extends BaseTestCase
         ConversationSummaryAgent::class,
         SearchQuestionAgent::class,
         SubQuestionAgent::class,
+        HypotheticalAnswerAgent::class,
     ];
 
     protected function setUp(): void

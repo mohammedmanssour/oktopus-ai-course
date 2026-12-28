@@ -360,6 +360,27 @@ return [
         ],
 
         /*
+         * HyDE (WriteHypotheticalAnswer, ADR 0054): a small model writes a hypothetical answer to the message, and the first
+         * stage of the search uses its vector. The mode (HydeMode) is `off`, `replace` (the vector of the hypothetical answer
+         * only), or `add` (the two vectors, merged with RankFusion).
+         *
+         * Measured on 2026-12-28 with the question set. The block has the passage for 61 of 61 questions of the groups answered
+         * and long with `off`, 60 with `replace`, and 61 with `add`. For the group short, it has an accepted article for 7 of 10
+         * messages with each mode. The 20 candidates already have the passage for 61 of 61 questions, so HyDE has nothing to
+         * correct. Measure again when hit_candidates of ai:eval retrieval falls for the groups answered or long.
+         */
+        'hyde' => [
+            'mode' => env('SUPPORT_ARTICLE_HYDE_MODE', 'off'),
+
+            /*
+             * The model that writes the hypothetical answer (HypotheticalAnswerAgent). The user waits for it before the first
+             * text: 358 requests on 2026-12-28 had a median of 1,279 ms and 1,881 ms at most, and one costs approximately
+             * $0.0001.
+             */
+            'model' => env('SUPPORT_ARTICLE_HYDE_MODEL', 'claude-haiku-5-5'),
+        ],
+
+        /*
          * The chunks of the help articles (IngestHelpArticle, ADR 0037).
          */
         'chunks' => [

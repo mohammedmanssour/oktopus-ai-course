@@ -16,13 +16,16 @@ use Modules\Ai\Evals\HasMetrics;
 use Modules\Ai\Evals\Metric;
 use Modules\Ai\Evals\Output;
 use Modules\Ai\Evals\Scorers\Equals;
+use Modules\Ai\Evals\Scorers\ExactMatch;
 use Modules\Ai\Evals\Scorers\IncludesOneOf;
 use Modules\Ai\Exceptions\DatasetNotValidException;
 use Modules\Support\Actions\DivideQuestion;
 use Modules\Support\Actions\RetrieveHelpArticles;
 use Modules\Support\Actions\SearchHelpArticleChunks;
 use Modules\Support\Actions\SearchHelpArticles;
+use Modules\Support\Actions\WriteHypotheticalAnswer;
 use Modules\Support\Actions\WriteSearchQuestion;
+use Modules\Support\Agents\HypotheticalAnswerAgent;
 use Modules\Support\Agents\SearchQuestionAgent;
 use Modules\Support\Agents\SubQuestionAgent;
 use Modules\Support\Data\FoundHelpArticleChunkData;
@@ -32,6 +35,7 @@ use Modules\Support\Data\SearchQuestionData;
 use Modules\Support\Enums\ChunkSearchMode;
 use Modules\Support\Enums\ChunkSearchOrigin;
 use Modules\Support\Enums\HelpArticleAudience;
+use Modules\Support\Enums\HydeMode;
 use Modules\Support\Enums\RetrievalStatus;
 use Modules\Support\Enums\SearchQuestionMode;
 use Modules\Support\Evals\Scorers\HasEachPart;
@@ -65,6 +69,9 @@ use Modules\Users\Enums\Channel;
  * - `hit_parts`: for a message with two parts or more (`expected.parts`, ADR 0053), the block has the answer of each part
  *   that an article answers. A part with a passage needs a chunk with the passage, and a part with no passage needs a chunk
  *   of an accepted article. `hit_at_k` passes with one part only, so it cannot see a missing part.
+ * - `hit_candidates`: with the reranker on, the candidates of the first stage have the answer (ADR 0054): a chunk with the
+ *   passage, or a chunk of an accepted article when the case has no passage. A failure here is a failure of the first stage.
+ *   When this field passes and the block has no answer, the reranker or its minimum score removed the chunk.
  * - `empty`: for a case that accepts no article, the block is empty. No article answers the question, so each
  *   chunk in the block is text that the model can use for a wrong answer, and tokens that the user pays for.
  * - `readable`: the app of the case can read each chunk of the block now: the audience of the chunk and the current
@@ -72,7 +79,8 @@ use Modules\Users\Enums\Channel;
  *   the field must pass for each case.
  *
  * Each case scores `readable`. A case scores `hit_at_1` and `hit_at_k` when it accepts an article, `hit_passage` when it
- * also has a passage, `hit_parts` when it has parts, and `empty` when it accepts none.
+ * also has a passage, `hit_parts` when it has parts, `hit_candidates` when it accepts an article, has no parts, and the
+ * reranker is on, and `empty` when it accepts none.
  *
  * The run stores each chunk of the block with its slug, its position, and its similarity, the estimated tokens of the
  * block, and the chunks that did not fit. It also stores a ranking: a search of the 10 best articles with no minimum,
@@ -102,6 +110,10 @@ use Modules\Users\Enums\Channel;
  * stores the parts. The block has the merge of their searches. `rank`, `ranking`, and `passage_rank` still read one search
  * with the complete message: they measure the two stages of the search, and `hit_passage` and `hit_parts` measure the step.
  *
+ * With a mode of HyDE on (WriteHypotheticalAnswer, ADR 0054), each case makes one more request to the small model, and one
+ * embedding request that no cache has. The run stores the hypothetical answer: the questions are not from real users. The
+ * block, `candidate_rank`, and `passage_rank` use its vector, and `rank` and `ranking` read the vector of the question.
+ *
  * With the reranker (ADR 0052), the block and `passage_rank` have the order of the reranker and its minimum score. The
  * ranking has its own minimum, so it stays a search of the first stage. The first of the two reranked searches makes the
  * request, and the second one reads the scores from the cache. `rerank_tokens` has the tokens. The cost of the run does not
@@ -125,10 +137,12 @@ final class RetrievalEval implements AgentEval, HasMetrics
      *   or with no mark. Its controls have a term that no article of the app has, and they accept none.
      * - `two_part`: a message with two questions or three, each with its own label in `expected.parts`. Its controls have one
      *   subject and the word "and", and they have no parts.
+     * - `short`: a message of one to three words, such as "cash?". Its controls are about a subject that no article answers, and
+     *   they accept none.
      *
      * @var list<string>
      */
-    public const array Groups = ['answered', 'long', 'none', 'off', 'follow_up', 'exact', 'two_part'];
+    public const array Groups = ['answered', 'long', 'none', 'off', 'follow_up', 'exact', 'two_part', 'short'];
 
     /**
      * The groups whose cases accept no article.
@@ -196,6 +210,7 @@ final class RetrievalEval implements AgentEval, HasMetrics
             ...self::searchModeSettings(),
             ...self::rerankSettings(),
             ...self::subQuestionSettings(),
+            ...self::hydeSettings(),
             ...self::searchQuestionSettings(),
             'articles' => HelpArticle::query()->withCurrentChunks()->orderBy('slug')->pluck('content_hash', 'slug')->all(),
         ], JSON_THROW_ON_ERROR)), 0, 8);
@@ -243,6 +258,12 @@ final class RetrievalEval implements AgentEval, HasMetrics
             return Output::error('The small model failed to divide the message. This is not a score of the sub-question step.');
         }
 
+        $search = WriteHypotheticalAnswer::make()->handle($search, $channel);
+
+        if ($search->hypothetical_answer_failed) {
+            return Output::error('The small model failed to write the hypothetical answer. This is not a score of HyDE.');
+        }
+
         try {
             $ranking = SearchHelpArticles::make()->handle($channel, HelpArticleSearchData::fromArray([
                 'question' => $search->text,
@@ -251,6 +272,7 @@ final class RetrievalEval implements AgentEval, HasMetrics
                 'min_similarity' => 0.0,
             ]));
             $passageRank = self::passageRank($case, $channel, $search, $accepted);
+            $candidateRank = self::candidateRank($case, $channel, $search, $accepted);
         } catch (HelpArticleSearchUnavailableException $exception) {
             return Output::error(sprintf('The search is unavailable (%s).', class_basename($exception->getPrevious() ?? $exception)));
         }
@@ -294,8 +316,10 @@ final class RetrievalEval implements AgentEval, HasMetrics
                 'not_fit' => $block->not_fit,
                 'rank' => $rank,
                 ...$passageRank,
+                ...$candidateRank,
                 'ranking' => self::articles($ranking->articles),
                 ...self::division($search),
+                ...self::hyde($search),
                 ...($history === [] ? [] : ['search_question' => [
                     'text' => $search->text,
                     'origin' => $search->origin->value,
@@ -308,6 +332,7 @@ final class RetrievalEval implements AgentEval, HasMetrics
                     'hit_at_k' => $slugs,
                     ...self::passageTexts($case, $accepted, $block->chunks),
                     ...self::partsFound($case, $block->chunks),
+                    ...($candidateRank === [] ? [] : ['hit_candidates' => $candidateRank['candidate_rank'] !== null]),
                 ]),
                 'readable' => self::notReadable($channel, $block->chunks),
             ],
@@ -322,8 +347,9 @@ final class RetrievalEval implements AgentEval, HasMetrics
      * accepts an article, so a case that accepts none scores no hit. Such a case has the key `empty`: its block must
      * equal its accepted articles, which are an empty list. The scorer of the passage compares with the passage of
      * the case: the texts that the best chunk holds must equal it. The scorer of the parts compares with the parts of
-     * the case: the block must have each part that an article answers. The last scorer reads no label: for each case,
-     * the chunks that the app cannot read must be an empty list.
+     * the case: the block must have each part that an article answers. The scorer of the candidates reads no label:
+     * the output has its key only for a case with a rank of the candidates, and the value must be true. The last
+     * scorer reads no label also: for each case, the chunks that the app cannot read must be an empty list.
      */
     public function scorers(): array
     {
@@ -332,6 +358,7 @@ final class RetrievalEval implements AgentEval, HasMetrics
             IncludesOneOf::field('hit_at_k')->expectedIn('articles'),
             Equals::field('hit_passage')->expectedIn('passage'),
             HasEachPart::field('hit_parts')->expectedIn('parts'),
+            ExactMatch::field('hit_candidates')->expecting(true),
             Equals::field('empty')->expectedIn('articles'),
             Equals::field('readable')->expecting([]),
         ];
@@ -445,6 +472,31 @@ final class RetrievalEval implements AgentEval, HasMetrics
     public static function division(?SearchQuestionData $search): array
     {
         return DivideQuestion::isOn() && $search !== null ? ['parts' => $search->parts, 'division_failed' => $search->division_failed] : [];
+    }
+
+    /**
+     * The settings of HyDE (ADR 0054). With the mode `off`, there is none, as for the reranker.
+     *
+     * @return array<string, string>
+     */
+    public static function hydeSettings(): array
+    {
+        return WriteHypotheticalAnswer::isOn() ? [
+            'hyde_mode' => HydeMode::configured()->value,
+            'hyde_model' => (string) config('support.articles.hyde.model'),
+            'hyde_instructions' => (new HypotheticalAnswerAgent)->instructionsVersion(),
+        ] : [];
+    }
+
+    /**
+     * What HyDE did with the message, as a run stores it. Nothing when the mode is `off`. Only an eval stores the text: its
+     * questions are not from real users.
+     *
+     * @return array{hypothetical_answer?: ?string, hypothetical_answer_failed?: bool}
+     */
+    public static function hyde(?SearchQuestionData $search): array
+    {
+        return WriteHypotheticalAnswer::isOn() && $search !== null ? ['hypothetical_answer' => $search->hypothetical_answer, 'hypothetical_answer_failed' => $search->hypothetical_answer_failed] : [];
     }
 
     /**
@@ -617,7 +669,7 @@ final class RetrievalEval implements AgentEval, HasMetrics
             return ['passage_rank' => null];
         }
 
-        $found = SearchHelpArticleChunks::make()->handle($channel, HelpArticleSearchData::fromArray(['question' => $search->text, 'user_text' => $search->user_text]));
+        $found = SearchHelpArticleChunks::make()->handle($channel, HelpArticleSearchData::fromArray(['question' => $search->text, 'user_text' => $search->user_text, 'hypothetical_answer' => $search->hypothetical_answer]));
 
         foreach ($found->chunks as $index => $chunk) {
             if (self::passageTexts($case, $accepted, [$chunk]) === ['hit_passage' => $passage]) {
@@ -626,6 +678,43 @@ final class RetrievalEval implements AgentEval, HasMetrics
         }
 
         return ['passage_rank' => null];
+    }
+
+    /**
+     * The position of the first candidate that has the answer, as `candidate_rank`, in the order of the first stage. It is
+     * null when no candidate has it: the reranker cannot find a chunk that it does not get. Nothing for a case with no
+     * accepted article or with parts, for a message that needs no search, and with the reranker off.
+     *
+     * The search has the minimum similarity 0, which is the first stage with no reranker (SearchHelpArticleChunks). Its vectors
+     * come from the cache.
+     *
+     * @param  list<string>  $accepted
+     * @return array{candidate_rank?: ?int}
+     *
+     * @throws HelpArticleSearchUnavailableException when the AI provider could not embed the question
+     */
+    private static function candidateRank(EvalCase $case, Channel $channel, SearchQuestionData $search, array $accepted): array
+    {
+        if ($accepted === [] || self::parts($case) !== [] || ! $search->needs_help_articles || ! config('support.articles.rerank.enabled')) {
+            return [];
+        }
+
+        $found = SearchHelpArticleChunks::make()->handle($channel, HelpArticleSearchData::fromArray([
+            'question' => $search->text,
+            'user_text' => $search->user_text,
+            'hypothetical_answer' => $search->hypothetical_answer,
+            'limit' => SearchHelpArticleChunks::rerankCandidates(),
+            'min_similarity' => 0.0,
+        ]));
+        $passage = self::passage($case);
+
+        foreach ($found->chunks as $index => $chunk) {
+            if (in_array($chunk->chunk->article->slug, $accepted, true) && array_all($passage, fn (string $text): bool => str_contains($chunk->chunk->content, $text))) {
+                return ['candidate_rank' => $index + 1];
+            }
+        }
+
+        return ['candidate_rank' => null];
     }
 
     /**

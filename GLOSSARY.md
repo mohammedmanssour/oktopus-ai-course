@@ -376,6 +376,14 @@ _Avoid_: Prompt rewriting, query expansion, question correction
 One complete question for one part of a message with two subjects or three. A small model writes it, and code makes one search for each sub-question. A reader who sees only the sub-question must understand it: "And how long does it take?" is not a sub-question, because its subject is missing. The step that writes the sub-questions is off by default.
 _Avoid_: Sub-query, split question, follow-up question (that one needs a turn before it)
 
+**HyDE** (hypothetical document embeddings):
+A step that writes a hypothetical answer to a message and searches the help articles with the vector of that text. It changes only which chunks are candidates: the reranker reads the words of the user. The step is off by default.
+_Avoid_: Fake document search, answer expansion
+
+**Hypothetical answer**:
+The text that a small model writes for HyDE, in the style of a help article. The model does not know the rules of Oktopus, so the text is invented and is often wrong. Only its vector is used. It is never in a prompt, in the log, or in an answer.
+_Avoid_: Draft answer (that one is for a support request), generated article, synthetic document
+
 **Search tool** (of the help articles):
 The tool `FindHelpArticles`, with which the model searches the help articles in a run. The model writes the query, after a tool result gave it the subject of the question, such as a trip that the driver cancelled. The tool reads the same chunk search as the block, with the audience of the channel of the run, and its result has the form of the block. The channel is not an argument: the model cannot select the audience. A run has a maximum of searches.
 _Avoid_: Agentic RAG, retrieval tool, knowledge tool, file search

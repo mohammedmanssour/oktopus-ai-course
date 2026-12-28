@@ -1301,6 +1301,102 @@
             "input": {"channel": "user-app", "question": "I waited and waited and nobody came. What now?"},
             "expected": {"articles": ["when-no-driver-accepts"], "passage": ["Wait some minutes, and request the trip again."]},
             "note": "A control: one subject with the word \"and\" two times."
+        },
+        {
+            "id": "short-cash",
+            "source": "edge",
+            "group": "short",
+            "input": {"channel": "user-app", "question": "cash?"},
+            "expected": {"articles": ["payment-methods"], "passage": ["Oktopus takes payments by card only."]},
+            "note": "One word. The user asks if a trip can be paid in cash."
+        },
+        {
+            "id": "short-surge",
+            "source": "edge",
+            "group": "short",
+            "input": {"channel": "user-app", "question": "surge"},
+            "expected": {"articles": ["how-a-tariff-makes-a-fare"], "passage": ["Oktopus adds no fee for a busy time"]},
+            "note": "One word that no article has. The article says \"busy time\"."
+        },
+        {
+            "id": "short-locked-out",
+            "source": "edge",
+            "group": "short",
+            "input": {"channel": "user-app", "question": "locked out"},
+            "expected": {"articles": ["sign-in"], "passage": ["After 5 failed attempts, the app stops you for a short time."]},
+            "note": "The user cannot sign in."
+        },
+        {
+            "id": "short-refund-how-long",
+            "source": "edge",
+            "group": "short",
+            "input": {"channel": "user-app", "question": "refund how long"},
+            "expected": {"articles": ["after-a-refund"], "passage": ["your bank decides when the money shows on your account"]},
+            "note": "Three words with no form of a question."
+        },
+        {
+            "id": "short-abu-dhabi",
+            "source": "edge",
+            "group": "short",
+            "input": {"channel": "user-app", "question": "abu dhabi?"},
+            "expected": {"articles": ["request-a-trip", "why-a-trip-request-is-refused"]},
+            "note": "The name of a city. The two articles have the limit of 200 kilometres for a trip. No article names Abu Dhabi."
+        },
+        {
+            "id": "short-money-on-hold",
+            "source": "edge",
+            "group": "short",
+            "input": {"channel": "user-app", "question": "money on hold"},
+            "expected": {"articles": ["the-reserved-amount-on-your-card"], "passage": ["This is an authorization. It is not a payment yet."]},
+            "note": "The user sees a pending amount. The article says \"reserved\"."
+        },
+        {
+            "id": "short-no-cars",
+            "source": "edge",
+            "group": "short",
+            "input": {"channel": "user-app", "question": "no cars"},
+            "expected": {"articles": ["when-no-driver-accepts"], "passage": ["No driver is online near your pickup point."]},
+            "note": "The user found no driver."
+        },
+        {
+            "id": "short-card-expired",
+            "source": "edge",
+            "group": "short",
+            "input": {"channel": "user-app", "question": "card expired"},
+            "expected": {"articles": ["a-refused-payment", "payment-methods"]},
+            "note": "One article has the code of the bank, and the other one says how to add a card."
+        },
+        {
+            "id": "short-driver-bailed",
+            "source": "edge",
+            "group": "short",
+            "input": {"channel": "user-app", "question": "driver bailed"},
+            "expected": {"articles": ["when-the-driver-cancels"], "passage": ["The trip does not go back to a different driver."]},
+            "note": "Slang, as a real user writes it: the driver cancelled the trip."
+        },
+        {
+            "id": "short-no-pings",
+            "source": "edge",
+            "group": "short",
+            "input": {"channel": "driver-app", "question": "no pings"},
+            "expected": {"articles": ["send-your-position", "accept-a-trip-request"]},
+            "note": "Slang of a driver: the app shows no trip requests."
+        },
+        {
+            "id": "control-short-promo",
+            "source": "edge",
+            "group": "short",
+            "input": {"channel": "user-app", "question": "promo"},
+            "expected": {"articles": []},
+            "note": "A control: no article is about a promo code, so the block is empty."
+        },
+        {
+            "id": "control-short-5-stars",
+            "source": "edge",
+            "group": "short",
+            "input": {"channel": "user-app", "question": "5 stars"},
+            "expected": {"articles": []},
+            "note": "A control: no article is about a rating, so the block is empty."
         }
     ]
 }

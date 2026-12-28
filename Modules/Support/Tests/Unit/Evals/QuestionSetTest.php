@@ -21,7 +21,7 @@ use Tests\TestCase;
  * question, a passage is text of its article that one chunk holds, a question of the source `demo` is a real support request of the demo data, a question of the group
  * `long` is about a long article, a question of the groups `none` and `off` accepts no article, and the term of a question
  * of the group `exact` is in its article, or in no article for a control. Each part of a message of the group `two_part`
- * has a label with the same rules.
+ * has a label with the same rules, and a message of the group `short` has three words or fewer.
  */
 class QuestionSetTest extends TestCase
 {
@@ -66,7 +66,7 @@ class QuestionSetTest extends TestCase
             }
 
             // A control, such as "Thank you." in the group follow_up, accepts no article.
-            if (in_array($case->group, ['follow_up', 'exact'], true) && $accepted === []) {
+            if (in_array($case->group, ['follow_up', 'exact', 'short'], true) && $accepted === []) {
                 $this->assertStringStartsWith('control-', $case->id);
 
                 continue;
@@ -240,6 +240,22 @@ class QuestionSetTest extends TestCase
 
         $this->assertSame(['exact-provider-unavailable', 'exact-code-with-spaces'], $withoutTerm);
         $this->assertSame(2, $controls);
+    }
+
+    /**
+     * The control "promo" and the control "5 stars" show a technique that finds text for each message.
+     */
+    #[Test]
+    public function a_message_of_the_group_short_has_three_words_or_fewer_and_two_of_them_are_controls(): void
+    {
+        $short = (new RetrievalEval)->dataset()->inGroup('short')->all();
+
+        foreach ($short as $case) {
+            $this->assertLessThanOrEqual(3, count(explode(' ', RetrievalEval::question($case))), $case->id);
+        }
+
+        $controls = array_filter($short, fn (EvalCase $case): bool => RetrievalEval::accepted($case) === []);
+        $this->assertSame([12, 2], [count($short), count($controls)]);
     }
 
     #[Test]

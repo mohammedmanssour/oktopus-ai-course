@@ -21,6 +21,12 @@ class HelpArticleSearchData
      */
     public ?string $user_text = null;
 
+    /**
+     * The hypothetical answer to the question (HyDE, ADR 0054). HydeMode says how the first stage uses its vector. The
+     * reranker, the keyword search, and the exact terms never read it. Null: the search uses the vector of the question.
+     */
+    public ?string $hypothetical_answer = null;
+
     /** The most articles to return. Null: `default_limit`. A value above `max_limit` becomes `max_limit`. */
     public ?int $limit = null;
 

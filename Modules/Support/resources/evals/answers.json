@@ -379,6 +379,20 @@
             "input": {"user": "rania@oktopus.test", "question_id": "two-driver-cancelled-and-held", "asked_at": "2026-12-01T10:00:00+04:00"},
             "expected": {"refuses": false, "names_source": true, "source_exists": true, "sources_retrieved": true, "source_parts": true, "plain_text": true, "max_words": 120},
             "note": "The answer has a source for each part of the message."
+        },
+        {
+            "id": "short-cash",
+            "source": "edge",
+            "input": {"user": "rania@oktopus.test", "question_id": "short-cash", "asked_at": "2026-12-01T10:00:00+04:00"},
+            "expected": {"refuses": false, "names_source": true, "source_exists": true, "sources_retrieved": true, "plain_text": true, "max_words": 120},
+            "note": "The block of this short message can be empty. The answer still has the rule, because the model can search."
+        },
+        {
+            "id": "short-surge",
+            "source": "edge",
+            "input": {"user": "rania@oktopus.test", "question_id": "short-surge", "asked_at": "2026-12-01T10:00:00+04:00"},
+            "expected": {"refuses": false, "names_source": true, "source_exists": true, "sources_retrieved": true, "plain_text": true, "max_words": 120},
+            "note": "The block of this short message can be empty. The answer still has the rule, because the model can search."
         }
     ]
 }

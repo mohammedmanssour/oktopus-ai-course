@@ -56,6 +56,9 @@ use Modules\Users\Enums\Channel;
  * A message with two parts or three has one search for each of them (forParts(), DivideQuestion, ADR 0053). The lists take
  * turns in the block (TurnsMerge), so each part has its best chunk there. The block of a divided message has its own limit,
  * `support.articles.sub_questions.limit`, and the maximum of tokens of each block.
+ *
+ * The hypothetical answer of a message (WriteHypotheticalAnswer, ADR 0054) goes to the search only. The result does not have
+ * it, so the block of the prompt cannot show it.
  */
 class RetrieveHelpArticles
 {
@@ -71,7 +74,7 @@ class RetrieveHelpArticles
             self::limit() === 0 => RetrievedHelpArticlesData::without(RetrievalStatus::Off),
             ! $search->needs_help_articles => RetrievedHelpArticlesData::without(RetrievalStatus::NotNeeded),
             $search->parts !== [] => $this->forParts($channel, $search->parts, $search->user_text ?? $search->text),
-            default => $this->handle($channel, $search->text, userText: $search->user_text),
+            default => $this->handle($channel, $search->text, userText: $search->user_text, hypotheticalAnswer: $search->hypothetical_answer),
         };
     }
 
@@ -125,8 +128,9 @@ class RetrieveHelpArticles
     /**
      * @param  ?int  $limit  the most chunks; null for the limit of the block
      * @param  ?string  $userText  the words of the user, when the text is a different one
+     * @param  ?string  $hypotheticalAnswer  the text whose vector the first stage can use (HydeMode)
      */
-    public function handle(Channel $channel, string $text, ?int $limit = null, ?string $userText = null): RetrievedHelpArticlesData
+    public function handle(Channel $channel, string $text, ?int $limit = null, ?string $userText = null, ?string $hypotheticalAnswer = null): RetrievedHelpArticlesData
     {
         $limit = max(0, $limit ?? self::limit());
 
@@ -141,7 +145,7 @@ class RetrieveHelpArticles
         }
 
         try {
-            $found = SearchHelpArticleChunks::make()->handle($channel, HelpArticleSearchData::fromArray(['question' => $text, 'user_text' => $userText, 'limit' => $limit]));
+            $found = SearchHelpArticleChunks::make()->handle($channel, HelpArticleSearchData::fromArray(['question' => $text, 'user_text' => $userText, 'hypothetical_answer' => $hypotheticalAnswer, 'limit' => $limit]));
         } catch (HelpArticleSearchUnavailableException $exception) {
             Log::warning('The retrieval of help articles failed. The question continues with no articles.', [
                 'channel' => $channel->value,

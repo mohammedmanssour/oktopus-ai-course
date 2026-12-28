@@ -44,7 +44,9 @@ use Modules\Users\Models\User;
  * `help_articles_search_question` names where the search question came from (SearchQuestionOrigin, ADR 0045), and not its
  * text. A count of `failed` shows a small model that is slow or not available. `help_articles_parts` is the count of the
  * parts of a divided message (DivideQuestion, ADR 0053), and 0 for one search. `help_articles_division_failed` is true when
- * the small model failed to divide the message.
+ * the small model failed to divide the message. `help_articles_hyde` is true when the search used a hypothetical answer
+ * (WriteHypotheticalAnswer, ADR 0054), and `help_articles_hyde_failed` is true when the small model failed to write it. The
+ * text is not in the line: it is an invented rule.
  */
 class LogAnswer
 {
@@ -67,6 +69,8 @@ class LogAnswer
                 'help_articles_search_question' => $search->origin->value,
                 'help_articles_parts' => count($search->parts),
                 'help_articles_division_failed' => $search->division_failed,
+                'help_articles_hyde' => $search->hypothetical_answer !== null,
+                'help_articles_hyde_failed' => $search->hypothetical_answer_failed,
             ]),
             ...($turn === null ? [] : [
                 'help_article_searches' => $turn->searches(),

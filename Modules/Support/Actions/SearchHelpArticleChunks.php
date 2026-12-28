@@ -19,6 +19,7 @@ use Modules\Support\Data\HelpArticleChunkSearchResultData;
 use Modules\Support\Data\HelpArticleSearchData;
 use Modules\Support\Enums\ChunkSearchMode;
 use Modules\Support\Enums\ChunkSearchOrigin;
+use Modules\Support\Enums\HydeMode;
 use Modules\Support\Exceptions\HelpArticleSearchUnavailableException;
 use Modules\Support\HelpArticles\ExactTerms;
 use Modules\Support\HelpArticles\RankFusion;
@@ -54,6 +55,9 @@ use Modules\Users\Enums\Channel;
  *   user would wait for two timeouts), and for a search with its own minimum similarity (a measurement of the first stage).
  * - The parts of one message are searched together (forParts(), ADR 0053): one embedding request has each question, so a
  *   failed provider makes the user wait one time. Each part has its own reranking request, one after the other.
+ * - A search can have a hypothetical answer (HyDE, ADR 0054). HydeMode selects the vectors of the first stage: the question,
+ *   the hypothetical answer, or the two. It changes only which chunks are candidates. The reranker, the keyword search, and
+ *   the exact terms read the question, so a score still compares with the minimum score.
  */
 class SearchHelpArticleChunks
 {
@@ -91,29 +95,61 @@ class SearchHelpArticleChunks
     }
 
     /**
-     * The vector of the question of each search, from one request. The first one has the tokens and the cost of the request. A
-     * failure of the provider is a value and not an exception, because the keyword search can still answer.
+     * The vectors of each search, from one request: the question, the hypothetical answer, or the two (HydeMode). The first
+     * search has the tokens and the cost of the request. A failure of the provider is a value and not an exception, because the
+     * keyword search can still answer.
+     *
+     * A hypothetical answer has the purpose Query too, although it has the form of a document. The purpose Document has a
+     * timeout of 30 seconds, for a job on the queue, and here a user waits. In the 20 candidates of the reranker, the two
+     * purposes found the same number of passages (ADR 0054). Without the reranker, Document is better: measure again then.
      *
      * @param  non-empty-list<HelpArticleSearchData>  $searches
-     * @return non-empty-list<array{vector: list<float>, tokens: int, cost_usd: float}|AiProviderUnavailableException|AiProviderTimeoutException>
+     * @return non-empty-list<array{vectors: non-empty-list<list<float>>, tokens: int, cost_usd: float}|AiProviderUnavailableException|AiProviderTimeoutException>
      */
     private function embed(array $searches): array
     {
+        $texts = array_map(self::textsToEmbed(...), $searches);
+
         try {
-            $embedded = EmbedTexts::make()->handle(array_map(fn (HelpArticleSearchData $search): string => SearchHelpArticles::normalize($search->question), $searches), EmbeddingPurpose::Query);
+            $embedded = EmbedTexts::make()->handle(array_merge(...$texts), EmbeddingPurpose::Query);
         } catch (AiProviderUnavailableException|AiProviderTimeoutException $exception) {
             return array_fill(0, count($searches), $exception);
         }
 
-        return array_map(fn (int $index): array => [
-            'vector' => $embedded->vectors[$index],
-            'tokens' => $index === 0 ? $embedded->tokens : 0,
-            'cost_usd' => $index === 0 ? $embedded->cost_usd : 0.0,
-        ], array_keys($searches));
+        $results = [];
+        $next = 0;
+
+        foreach ($texts as $index => $ofSearch) {
+            $results[] = [
+                'vectors' => array_map(fn (int $offset): array => $embedded->vectors[$next + $offset], array_keys($ofSearch)),
+                'tokens' => $index === 0 ? $embedded->tokens : 0,
+                'cost_usd' => $index === 0 ? $embedded->cost_usd : 0.0,
+            ];
+            $next += count($ofSearch);
+        }
+
+        return $results;
     }
 
     /**
-     * @param  array{vector: list<float>, tokens: int, cost_usd: float}|AiProviderUnavailableException|AiProviderTimeoutException  $embedded
+     * The texts whose vectors the first stage uses. The question is normalized, so its vector comes from the cache the second
+     * time. A hypothetical answer is new each time, and it keeps its capital letters, as the text of a chunk does.
+     *
+     * @return non-empty-list<string>
+     */
+    private static function textsToEmbed(HelpArticleSearchData $search): array
+    {
+        $question = SearchHelpArticles::normalize($search->question);
+
+        return $search->hypothetical_answer === null ? [$question] : match (HydeMode::configured()) {
+            HydeMode::Off => [$question],
+            HydeMode::Replace => [$search->hypothetical_answer],
+            HydeMode::Add => [$question, $search->hypothetical_answer],
+        };
+    }
+
+    /**
+     * @param  array{vectors: non-empty-list<list<float>>, tokens: int, cost_usd: float}|AiProviderUnavailableException|AiProviderTimeoutException  $embedded
      *
      * @throws HelpArticleSearchUnavailableException when the AI provider could not embed the question, and the keyword search found nothing
      */
@@ -134,14 +170,14 @@ class SearchHelpArticleChunks
             ]);
         }
 
-        $vector = $embedded['vector'];
-        $matching = $this->matching($channel, $search->user_text ?? $search->question, $question, $vector);
+        $vectors = $embedded['vectors'];
+        $matching = $this->matching($channel, $search->user_text ?? $search->question, $question, $vectors[0]);
         $reranked = $search->min_similarity === null && self::reranks()
-            ? $this->reranked($channel, $search->question, $this->firstStage($channel, $vector, $matching, 0.0, self::rerankCandidates()), $limit)
+            ? $this->reranked($channel, $search->question, $this->firstStage($channel, $vectors, $matching, 0.0, self::rerankCandidates()), $limit)
             : [];
 
         return HelpArticleChunkSearchResultData::fromArray([
-            'chunks' => isset($reranked['chunks']) ? [] : $this->firstStage($channel, $vector, $matching, $minSimilarity, $limit)->all(),
+            'chunks' => isset($reranked['chunks']) ? [] : $this->firstStage($channel, $vectors, $matching, $minSimilarity, $limit)->all(),
             'origin' => $matching->isEmpty() ? ChunkSearchOrigin::Vector : ChunkSearchOrigin::Hybrid,
             'question' => $question,
             'min_similarity' => $minSimilarity,
@@ -155,15 +191,29 @@ class SearchHelpArticleChunks
     /**
      * The search with no reranker: the vector list, or the merge of the two lists in a hybrid mode.
      *
-     * @param  list<float>  $vector
+     * @param  non-empty-list<list<float>>  $vectors
      * @param  Collection<int, FoundHelpArticleChunkData>  $matching  the keyword list; empty for a vector search
      * @return Collection<int, FoundHelpArticleChunkData>
      */
-    private function firstStage(Channel $channel, array $vector, Collection $matching, float $minSimilarity, int $limit): Collection
+    private function firstStage(Channel $channel, array $vectors, Collection $matching, float $minSimilarity, int $limit): Collection
     {
         return $matching->isEmpty()
-            ? $this->nearest($channel, $vector, $minSimilarity, $limit)
-            : $this->merged($this->nearest($channel, $vector, $minSimilarity, self::candidates()), $matching, $limit);
+            ? $this->nearestToEach($channel, $vectors, $minSimilarity, $limit)
+            : $this->merged($this->nearestToEach($channel, $vectors, $minSimilarity, self::candidates()), $matching, $limit);
+    }
+
+    /**
+     * The vector list. With the vectors of the question and of its hypothetical answer (HydeMode::Add), it is the merge of
+     * two lists with RankFusion: the two searches are for one question, so a chunk in the two lists has more evidence.
+     *
+     * @param  non-empty-list<list<float>>  $vectors
+     * @return Collection<int, FoundHelpArticleChunkData>
+     */
+    private function nearestToEach(Channel $channel, array $vectors, float $minSimilarity, int $limit): Collection
+    {
+        $lists = array_map(fn (array $vector): Collection => $this->nearest($channel, $vector, $minSimilarity, $limit), $vectors);
+
+        return count($lists) === 1 ? $lists[0] : $this->merged($lists[0], $lists[1], $limit, 1.0);
     }
 
     /**
@@ -232,7 +282,7 @@ class SearchHelpArticleChunks
     /**
      * The chunks that the first stage gives to the reranker.
      */
-    private static function rerankCandidates(): int
+    public static function rerankCandidates(): int
     {
         return max(1, min((int) config('support.articles.rerank.candidates'), (int) config('support.articles.search.max_chunks')));
     }
@@ -260,17 +310,20 @@ class SearchHelpArticleChunks
      * One list from the two lists, the best first. A chunk of the keyword list can have a similarity below the minimum:
      * the word is its evidence. The limit comes after the merge, so the order does not change with the limit.
      *
+     * The merge of the two vector lists of HydeMode::Add uses it too, with an equal weight. A chunk in the two lists then has
+     * the similarity of the second list.
+     *
      * @param  Collection<int, FoundHelpArticleChunkData>  $nearest
      * @param  Collection<int, FoundHelpArticleChunkData>  $matching
      * @return Collection<int, FoundHelpArticleChunkData>
      */
-    private function merged(Collection $nearest, Collection $matching, int $limit): Collection
+    private function merged(Collection $nearest, Collection $matching, int $limit, ?float $weight = null): Collection
     {
         $id = fn (FoundHelpArticleChunkData $found): int => $found->chunk->id;
         $chunks = $matching->keyBy($id)->union($nearest->keyBy($id));
         $points = RankFusion::merge(
             [$nearest->map($id)->values()->all(), $matching->map($id)->values()->all()],
-            [1.0, (float) config('support.articles.search.hybrid.keyword_weight')],
+            [1.0, $weight ?? (float) config('support.articles.search.hybrid.keyword_weight')],
         );
 
         return collect(array_keys($points))->take($limit)->map(fn (int $id): FoundHelpArticleChunkData => $chunks[$id]);

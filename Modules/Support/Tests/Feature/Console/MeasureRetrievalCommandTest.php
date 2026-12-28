@@ -19,6 +19,7 @@ use Laravel\Ai\Responses\RerankingResponse;
 use Modules\Ai\Tests\Support\FakeVectors;
 use Modules\Support\Actions\SearchHelpArticleChunks;
 use Modules\Support\Actions\SearchHelpArticles;
+use Modules\Support\Agents\HypotheticalAnswerAgent;
 use Modules\Support\Agents\SubQuestionAgent;
 use Modules\Support\Evals\RetrievalEval;
 use Modules\Support\HelpArticles\Chunker;
@@ -191,20 +192,22 @@ class MeasureRetrievalCommandTest extends TestCase
             ->assertSuccessful();
 
         $this->measure(['--group' => 'later'])
-            ->expectsOutputToContain('The question set has no group later. The groups: answered, long, none, off, follow_up, exact, two_part.')
+            ->expectsOutputToContain('The question set has no group later. The groups: answered, long, none, off, follow_up, exact, two_part, short.')
             ->assertFailed();
     }
 
     #[Test]
-    public function the_command_divides_no_message_also_when_the_step_is_on(): void
+    public function the_command_makes_no_request_to_a_small_model_also_when_the_steps_are_on(): void
     {
-        config(['support.articles.sub_questions.enabled' => true]);
+        config(['support.articles.sub_questions.enabled' => true, 'support.articles.hyde.mode' => 'add']);
         SubQuestionAgent::fake()->preventStrayPrompts();
+        HypotheticalAnswerAgent::fake()->preventStrayPrompts();
 
         $this->measure(['--group' => 'off'])->assertSuccessful()->run();
 
         SubQuestionAgent::assertNeverPrompted();
-        $this->assertTrue(config('support.articles.sub_questions.enabled'));
+        HypotheticalAnswerAgent::assertNeverPrompted();
+        $this->assertSame([true, 'add'], [config('support.articles.sub_questions.enabled'), config('support.articles.hyde.mode')]);
     }
 
     #[Test]

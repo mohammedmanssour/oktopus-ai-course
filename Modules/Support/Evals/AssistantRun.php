@@ -14,6 +14,7 @@ use Modules\Support\Actions\DivideQuestion;
 use Modules\Support\Actions\ReadUserState;
 use Modules\Support\Actions\RetrieveHelpArticles;
 use Modules\Support\Actions\StreamAnswer;
+use Modules\Support\Actions\WriteHypotheticalAnswer;
 use Modules\Support\Actions\WriteSearchQuestion;
 use Modules\Support\Agents\SupportAgent;
 use Modules\Support\Data\AnswerData;
@@ -28,8 +29,8 @@ use Throwable;
 
 /**
  * One question of an eval case through the path of the chat: the state of the user (ReadUserState), the search question
- * (WriteSearchQuestion, with no turn before it), its sub-questions (DivideQuestion), the help articles of the question
- * (RetrieveHelpArticles), the prompt (QuestionPrompt), and the answer as a stream (StreamAnswer). The evals `assistant` and
+ * (WriteSearchQuestion, with no turn before it), its sub-questions (DivideQuestion), its hypothetical answer
+ * (WriteHypotheticalAnswer), the help articles of the question (RetrieveHelpArticles), the prompt (QuestionPrompt), and the answer as a stream (StreamAnswer). The evals `assistant` and
  * `answers` both run their cases with it, so they measure the same prompt as the chat route.
  *
  * It does not call PrepareQuestion or StreamQuestion: it records no token usage for the user, and the daily budget
@@ -62,7 +63,7 @@ final readonly class AssistantRun
         $firstTextMs = null;
 
         try {
-            $search = DivideQuestion::make()->handle(WriteSearchQuestion::make()->handle($question));
+            $search = WriteHypotheticalAnswer::make()->handle(DivideQuestion::make()->handle(WriteSearchQuestion::make()->handle($question)), $channel);
             $articles = RetrieveHelpArticles::make()->forQuestion($channel, $search);
             $turn = TurnChunks::ofRetrieved($articles);
             $stream = StreamAnswer::make()

@@ -156,6 +156,7 @@ final class AnswersEval implements AgentEval
             ...RetrievalEval::searchModeSettings(),
             ...RetrievalEval::rerankSettings(),
             ...RetrievalEval::subQuestionSettings(),
+            ...RetrievalEval::hydeSettings(),
             'order' => ChunkOrder::configured()->value,
             'block_limit' => RetrieveHelpArticles::limit(),
             'block_max_tokens' => RetrieveHelpArticles::maxTokens(),
@@ -231,8 +232,8 @@ final class AnswersEval implements AgentEval
      * What the model did, as the run stores it: the text without the markers, whether it is a refusal, the sources
      * that the app shows, each slug that the answer names, the unknown and the unretrieved slugs, the slugs of the
      * block, the tool calls, the steps, the count of the searches, the slugs of the articles that the searches found,
-     * the chunks of the turn by their place, the settings of the chunks, and the parts of the message with the
-     * sub-question step on. The last keys are for the scorers, in the form of the dataset: `names_source` is true when
+     * the chunks of the turn by their place, the settings of the chunks, the parts of the message with the
+     * sub-question step on, and the hypothetical answer with HyDE on. The last keys are for the scorers, in the form of the dataset: `names_source` is true when
      * the answer names a source, also a source that the app does not show, and `source_parts` is in sourceParts().
      *
      * @return array<string, mixed>
@@ -259,6 +260,7 @@ final class AnswersEval implements AgentEval
             'left_out_chunks' => $turn->leftOut(),
             'settings' => self::settings(),
             ...RetrievalEval::division($search),
+            ...RetrievalEval::hyde($search),
             'names_source' => $answer->named_sources !== [],
             ...self::sourceParts($case, $answer),
         ];

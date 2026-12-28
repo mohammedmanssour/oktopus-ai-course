@@ -34,6 +34,16 @@ class SearchQuestionData
     /** True when the small model failed to divide the message, so the search uses the complete message. */
     public bool $division_failed = false;
 
+    /**
+     * The hypothetical answer (HyDE, WriteHypotheticalAnswer, ADR 0054): an invented text in the style of a help article. The
+     * first stage of the search uses its vector. It must never be in a prompt, in the log, or in a stored message. Null: the
+     * step is off, not necessary, or failed.
+     */
+    public ?string $hypothetical_answer = null;
+
+    /** True when the small model failed to write the hypothetical answer, so the search uses the question. */
+    public bool $hypothetical_answer_failed = false;
+
     /** The tokens of the requests to the small models. 0 when no request was made, or when it failed. */
     public int $input_tokens = 0;
 

@@ -19,6 +19,8 @@ use Modules\Ai\Exceptions\DatasetNotValidException;
 use Modules\Ai\Tests\Support\FakeScores;
 use Modules\Ai\Tests\Support\FakeVectors;
 use Modules\Support\Actions\RetrieveHelpArticles;
+use Modules\Support\Actions\SearchHelpArticles;
+use Modules\Support\Agents\HypotheticalAnswerAgent;
 use Modules\Support\Agents\SearchQuestionAgent;
 use Modules\Support\Agents\SubQuestionAgent;
 use Modules\Support\Data\FoundHelpArticleChunkData;
@@ -637,6 +639,63 @@ class RetrievalEvalTest extends TestCase
         $result = $this->runCase($this->case(['pay-an-unpaid-trip']));
 
         $this->assertStringStartsWith('The small model failed to divide the message.', (string) $result->output->error);
+    }
+
+    #[Test]
+    public function with_hyde_on_the_block_uses_the_hypothetical_answer_and_the_case_stores_it(): void
+    {
+        $eval = new RetrievalEval;
+        $versions = [$eval->instructionsVersion()];
+        $this->article('pay-an-unpaid-trip', [0, 1]);
+        $off = $this->runCase($this->case(['pay-an-unpaid-trip']));
+
+        config(['support.articles.hyde.mode' => 'replace']);
+        FakeVectors::fake([SearchHelpArticles::normalize(self::QUESTION) => [1, 0], 'Open the trip and pay.' => [0, 1]]);
+        HypotheticalAnswerAgent::fake(['Open the trip and pay.']);
+        $on = $this->runCase($this->case(['pay-an-unpaid-trip']));
+        $versions[] = $eval->instructionsVersion();
+        config(['support.articles.hyde.mode' => 'add']);
+        $versions[] = $eval->instructionsVersion();
+
+        $this->assertArrayNotHasKey('hypothetical_answer', $off->output->value ?? []);
+        $this->assertFalse($off->score('hit_at_k')?->passed);
+        $this->assertTrue($on->score('hit_at_k')?->passed);
+        $this->assertSame(['Open the trip and pay.', false], [$on->output->value['hypothetical_answer'] ?? null, $on->output->value['hypothetical_answer_failed'] ?? null]);
+        $this->assertCount(3, array_unique($versions));
+    }
+
+    #[Test]
+    public function a_failed_hypothetical_answer_is_an_error_of_the_case_and_not_a_score(): void
+    {
+        config(['support.articles.hyde.mode' => 'replace']);
+        $this->article('pay-an-unpaid-trip', [1, 0.1]);
+        HypotheticalAnswerAgent::fake(['']);
+
+        $result = $this->runCase($this->case(['pay-an-unpaid-trip']));
+
+        $this->assertStringStartsWith('The small model failed to write the hypothetical answer.', (string) $result->output->error);
+    }
+
+    /**
+     * The two failures of a search with two stages: the reranker removed the chunk, or the first stage did not find it.
+     */
+    #[Test]
+    public function hit_candidates_tells_a_chunk_that_the_reranker_removed_from_a_chunk_that_was_not_a_candidate(): void
+    {
+        config(['support.articles.rerank.enabled' => true, 'support.articles.rerank.candidates' => 2]);
+        $this->article('a-refused-payment', [1, 0.1]);
+        $this->article('pay-an-unpaid-trip', [1, 0.3]);
+        $this->article('payment-methods', [1, 0.5]);
+        HelpArticle::query()->each(fn (HelpArticle $article) => $article->update(['title' => $article->slug]));
+        FakeScores::fake(['a-refused-payment' => 0.9, 'pay-an-unpaid-trip' => 0.2, 'payment-methods' => 0.9]);
+
+        $removed = $this->runCase($this->case(['pay-an-unpaid-trip']));
+        $notCandidate = $this->runCase($this->case(['payment-methods']));
+
+        $this->assertSame([false, true], [$removed->score('hit_at_k')?->passed, $removed->score('hit_candidates')?->passed]);
+        $this->assertSame(2, $removed->output->value['candidate_rank'] ?? null);
+        $this->assertSame([false, false], [$notCandidate->score('hit_at_k')?->passed, $notCandidate->score('hit_candidates')?->passed]);
+        $this->assertNull($notCandidate->output->value['candidate_rank'] ?? null);
     }
 
     #[Test]

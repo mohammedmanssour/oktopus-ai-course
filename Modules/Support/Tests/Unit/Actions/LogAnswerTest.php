@@ -250,6 +250,22 @@ class LogAnswerTest extends TestCase
         LogAnswer::make()->handle($user, $this->answer(65, 596), $this->retrieved(), search: SearchQuestionData::own('And if I do it?', SearchQuestionOrigin::Failed));
     }
 
+    /**
+     * The hypothetical answer is an invented rule, so the line has only the sign that the search used one.
+     */
+    #[Test]
+    public function with_a_hypothetical_answer_the_line_says_so_and_does_not_have_its_text(): void
+    {
+        Log::shouldReceive('info')->once()->with('The model answered a question.', Mockery::on(function (array $context): bool {
+            $this->assertSame([true, false], [$context['help_articles_hyde'], $context['help_articles_hyde_failed']]);
+            $this->assertStringNotContainsString('select cash', (string) json_encode($context));
+
+            return true;
+        }));
+
+        LogAnswer::make()->handle(User::factory()->create(), $this->answer(65, 596), $this->retrieved(), search: SearchQuestionData::fromArray(['text' => 'cash?', 'hypothetical_answer' => 'You can select cash in the app.']));
+    }
+
     #[Test]
     public function with_a_divided_message_the_line_has_the_count_of_its_parts_and_not_their_text(): void
     {

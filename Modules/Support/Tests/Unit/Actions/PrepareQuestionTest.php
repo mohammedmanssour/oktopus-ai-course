@@ -15,6 +15,7 @@ use Modules\Support\Actions\ReadUserState;
 use Modules\Support\Actions\RecordTokenUsage;
 use Modules\Support\Actions\SearchHelpArticleChunksByKeyword;
 use Modules\Support\Actions\SearchHelpArticles;
+use Modules\Support\Agents\HypotheticalAnswerAgent;
 use Modules\Support\Agents\SearchQuestionAgent;
 use Modules\Support\Agents\SubQuestionAgent;
 use Modules\Support\Conversations\ContextLimit;
@@ -319,9 +320,10 @@ class PrepareQuestionTest extends TestCase
     public function a_user_at_the_budget_causes_no_request_to_the_small_model(): void
     {
         $this->withHelpArticles();
-        config(['support.conversations.search_question.mode' => 'written', 'support.articles.sub_questions.enabled' => true]);
+        config(['support.conversations.search_question.mode' => 'written', 'support.articles.sub_questions.enabled' => true, 'support.articles.hyde.mode' => 'replace']);
         SearchQuestionAgent::fake()->preventStrayPrompts();
         SubQuestionAgent::fake()->preventStrayPrompts();
+        HypotheticalAnswerAgent::fake()->preventStrayPrompts();
         $user = User::factory()->create();
         RecordTokenUsage::make()->handle($user, 400, 600);
 
@@ -331,7 +333,28 @@ class PrepareQuestionTest extends TestCase
         } catch (TokenBudgetExceededException) {
             SearchQuestionAgent::assertNeverPrompted();
             SubQuestionAgent::assertNeverPrompted();
+            HypotheticalAnswerAgent::assertNeverPrompted();
         }
+    }
+
+    /**
+     * The hypothetical answer is an invented rule. In the prompt, the model could give it to the user as a fact.
+     */
+    #[Test]
+    public function the_hypothetical_answer_finds_the_article_and_is_not_in_the_prompt(): void
+    {
+        $this->withHelpArticles();
+        config(['support.articles.hyde.mode' => 'replace']);
+        $invented = 'The final fare is higher because riders pay a cash fee.';
+        FakeVectors::fake([$invented => [1, 0]]);
+        HypotheticalAnswerAgent::fake([$invented])->preventStrayPrompts();
+
+        $prepared = PrepareQuestion::make()->handle(User::factory()->create(), QuestionData::fromArray(['question' => self::QUESTION]));
+
+        $this->assertSame($invented, $prepared->search->hypothetical_answer);
+        $this->assertCount(1, $prepared->articles->chunks);
+        $this->assertStringContainsString(self::QUESTION, $prepared->prompt);
+        $this->assertStringNotContainsString('cash fee', $prepared->prompt);
     }
 
     private function followUp(): QuestionData

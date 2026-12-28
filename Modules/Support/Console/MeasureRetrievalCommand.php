@@ -18,6 +18,7 @@ use Modules\Ai\Exceptions\AiProviderUnavailableException;
 use Modules\Ai\Listeners\LogRerankingRequests;
 use Modules\Ai\Support\Pricing;
 use Modules\Support\Actions\SearchHelpArticleChunks;
+use Modules\Support\Enums\HydeMode;
 use Modules\Support\Evals\RetrievalEval;
 use Modules\Support\Evals\SearchChunksInMemory;
 use Modules\Support\HelpArticles\Chunker;
@@ -51,8 +52,8 @@ use Modules\Support\Models\HelpArticleChunk;
  * configuration. The scores come from the cache after the first request, so more minimum scores and more limits cost
  * nothing.
  *
- * The sub-question step (ADR 0053) is off for the command. It would make one request to a small model for each question and
- * each combination, and two requests can divide one message in two ways. Run ai:eval retrieval to measure it.
+ * The sub-question step (ADR 0053) and HyDE (ADR 0054) are off for the command. Each would make one request to a small model
+ * for each question and each combination, and two requests can give two different texts. Run ai:eval retrieval to measure them.
  *
  * The command writes no row, and it changes the configuration only for its own process. Each question makes one
  * embedding request at most: the first combination embeds it, and each other combination reads its vector from the
@@ -108,7 +109,7 @@ class MeasureRetrievalCommand extends Command
         }
 
         $settings = config()->get('support.articles');
-        config(['support.articles.sub_questions.enabled' => false]);
+        config(['support.articles.sub_questions.enabled' => false, 'support.articles.hyde.mode' => HydeMode::Off->value]);
         $modelKey = sprintf('ai.providers.%s.models.reranking.default', config('ai.default_for_reranking'));
         $model = RerankTexts::model();
         $reranks = array_any($rerankers, fn (?array $reranker): bool => $reranker !== null);
