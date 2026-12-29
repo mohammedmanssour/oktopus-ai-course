@@ -268,6 +268,22 @@ class LogAnswerTest extends TestCase
     }
 
     #[Test]
+    public function the_line_has_the_time_of_the_block_and_the_time_and_the_tokens_of_each_step_before_it(): void
+    {
+        Log::shouldReceive('info')->once()->with('The model answered a question.', Mockery::on(function (array $context): bool {
+            $this->assertSame(1210, $context['help_articles_ms']);
+            $this->assertSame(['division' => 823], $context['help_articles_step_ms']);
+            $this->assertSame([610, 35], [$context['help_articles_step_input_tokens'], $context['help_articles_step_output_tokens']]);
+
+            return true;
+        }));
+        $articles = $this->retrieved();
+        $articles->duration_ms = 1210;
+
+        LogAnswer::make()->handle(User::factory()->create(), $this->answer(65, 596), $articles, search: SearchQuestionData::fromArray(['text' => 'Cash, and a tip?', 'step_ms' => ['division' => 823], 'input_tokens' => 610, 'output_tokens' => 35]));
+    }
+
+    #[Test]
     public function with_a_divided_message_the_line_has_the_count_of_its_parts_and_not_their_text(): void
     {
         Log::shouldReceive('info')->once()->with('The model answered a question.', Mockery::on(function (array $context): bool {

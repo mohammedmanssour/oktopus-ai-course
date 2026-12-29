@@ -48,6 +48,10 @@ use Modules\Users\Models\User;
  * (WriteHypotheticalAnswer, ADR 0054), and `help_articles_hyde_failed` is true when the small model failed to write it. The
  * text is not in the line: it is an invented rule. `help_articles_parent_chunks` is the count of the chunks of parent text in
  * the block (AddParentText, ADR 0055).
+ *
+ * `help_articles_ms` is the time of the block, and `help_articles_step_ms` has the time of each step with a small model that ran
+ * before it (ADR 0056). The user waited for each of them before the first text. The two token counts are of these steps, and
+ * they are not in the tokens of the answer.
  */
 class LogAnswer
 {
@@ -66,6 +70,7 @@ class LogAnswer
                 'help_articles_not_fit' => $articles->not_fit,
                 'help_articles_parent_chunks' => $articles->parentChunks(),
                 'help_articles_retrieval' => $articles->status->value,
+                'help_articles_ms' => $articles->duration_ms,
             ]),
             ...($search === null ? [] : [
                 'help_articles_search_question' => $search->origin->value,
@@ -73,6 +78,9 @@ class LogAnswer
                 'help_articles_division_failed' => $search->division_failed,
                 'help_articles_hyde' => $search->hypothetical_answer !== null,
                 'help_articles_hyde_failed' => $search->hypothetical_answer_failed,
+                'help_articles_step_ms' => $search->step_ms,
+                'help_articles_step_input_tokens' => $search->input_tokens,
+                'help_articles_step_output_tokens' => $search->output_tokens,
             ]),
             ...($turn === null ? [] : [
                 'help_article_searches' => $turn->searches(),

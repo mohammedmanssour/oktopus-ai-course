@@ -341,9 +341,25 @@ return [
          * code makes one search for each part. It is off: one line in the instructions of the tool gave as many complete answers
          * (22 of 24, against 23 of 24). The step saved 14% of the cost of a message whose block missed a part, and it added a
          * median of 0.8 seconds to each message, also to a message with one subject.
+         *
+         * Measured again on 2026-12-29 with the condition below (ADR 0056, runs 291 to 296). It is still off. For the 6 messages
+         * whose block misses a part, 17 of 18 answers are complete with the step and without it, and one answer costs $0.0090
+         * against $0.0107. 16 other messages of the eval answers have a sign, and their block is already complete. They wait for
+         * the small model and for one more reranking request, and they gain nothing. Turn the step on with the retrieval mode
+         * `block`: the assistant then has no search tool.
          */
         'sub_questions' => [
             'enabled' => (bool) env('SUPPORT_ARTICLE_SUB_QUESTIONS', false),
+
+            /*
+             * True: only a message with a sign of two parts goes to the small model (PartSigns, ADR 0056). False: each message
+             * goes to it.
+             *
+             * Measured on 2026-12-29 with the question set: 12 of the 14 messages with two parts have a sign, and 7 of the 149
+             * other questions. The two messages with no sign have their two parts in the block of one search. The search has the
+             * same scores with the condition and without it: hit_parts for 21 of 22 messages, against 16 with the step off.
+             */
+            'only_with_signs' => (bool) env('SUPPORT_ARTICLE_SUB_QUESTIONS_ONLY_WITH_SIGNS', true),
 
             /*
              * The model that divides the message (SubQuestionAgent). The user waits for it before the first text: 159 requests

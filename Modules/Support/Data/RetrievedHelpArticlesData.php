@@ -31,6 +31,9 @@ class RetrievedHelpArticlesData
     /** The tokens of the reranking, also when its scores came from the cache. */
     public int $rerank_tokens = 0;
 
+    /** The milliseconds that the block of a message took: the embedding, the queries, and the reranking (ADR 0056). */
+    public int $duration_ms = 0;
+
     /**
      * The sub-questions of a divided message with no chunk in the search (ADR 0053): no help article matches them.
      *

@@ -62,6 +62,7 @@ class AnswersEvalTest extends TestCase
 
         $this->assertSame(AnswersEval::settings(), $result->output->value['settings']);
         $this->assertGreaterThan(0, $result->output->value['chunk_tokens']);
+        $this->assertIsInt($result->output->value['retrieval_ms']);
         $this->assertSame([
             'text' => 'Your trip 260 is not paid. Open the trip in the app, and tap Pay.',
             'no_answer' => false,
@@ -78,8 +79,9 @@ class AnswersEvalTest extends TestCase
             'chunks' => [['pay-an-unpaid-trip#0']],
             'repeated_chunks' => 0,
             'left_out_chunks' => 0,
+            'step_ms' => [],
             'names_source' => true,
-        ], array_diff_key($result->output->value, ['settings' => true, 'chunk_tokens' => true]));
+        ], array_diff_key($result->output->value, ['settings' => true, 'chunk_tokens' => true, 'retrieval_ms' => true]));
     }
 
     #[Test]

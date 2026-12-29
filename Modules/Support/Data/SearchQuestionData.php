@@ -50,10 +50,31 @@ class SearchQuestionData
     public int $output_tokens = 0;
 
     /**
+     * The milliseconds of each step that made a request to a small model, by its name: `search_question`, `division`, and
+     * `hyde`. A step that failed is here too, because the user waited for it. A step with no request is not here.
+     *
+     * @var array<string, int>
+     */
+    public array $step_ms = [];
+
+    /**
      * The words of the user as the search question.
      */
     public static function own(string $question, SearchQuestionOrigin $origin = SearchQuestionOrigin::Own): static
     {
         return static::fromArray(['text' => $question, 'origin' => $origin]);
+    }
+
+    /**
+     * A copy with the time of one step.
+     *
+     * @param  int|float  $started  the value of hrtime(true) before the request
+     */
+    public function withStepTime(string $step, int|float $started): static
+    {
+        $timed = clone $this;
+        $timed->step_ms[$step] = intdiv((int) (hrtime(true) - $started), 1_000_000);
+
+        return $timed;
     }
 }

@@ -615,24 +615,26 @@ class RetrievalEvalTest extends TestCase
         $this->article('pay-an-unpaid-trip', [1, 0.1]);
         $off = $this->runCase($this->case(['pay-an-unpaid-trip']));
 
-        config(['support.articles.sub_questions.enabled' => true, 'support.articles.sub_questions.limit' => 4]);
+        config(['support.articles.sub_questions.enabled' => true, 'support.articles.sub_questions.only_with_signs' => false, 'support.articles.sub_questions.limit' => 4]);
         FakeVectors::fake(['how do i pay it?' => [1, 0], 'can i pay in cash?' => [0, 1]]);
         SubQuestionAgent::fake([['questions' => [self::QUESTION, 'Can I pay in cash?']]]);
         $on = $this->runCase($this->case(['pay-an-unpaid-trip']));
         $versions[] = $eval->instructionsVersion();
         config(['support.articles.sub_questions.limit' => 6]);
         $versions[] = $eval->instructionsVersion();
+        config(['support.articles.sub_questions.only_with_signs' => true]);
+        $versions[] = $eval->instructionsVersion();
 
         $this->assertArrayNotHasKey('parts', $off->output->value ?? []);
         $this->assertSame([[self::QUESTION, 'Can I pay in cash?'], false], [$on->output->value['parts'] ?? null, $on->output->value['division_failed'] ?? null]);
         $this->assertTrue($on->score('hit_at_1')?->passed);
-        $this->assertCount(3, array_unique($versions));
+        $this->assertCount(4, array_unique($versions));
     }
 
     #[Test]
     public function a_failed_division_is_an_error_of_the_case_and_not_a_score(): void
     {
-        config(['support.articles.sub_questions.enabled' => true]);
+        config(['support.articles.sub_questions.enabled' => true, 'support.articles.sub_questions.only_with_signs' => false]);
         $this->article('pay-an-unpaid-trip', [1, 0.1]);
         SubQuestionAgent::fake([['questions' => []]]);
 

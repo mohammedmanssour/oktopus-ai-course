@@ -460,7 +460,7 @@ final class RetrievalEval implements AgentEval, HasMetrics
     /**
      * The settings of the sub-question step (ADR 0053). With the step off, there is none, as for the reranker.
      *
-     * @return array<string, int|string>
+     * @return array<string, bool|int|string>
      */
     public static function subQuestionSettings(): array
     {
@@ -468,6 +468,7 @@ final class RetrievalEval implements AgentEval, HasMetrics
             'sub_question_model' => (string) config('support.articles.sub_questions.model'),
             'sub_question_instructions' => (new SubQuestionAgent)->instructionsVersion(),
             'sub_question_limit' => (int) config('support.articles.sub_questions.limit'),
+            'sub_question_only_with_signs' => (bool) config('support.articles.sub_questions.only_with_signs'),
         ] : [];
     }
 

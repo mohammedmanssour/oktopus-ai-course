@@ -10,6 +10,7 @@ use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
 use Modules\Support\Agents\SubQuestionAgent;
 use Modules\Support\Data\SearchQuestionData;
+use Modules\Support\HelpArticles\PartSigns;
 use Modules\Support\Prompts\SubQuestionPrompt;
 
 /**
@@ -17,7 +18,11 @@ use Modules\Support\Prompts\SubQuestionPrompt;
  * between the two, so one search can find one part and miss the other. RetrieveHelpArticles makes one search for each part.
  *
  * The step is off by default (`support.articles.sub_questions`): the search tool and one line in its instructions correct
- * as many answers, and the step makes each user wait.
+ * as many answers, and the step makes a user wait. With the retrieval mode `block`, the assistant has no search tool, and the
+ * step is the only way to find a missing part.
+ *
+ * With `sub_questions.only_with_signs`, the small model gets only a message with a sign of two parts (PartSigns, ADR 0056). A
+ * message with no sign makes no request and does not wait.
  *
  * The action runs after WriteSearchQuestion, so a follow-up question already has its subject when the mode `written` is on.
  * The user then waits for two small models, one after the other.
@@ -44,18 +49,20 @@ class DivideQuestion
      */
     public function handle(SearchQuestionData $search, bool $canAsk = true): SearchQuestionData
     {
-        if (! self::isOn() || ! $canAsk || ! $search->needs_help_articles || RetrieveHelpArticles::limit() === 0 || ! RetrieveHelpArticles::isLongEnough($search->text)) {
+        if (! self::isOn() || ! $canAsk || ! $search->needs_help_articles || RetrieveHelpArticles::limit() === 0 || ! RetrieveHelpArticles::isLongEnough($search->text) || ! self::canHaveParts($search->text)) {
             return $search;
         }
 
         $agent = new SubQuestionAgent;
+        $started = hrtime(true);
 
         try {
             $response = $agent->prompt(SubQuestionPrompt::for($search->text), model: (string) config('support.articles.sub_questions.model'));
         } catch (AiException|RequestException $exception) {
-            return self::failed($search, ['exception' => $exception::class]);
+            return self::failed($search->withStepTime('division', $started), ['exception' => $exception::class]);
         }
 
+        $search = $search->withStepTime('division', $started);
         $validator = Validator::make($response->toArray(), $agent->validationRules());
 
         if ($validator->fails()) {
@@ -84,6 +91,14 @@ class DivideQuestion
     public static function isOn(): bool
     {
         return (bool) config('support.articles.sub_questions.enabled');
+    }
+
+    /**
+     * False for a message that the step skips, because it has no sign of two parts.
+     */
+    private static function canHaveParts(string $text): bool
+    {
+        return ! config('support.articles.sub_questions.only_with_signs') || PartSigns::in($text);
     }
 
     /**

@@ -46,12 +46,15 @@ class WriteHypotheticalAnswer
             return $search;
         }
 
+        $started = hrtime(true);
+
         try {
             $response = (new HypotheticalAnswerAgent)->prompt(HypotheticalAnswerPrompt::for($search->text, $channel), model: (string) config('support.articles.hyde.model'));
         } catch (AiException|RequestException $exception) {
-            return self::failed($search, ['exception' => $exception::class]);
+            return self::failed($search->withStepTime('hyde', $started), ['exception' => $exception::class]);
         }
 
+        $search = $search->withStepTime('hyde', $started);
         $text = Str::squish($response->text);
 
         if ($text === '') {

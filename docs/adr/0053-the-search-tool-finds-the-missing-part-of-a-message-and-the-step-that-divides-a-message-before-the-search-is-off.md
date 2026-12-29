@@ -75,3 +75,7 @@ With 785 pairs of questions of the user app, a block of 4 had the two passages f
 - The small model does not write the same questions each time. For the message about an old car, the block missed the second part in most runs, and had it in run 215.
 - Two parts that one article answers have one source, so `source_parts` cannot see a missing part there. An answer names two sources at most, so a message with three parts has the field `answer_has` in its place.
 - `support:articles:measure` turns the step off for its own process.
+
+## Note (ADR 0056)
+
+The step has a condition now: only a message with a sign of two parts goes to the small model (`PartSigns`). It is still off. The six messages are 16% cheaper with it, and other messages with a sign wait and gain nothing.

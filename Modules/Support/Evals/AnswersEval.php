@@ -250,6 +250,7 @@ final class AnswersEval implements AgentEval
             'unretrieved_sources' => $answer->unretrieved_sources,
             'help_articles' => $articles->slugs(),
             'retrieval' => $articles->status->value,
+            'retrieval_ms' => $articles->duration_ms,
             ...($articles->rerank_failed ? ['rerank_failed' => true] : []),
             'tool_calls' => array_map(fn (ToolCallData $toolCall): array => $toolCall->toArray(), $answer->tool_calls),
             'steps' => $answer->meta->steps,
@@ -262,6 +263,7 @@ final class AnswersEval implements AgentEval
             'settings' => self::settings(),
             ...RetrievalEval::division($search),
             ...RetrievalEval::hyde($search),
+            'step_ms' => $search->step_ms ?? [],
             'names_source' => $answer->named_sources !== [],
             ...self::sourceParts($case, $answer),
         ];

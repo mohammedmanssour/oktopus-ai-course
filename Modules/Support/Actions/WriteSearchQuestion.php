@@ -94,17 +94,18 @@ class WriteSearchQuestion
     private function write(string $question, array $turns): SearchQuestionData
     {
         $agent = new SearchQuestionAgent;
+        $started = hrtime(true);
 
         try {
             $response = $agent->prompt(SearchQuestionPrompt::for($question, $turns), model: (string) config('support.conversations.search_question.model'));
         } catch (AiException|RequestException $exception) {
-            return self::failed($question, ['exception' => $exception::class]);
+            return self::failed($question, ['exception' => $exception::class])->withStepTime('search_question', $started);
         }
 
         $validator = Validator::make($response->toArray(), $agent->validationRules());
 
         if ($validator->fails()) {
-            return self::failed($question, ['fields' => array_keys($validator->failed())]);
+            return self::failed($question, ['fields' => array_keys($validator->failed())])->withStepTime('search_question', $started);
         }
 
         /** @var array{question: string, needs_help_articles: bool} $result */
@@ -117,7 +118,7 @@ class WriteSearchQuestion
             'needs_help_articles' => $result['needs_help_articles'],
             'input_tokens' => $response->usage->inputTokens,
             'output_tokens' => $response->usage->outputTokens,
-        ]);
+        ])->withStepTime('search_question', $started);
     }
 
     /**

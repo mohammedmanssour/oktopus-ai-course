@@ -74,12 +74,16 @@ class RetrieveHelpArticles
      */
     public function forQuestion(Channel $channel, SearchQuestionData $search): RetrievedHelpArticlesData
     {
-        return match (true) {
+        $started = hrtime(true);
+        $block = match (true) {
             self::limit() === 0 => RetrievedHelpArticlesData::without(RetrievalStatus::Off),
             ! $search->needs_help_articles => RetrievedHelpArticlesData::without(RetrievalStatus::NotNeeded),
             $search->parts !== [] => $this->forParts($channel, $search->parts, $search->user_text ?? $search->text),
             default => AddParentText::make()->handle($channel, $this->handle($channel, $search->text, userText: $search->user_text, hypotheticalAnswer: $search->hypothetical_answer)),
         };
+        $block->duration_ms = intdiv((int) (hrtime(true) - $started), 1_000_000);
+
+        return $block;
     }
 
     /**

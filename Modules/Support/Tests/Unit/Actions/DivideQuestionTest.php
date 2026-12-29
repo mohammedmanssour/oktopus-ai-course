@@ -62,11 +62,40 @@ class DivideQuestionTest extends TestCase
     #[Test]
     public function a_message_with_one_part_is_searched_with_its_own_text(): void
     {
+        config(['support.articles.sub_questions.only_with_signs' => false]);
         SubQuestionAgent::fake([['questions' => ['Can I use cash for a trip?']]]);
 
         $divided = DivideQuestion::make()->handle(SearchQuestionData::own('Can I pay in cash?'));
 
         $this->assertSame(['Can I pay in cash?', [], false], [$divided->text, $divided->parts, $divided->division_failed]);
+    }
+
+    #[Test]
+    public function only_a_message_with_a_sign_of_two_parts_makes_a_request(): void
+    {
+        $this->assertTrue((require module_path('Support', 'config/config.php'))['articles']['sub_questions']['only_with_signs']);
+        SubQuestionAgent::fake()->preventStrayPrompts();
+        $search = SearchQuestionData::own('How do I pay it?');
+
+        $this->assertSame($search, DivideQuestion::make()->handle($search));
+        SubQuestionAgent::assertNeverPrompted();
+
+        config(['support.articles.sub_questions.only_with_signs' => false]);
+        SubQuestionAgent::fake([['questions' => ['How do I pay it?']]]);
+        DivideQuestion::make()->handle($search);
+        SubQuestionAgent::assertPrompted(fn (): bool => true);
+    }
+
+    #[Test]
+    public function the_time_of_the_step_is_in_the_result_also_when_it_failed(): void
+    {
+        SubQuestionAgent::fake([['questions' => self::Parts], ['questions' => []]]);
+
+        $divided = DivideQuestion::make()->handle(SearchQuestionData::own(self::Message));
+        $failed = DivideQuestion::make()->handle(SearchQuestionData::own(self::Message));
+
+        $this->assertSame([['division'], false], [array_keys($divided->step_ms), $divided->division_failed]);
+        $this->assertSame([['division'], true], [array_keys($failed->step_ms), $failed->division_failed]);
     }
 
     #[Test]

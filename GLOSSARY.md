@@ -376,6 +376,10 @@ _Avoid_: Prompt rewriting, query expansion, question correction
 One complete question for one part of a message with two subjects or three. A small model writes it, and code makes one search for each sub-question. A reader who sees only the sub-question must understand it: "And how long does it take?" is not a sub-question, because its subject is missing. The step that writes the sub-questions is off by default.
 _Avoid_: Sub-query, split question, follow-up question (that one needs a turn before it)
 
+**Sign** (of two parts):
+Something in the words of a message that code can see, and that a message with two parts often has: a second question mark, or a second question after "and", "or", or a comma. A sign starts the small model that writes the sub-questions, and it decides nothing else. A message with a sign can have one subject.
+_Avoid_: Trigger, classifier, intent
+
 **HyDE** (hypothetical document embeddings):
 A step that writes a hypothetical answer to a message and searches the help articles with the vector of that text. It changes only which chunks are candidates: the reranker reads the words of the user. The step is off by default.
 _Avoid_: Fake document search, answer expansion
