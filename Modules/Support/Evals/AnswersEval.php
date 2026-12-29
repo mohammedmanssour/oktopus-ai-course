@@ -157,6 +157,7 @@ final class AnswersEval implements AgentEval
             ...RetrievalEval::rerankSettings(),
             ...RetrievalEval::subQuestionSettings(),
             ...RetrievalEval::hydeSettings(),
+            ...RetrievalEval::parentTextSettings(),
             'order' => ChunkOrder::configured()->value,
             'block_limit' => RetrieveHelpArticles::limit(),
             'block_max_tokens' => RetrieveHelpArticles::maxTokens(),

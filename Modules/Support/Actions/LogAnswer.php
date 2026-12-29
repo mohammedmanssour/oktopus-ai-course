@@ -46,7 +46,8 @@ use Modules\Users\Models\User;
  * parts of a divided message (DivideQuestion, ADR 0053), and 0 for one search. `help_articles_division_failed` is true when
  * the small model failed to divide the message. `help_articles_hyde` is true when the search used a hypothetical answer
  * (WriteHypotheticalAnswer, ADR 0054), and `help_articles_hyde_failed` is true when the small model failed to write it. The
- * text is not in the line: it is an invented rule.
+ * text is not in the line: it is an invented rule. `help_articles_parent_chunks` is the count of the chunks of parent text in
+ * the block (AddParentText, ADR 0055).
  */
 class LogAnswer
 {
@@ -63,6 +64,7 @@ class LogAnswer
                 'help_articles_first_similarity' => $articles->firstSimilarity(),
                 'help_articles_first_score' => $articles->firstScore(),
                 'help_articles_not_fit' => $articles->not_fit,
+                'help_articles_parent_chunks' => $articles->parentChunks(),
                 'help_articles_retrieval' => $articles->status->value,
             ]),
             ...($search === null ? [] : [

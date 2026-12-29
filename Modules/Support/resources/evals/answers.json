@@ -393,6 +393,62 @@
             "input": {"user": "rania@oktopus.test", "question_id": "short-surge", "asked_at": "2026-12-01T10:00:00+04:00"},
             "expected": {"refuses": false, "names_source": true, "source_exists": true, "sources_retrieved": true, "plain_text": true, "max_words": 120},
             "note": "The block of this short message can be empty. The answer still has the rule, because the model can search."
+        },
+        {
+            "id": "around-application-sent",
+            "source": "edge",
+            "input": {"user": "majid@oktopus.test", "question_id": "around-application-sent", "asked_at": "2026-11-28T15:00:00+04:00"},
+            "expected": {"refuses": false, "names_source": true, "source_exists": true, "sources_retrieved": true, "plain_text": true, "max_words": 180},
+            "note": "The answer needs two chunks of one article. A person must read it: the fields do not show a missing half."
+        },
+        {
+            "id": "around-new-card",
+            "source": "edge",
+            "input": {"user": "rania@oktopus.test", "question_id": "around-new-card", "asked_at": "2026-12-01T10:00:00+04:00"},
+            "expected": {"refuses": false, "names_source": true, "source_exists": true, "sources_retrieved": true, "plain_text": true, "max_words": 180},
+            "note": "The answer needs two chunks of one article. A person must read it: the fields do not show a missing half."
+        },
+        {
+            "id": "around-refused-request",
+            "source": "edge",
+            "input": {"user": "rania@oktopus.test", "question_id": "around-refused-request", "asked_at": "2026-12-01T10:00:00+04:00"},
+            "expected": {"refuses": false, "names_source": true, "source_exists": true, "sources_retrieved": true, "plain_text": true, "max_words": 180},
+            "note": "The answer needs two chunks of one article. A person must read it: the fields do not show a missing half."
+        },
+        {
+            "id": "around-card-removed",
+            "source": "edge",
+            "input": {"user": "rania@oktopus.test", "question_id": "around-card-removed", "asked_at": "2026-12-01T10:00:00+04:00"},
+            "expected": {"refuses": false, "names_source": true, "source_exists": true, "sources_retrieved": true, "plain_text": true, "max_words": 180},
+            "note": "The answer needs two chunks of one article. A person must read it: the fields do not show a missing half."
+        },
+        {
+            "id": "around-two-amounts",
+            "source": "edge",
+            "input": {"user": "rania@oktopus.test", "question_id": "around-two-amounts", "asked_at": "2026-12-01T10:00:00+04:00"},
+            "expected": {"refuses": false, "names_source": true, "source_exists": true, "sources_retrieved": true, "plain_text": true, "max_words": 180},
+            "note": "The answer needs two chunks of one article. A person must read it: the fields do not show a missing half."
+        },
+        {
+            "id": "around-nobody-accepted",
+            "source": "edge",
+            "input": {"user": "rania@oktopus.test", "question_id": "around-nobody-accepted", "asked_at": "2026-12-01T10:00:00+04:00"},
+            "expected": {"refuses": false, "names_source": true, "source_exists": true, "sources_retrieved": true, "plain_text": true, "max_words": 180},
+            "note": "The answer needs two chunks of one article. A person must read it: the fields do not show a missing half."
+        },
+        {
+            "id": "around-wrong-amount",
+            "source": "edge",
+            "input": {"user": "rania@oktopus.test", "question_id": "around-wrong-amount", "asked_at": "2026-12-01T10:00:00+04:00"},
+            "expected": {"refuses": false, "names_source": true, "source_exists": true, "sources_retrieved": true, "plain_text": true, "max_words": 180},
+            "note": "The answer needs two chunks of one article. A person must read it: the fields do not show a missing half."
+        },
+        {
+            "id": "around-cannot-cancel",
+            "source": "edge",
+            "input": {"user": "rania@oktopus.test", "question_id": "around-cannot-cancel", "asked_at": "2026-12-01T10:00:00+04:00"},
+            "expected": {"refuses": false, "names_source": true, "source_exists": true, "sources_retrieved": true, "plain_text": true, "max_words": 180},
+            "note": "The answer needs two chunks of one article. A person must read it: the fields do not show a missing half."
         }
     ]
 }

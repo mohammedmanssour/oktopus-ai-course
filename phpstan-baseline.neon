@@ -1185,7 +1185,7 @@ parameters:
 		-
 			message: '#^Called ''env'' outside of the config directory which returns null when the config is cached, use ''config''\.$#'
 			identifier: larastan.noEnvCallsOutsideOfConfig
-			count: 46
+			count: 47
 			path: Modules/Support/config/config.php
 
 		-

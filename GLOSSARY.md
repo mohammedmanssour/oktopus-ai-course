@@ -384,6 +384,10 @@ _Avoid_: Fake document search, answer expansion
 The text that a small model writes for HyDE, in the style of a help article. The model does not know the rules of Oktopus, so the text is invented and is often wrong. Only its vector is used. It is never in a prompt, in the log, or in an answer.
 _Avoid_: Draft answer (that one is for a support request), generated article, synthetic document
 
+**Parent text**:
+The text around the best chunk of a block, from the same help article: the chunk before it and the chunk after it, or the complete article. The search finds the chunk, and the prompt gets the parent text too. The search did not find this text, so it has no similarity and no score, and it is never the section of a source.
+_Avoid_: Parent document, context window, expanded chunk, overlap (that one is inside a chunk)
+
 **Search tool** (of the help articles):
 The tool `FindHelpArticles`, with which the model searches the help articles in a run. The model writes the query, after a tool result gave it the subject of the question, such as a trip that the driver cancelled. The tool reads the same chunk search as the block, with the audience of the channel of the run, and its result has the form of the block. The channel is not an argument: the model cannot select the audience. A run has a maximum of searches.
 _Avoid_: Agentic RAG, retrieval tool, knowledge tool, file search

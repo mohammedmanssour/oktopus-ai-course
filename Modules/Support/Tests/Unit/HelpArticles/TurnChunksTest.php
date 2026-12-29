@@ -4,6 +4,7 @@ namespace Modules\Support\Tests\Unit\HelpArticles;
 
 use Modules\Support\Actions\RetrieveHelpArticles;
 use Modules\Support\Data\FoundHelpArticleChunkData;
+use Modules\Support\Data\RetrievedHelpArticlesData;
 use Modules\Support\HelpArticles\TurnChunks;
 use Modules\Support\Tests\Support\MakesHelpArticles;
 use PHPUnit\Framework\Attributes\Test;
@@ -220,6 +221,43 @@ class TurnChunksTest extends TestCase
     private function names(array $chunks): array
     {
         return array_map(fn (FoundHelpArticleChunkData $found): string => $found->chunk->article->slug.'#'.$found->chunk->position, $chunks);
+    }
+
+    /**
+     * Parent text has no similarity and no score (ADR 0055). In the list of articles(), one such chunk would turn the sort off.
+     */
+    #[Test]
+    public function parent_text_does_not_change_the_section_of_a_source_and_a_search_does_not_send_it_again(): void
+    {
+        $id = 7;
+        $match = $this->foundChunk('apply-to-drive', 'You get an email.', position: 5, similarity: 0.6, articleId: $id, heading: 'The decision', section: 5);
+        $parent = $this->foundChunk('apply-to-drive', 'An admin checks it.', position: 4, similarity: null, articleId: $id, heading: 'The review', section: 4);
+        $parent->is_parent_text = true;
+        $turn = TurnChunks::ofRetrieved(RetrievedHelpArticlesData::fromArray(['chunks' => [$match, $parent]]));
+
+        $this->assertSame(['heading' => 'The decision', 'anchor' => 'the-decision'], $turn->articles()->section('apply-to-drive'));
+
+        $better = $this->foundChunk('apply-to-drive', 'An admin checks it.', position: 4, similarity: 0.7, articleId: $id, heading: 'The review', section: 4);
+        $search = $turn->addSearch([$better]);
+
+        $this->assertSame([[], ['apply-to-drive#4']], [$this->names($search->new), $this->names($search->repeated)]);
+        $this->assertSame(['heading' => 'The review', 'anchor' => 'the-review'], $turn->articles()->section('apply-to-drive'), 'The search found the chunk now, so its section can be the section of the source.');
+    }
+
+    #[Test]
+    public function parent_text_counts_in_the_maximum_of_tokens_and_not_in_the_maximum_of_chunks(): void
+    {
+        config(['support.articles.turn.max_chunks' => 2]);
+        $match = $this->foundChunk('apply-to-drive', 'You get an email.', position: 5);
+        $parents = array_map(fn (int $position): FoundHelpArticleChunkData => $this->foundChunk('apply-to-drive', 'A part.', position: $position, similarity: null), [3, 4]);
+        array_walk($parents, fn (FoundHelpArticleChunkData $parent): bool => $parent->is_parent_text = true);
+        $block = RetrievedHelpArticlesData::fromArray(['chunks' => [$match, ...$parents]]);
+        $new = $this->foundChunk('cancel-a-trip', 'You can cancel.');
+
+        $this->assertCount(1, TurnChunks::ofRetrieved($block)->addSearch([$new])->new);
+
+        config(['support.articles.turn.max_tokens' => RetrieveHelpArticles::estimatedTokens($block->chunks)]);
+        $this->assertSame(1, TurnChunks::ofRetrieved($block)->addSearch([$new])->left_out);
     }
 
     /**

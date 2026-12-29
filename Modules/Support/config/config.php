@@ -458,8 +458,12 @@ return [
              * with 8, `refuses` 38 of 39 with the two, and $0.223 against $0.244 with an equal prompt cache. The article of
              * fadi-did-not-cancel is now at rank 3, and the article of walid-last-trip-money at rank 2. When you turn the
              * reranker off, set 8.
+             *
+             * 5 since 2026-12-28 (ADR 0055). The answer to around-application-sent needs two chunks of one article, and the
+             * second one is at rank 5. With 4, 0 of 4 answers had its text, and with 5, 3 of 3. The mean block of the question
+             * set has 893 estimated tokens, against 778. The 39 cases have the same scores of `source` and `refuses`.
              */
-            'limit' => (int) env('SUPPORT_ARTICLE_CONTEXT_LIMIT', 4),
+            'limit' => (int) env('SUPPORT_ARTICLE_CONTEXT_LIMIT', 5),
 
             /*
              * The most estimated tokens of the chunks of one prompt (ContextEstimate). A chunk that does not fit
@@ -496,13 +500,26 @@ return [
         ],
 
         /*
+         * Parent text (AddParentText, ADR 0055): the text around the best chunk of the block. The mode (ParentTextMode) is
+         * `none`, `neighbours`, or `article`. It uses the room that is left below `context.max_tokens`.
+         *
+         * Measured on 2026-12-28 with a block of 4 chunks. The group around has its two chunks in the block for 7 of 8 questions
+         * with `none`, and for 8 with `neighbours` and with `article`. The mean block has 778, 908, and 1,043 estimated tokens. A
+         * block of 5 chunks with `none` has 8 of 8 too, and 893 tokens, so the mode is `none`. Measure again when an article gets
+         * many more sections, or when hit_parts of the group around falls.
+         */
+        'parent' => [
+            'mode' => env('SUPPORT_ARTICLE_PARENT_MODE', 'none'),
+        ],
+
+        /*
          * The budget of the help articles of one turn (TurnChunks, ADR 0043): the block and each search result
          * together. A chunk that the turn already has is not sent again, and it does not count two times.
          */
         'turn' => [
             /*
              * The most chunks of one turn. With the block of 8, it was a full block and one full search result (4). With the
-             * block of 4 (ADR 0052), a second search has room too. Measured on 2026-12-25 (run 111, a block of 8): the
+             * block of 4 or 5 (ADR 0052, ADR 0055), a second search has room too. Measured on 2026-12-25 (run 111, a block of 8): the
              * largest turn has 8 chunks, and no turn of the eval answers searched two times. A second search gets the room
              * that is left.
              */
@@ -524,9 +541,9 @@ return [
         'tool' => [
             /*
              * The most chunks of one result. Each chunk of a tool result costs tokens in each later step of the
-             * turn. 4 is the limit of the block (`context.limit`), which the question set measured. The default of
-             * the SDK tool is 15. A result also has the maximum of tokens of the block (`context.max_tokens`), and the
-             * block and the results share the budget of the turn (`turn`).
+             * turn. 4 was the limit of the block (`context.limit`) until 2026-12-28, and the question set measured it. The
+             * default of the SDK tool is 15. A result also has the maximum of tokens of the block (`context.max_tokens`), and
+             * the block and the results share the budget of the turn (`turn`).
              */
             'limit' => (int) env('SUPPORT_ARTICLE_TOOL_LIMIT', 4),
 

@@ -21,7 +21,8 @@ use Tests\TestCase;
  * question, a passage is text of its article that one chunk holds, a question of the source `demo` is a real support request of the demo data, a question of the group
  * `long` is about a long article, a question of the groups `none` and `off` accepts no article, and the term of a question
  * of the group `exact` is in its article, or in no article for a control. Each part of a message of the group `two_part`
- * has a label with the same rules, and a message of the group `short` has three words or fewer.
+ * has a label with the same rules, and a message of the group `short` has three words or fewer. The two parts of a question
+ * of the group `around` are in two chunks of one article.
  */
 class QuestionSetTest extends TestCase
 {
@@ -124,7 +125,7 @@ class QuestionSetTest extends TestCase
 
         foreach ($this->cases() as $case) {
             $parts = RetrievalEval::parts($case);
-            $this->assertSame($case->group === 'two_part' && ! str_starts_with($case->id, 'control-'), $parts !== [], "{$case->id}: only a message of the group two_part that is not a control has parts.");
+            $this->assertSame(in_array($case->group, ['two_part', 'around'], true) && ! str_starts_with($case->id, 'control-'), $parts !== [], "{$case->id}: only a message of the groups two_part and around that is not a control has parts.");
 
             if ($parts === []) {
                 $controls += $case->group === 'two_part' ? 1 : 0;
@@ -132,7 +133,7 @@ class QuestionSetTest extends TestCase
                 continue;
             }
 
-            $messages++;
+            $messages += $case->group === 'two_part' ? 1 : 0;
             $this->assertLessThanOrEqual(3, count($parts), $case->id);
             $this->assertSame(array_values(array_unique(array_merge(...array_column($parts, 'articles')))), RetrievalEval::accepted($case), "{$case->id}: the accepted articles are not the articles of its parts.");
 
@@ -240,6 +241,28 @@ class QuestionSetTest extends TestCase
 
         $this->assertSame(['exact-provider-unavailable', 'exact-code-with-spaces'], $withoutTerm);
         $this->assertSame(2, $controls);
+    }
+
+    /**
+     * With the two passages in one chunk, a question measures nothing: each block with the chunk is complete.
+     */
+    #[Test]
+    public function the_two_parts_of_a_question_of_the_group_around_are_in_two_chunks_of_one_article(): void
+    {
+        $around = (new RetrievalEval)->dataset()->inGroup('around')->all();
+        $this->assertCount(8, $around);
+
+        foreach ($around as $case) {
+            $parts = RetrievalEval::parts($case);
+            $this->assertCount(1, RetrievalEval::accepted($case), $case->id);
+            $this->assertCount(2, $parts, $case->id);
+            $texts = array_merge(...array_column($parts, 'passage'));
+
+            $this->assertFalse(
+                array_any(app(Chunker::class)->chunk(CleanText::clean($this->body(RetrievalEval::accepted($case)[0]))), fn (ChunkData $chunk): bool => array_all($texts, fn (string $text): bool => str_contains($chunk->content, $text))),
+                "{$case->id}: one chunk has the two parts.",
+            );
+        }
     }
 
     /**

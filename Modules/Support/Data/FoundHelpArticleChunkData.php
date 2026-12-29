@@ -25,4 +25,10 @@ class FoundHelpArticleChunkData
 
     /** The score of the reranker for the question and the chunk (ADR 0052). Null when no reranker set the order. */
     public ?float $score = null;
+
+    /**
+     * True for parent text (AddParentText, ADR 0055): the search did not find this chunk. It is in the block because it is
+     * near the best chunk in the same article, so it has no similarity and no score.
+     */
+    public bool $is_parent_text = false;
 }

@@ -36,6 +36,7 @@ use Modules\Support\Enums\ChunkSearchMode;
 use Modules\Support\Enums\ChunkSearchOrigin;
 use Modules\Support\Enums\HelpArticleAudience;
 use Modules\Support\Enums\HydeMode;
+use Modules\Support\Enums\ParentTextMode;
 use Modules\Support\Enums\RetrievalStatus;
 use Modules\Support\Enums\SearchQuestionMode;
 use Modules\Support\Evals\Scorers\HasEachPart;
@@ -114,6 +115,10 @@ use Modules\Users\Enums\Channel;
  * embedding request that no cache has. The run stores the hypothetical answer: the questions are not from real users. The
  * block, `candidate_rank`, and `passage_rank` use its vector, and `rank` and `ranking` read the vector of the question.
  *
+ * With a mode of parent text on (AddParentText, ADR 0055), the block also has the text around its best chunk, and the run
+ * stores each such chunk with `parent_text` true and no similarity. `hit_passage` and `hit_parts` count it, because the model
+ * reads it. `passage_rank` does not: it measures the search.
+ *
  * With the reranker (ADR 0052), the block and `passage_rank` have the order of the reranker and its minimum score. The
  * ranking has its own minimum, so it stays a search of the first stage. The first of the two reranked searches makes the
  * request, and the second one reads the scores from the cache. `rerank_tokens` has the tokens. The cost of the run does not
@@ -139,10 +144,12 @@ final class RetrievalEval implements AgentEval, HasMetrics
      *   subject and the word "and", and they have no parts.
      * - `short`: a message of one to three words, such as "cash?". Its controls are about a subject that no article answers, and
      *   they accept none.
+     * - `around`: one question whose answer needs two chunks of one article. Each chunk has its own label in
+     *   `expected.parts`, so `hit_parts` shows a block with one chunk and not the other.
      *
      * @var list<string>
      */
-    public const array Groups = ['answered', 'long', 'none', 'off', 'follow_up', 'exact', 'two_part', 'short'];
+    public const array Groups = ['answered', 'long', 'none', 'off', 'follow_up', 'exact', 'two_part', 'short', 'around'];
 
     /**
      * The groups whose cases accept no article.
@@ -152,7 +159,7 @@ final class RetrievalEval implements AgentEval, HasMetrics
     public const array GroupsWithNoArticle = ['none', 'off'];
 
     /**
-     * The k of each recall. The block has 4 chunks, and the reranker reads 20 candidates (ADR 0052).
+     * The k of each recall. The block has 5 chunks (ADR 0055), and the reranker reads 20 candidates (ADR 0052).
      *
      * @var list<int>
      */
@@ -211,6 +218,7 @@ final class RetrievalEval implements AgentEval, HasMetrics
             ...self::rerankSettings(),
             ...self::subQuestionSettings(),
             ...self::hydeSettings(),
+            ...self::parentTextSettings(),
             ...self::searchQuestionSettings(),
             'articles' => HelpArticle::query()->withCurrentChunks()->orderBy('slug')->pluck('content_hash', 'slug')->all(),
         ], JSON_THROW_ON_ERROR)), 0, 8);
@@ -308,7 +316,7 @@ final class RetrievalEval implements AgentEval, HasMetrics
                 'block' => array_map(fn (FoundHelpArticleChunkData $found): array => [
                     'slug' => $found->chunk->article->slug,
                     'position' => $found->chunk->position,
-                    'similarity' => round($found->similarity, 3),
+                    ...($found->is_parent_text ? ['parent_text' => true] : ['similarity' => round((float) $found->similarity, 3)]),
                     ...($found->score === null ? [] : ['score' => round($found->score, 3)]),
                 ], $block->chunks),
                 'block_tokens' => $block->estimated_tokens,
@@ -497,6 +505,18 @@ final class RetrievalEval implements AgentEval, HasMetrics
     public static function hyde(?SearchQuestionData $search): array
     {
         return WriteHypotheticalAnswer::isOn() && $search !== null ? ['hypothetical_answer' => $search->hypothetical_answer, 'hypothetical_answer_failed' => $search->hypothetical_answer_failed] : [];
+    }
+
+    /**
+     * The settings of the parent text (ADR 0055). With the mode `none`, there is none, as for the reranker.
+     *
+     * @return array<string, string>
+     */
+    public static function parentTextSettings(): array
+    {
+        $mode = ParentTextMode::configured();
+
+        return $mode === ParentTextMode::None ? [] : ['parent_mode' => $mode->value];
     }
 
     /**

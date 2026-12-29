@@ -1397,6 +1397,118 @@
             "input": {"channel": "user-app", "question": "5 stars"},
             "expected": {"articles": []},
             "note": "A control: no article is about a rating, so the block is empty."
+        },
+        {
+            "id": "around-application-sent",
+            "source": "edge",
+            "group": "around",
+            "input": {"channel": "user-app", "question": "I sent my driver application today. What occurs until I can take my first trip?"},
+            "expected": {
+                "articles": ["apply-to-drive"],
+                "parts": [
+                    {"question": "What occurs in the review?", "articles": ["apply-to-drive"], "passage": ["Oktopus gives no fixed time for the review."]},
+                    {"question": "What occurs after the decision?", "articles": ["apply-to-drive"], "passage": ["Sign in to the driver app, and go online to receive trip requests."]}
+                ]
+            },
+            "note": "The review and the decision are two sections, one after the other."
+        },
+        {
+            "id": "around-new-card",
+            "source": "edge",
+            "group": "around",
+            "input": {"channel": "user-app", "question": "My payment failed again and I added a new card. What do I press now?"},
+            "expected": {
+                "articles": ["pay-an-unpaid-trip"],
+                "parts": [
+                    {"question": "What happens when the payment fails again?", "articles": ["pay-an-unpaid-trip"], "passage": ["The trip stays unpaid. Add a different card, or ask your bank why it refused the payment."]},
+                    {"question": "How do I pay with the new card?", "articles": ["pay-an-unpaid-trip"], "passage": ["2. Select one of your cards. It can be a different card from the card that failed."]}
+                ]
+            },
+            "note": "The section about the second failure says to add a card. The steps of the payment are in the section before it."
+        },
+        {
+            "id": "around-refused-request",
+            "source": "edge",
+            "group": "around",
+            "input": {"channel": "user-app", "question": "Does Oktopus keep my refused trip request? What must I correct first? It was about my last trip."},
+            "expected": {
+                "articles": ["why-a-trip-request-is-refused"],
+                "parts": [
+                    {"question": "Does Oktopus keep a refused trip request?", "articles": ["why-a-trip-request-is-refused"], "passage": ["Oktopus does not keep a refused request."]},
+                    {"question": "What do I correct when the message is about my last trip?", "articles": ["why-a-trip-request-is-refused"], "passage": ["| Pay for your last trip before you request a new trip. | You have an unpaid trip. | Pay for that trip in the app. |"]}
+                ]
+            },
+            "note": "The only section of all articles that the chunker divided. The second chunk has two sentences."
+        },
+        {
+            "id": "around-card-removed",
+            "source": "edge",
+            "group": "around",
+            "input": {"channel": "user-app", "question": "My bank removed my default card. How do I get a new one into the app?"},
+            "expected": {
+                "articles": ["payment-methods"],
+                "parts": [
+                    {"question": "What occurs when my bank removes my default card?", "articles": ["payment-methods"], "passage": ["If your bank or the payment provider removes your default card, your newest card becomes the default."]},
+                    {"question": "How do I add a card?", "articles": ["payment-methods"], "passage": ["1. In the app, select \"Add a card\"."]}
+                ]
+            },
+            "note": "The rule is in the second chunk, and the steps are in the first one."
+        },
+        {
+            "id": "around-two-amounts",
+            "source": "edge",
+            "group": "around",
+            "input": {"channel": "user-app", "question": "I see two amounts and then the trip was cancelled. What happens to them?"},
+            "expected": {
+                "articles": ["the-reserved-amount-on-your-card"],
+                "parts": [
+                    {"question": "Why do I see two amounts?", "articles": ["the-reserved-amount-on-your-card"], "passage": ["So you can see two amounts for one trip."]},
+                    {"question": "What occurs to the reserved amount after a cancellation?", "articles": ["the-reserved-amount-on-your-card"], "passage": ["Oktopus gives the reserved amount back after a cancellation by you, by your driver, or by Oktopus."]}
+                ]
+            },
+            "note": "The reason for two amounts and the rule of a cancellation are in two chunks."
+        },
+        {
+            "id": "around-nobody-accepted",
+            "source": "edge",
+            "group": "around",
+            "input": {"channel": "user-app", "question": "Nobody accepted. How long did you look, and what was the reason?"},
+            "expected": {
+                "articles": ["when-no-driver-accepts"],
+                "parts": [
+                    {"question": "How long does Oktopus look for a driver?", "articles": ["when-no-driver-accepts"], "passage": ["If no driver accepts the trip in 5 minutes, Oktopus cancels it."]},
+                    {"question": "Why does no driver accept a trip?", "articles": ["when-no-driver-accepts"], "passage": ["- No driver is online near your pickup point."]}
+                ]
+            },
+            "note": "The time is before the first heading, and the reasons are in a later section."
+        },
+        {
+            "id": "around-wrong-amount",
+            "source": "edge",
+            "group": "around",
+            "input": {"channel": "user-app", "question": "I think the amount is wrong. What do I send, and what can an admin give back?"},
+            "expected": {
+                "articles": ["ask-for-a-refund"],
+                "parts": [
+                    {"question": "What do I send?", "articles": ["ask-for-a-refund"], "passage": ["3. Write what occurred, and the amount that you think is not correct."]},
+                    {"question": "What can an admin refund?", "articles": ["ask-for-a-refund"], "passage": ["- A refund can be a part of a payment or all of it."]}
+                ]
+            },
+            "note": "The steps of the user and the rule of the admin are in two sections."
+        },
+        {
+            "id": "around-cannot-cancel",
+            "source": "edge",
+            "group": "around",
+            "input": {"channel": "user-app", "question": "I cannot cancel my trip now. Why, and what does a cancellation cost before that?"},
+            "expected": {
+                "articles": ["cancel-a-trip"],
+                "parts": [
+                    {"question": "Why can I not cancel my trip?", "articles": ["cancel-a-trip"], "passage": ["After the pickup, the trip is in progress, and you cannot cancel it."]},
+                    {"question": "What does a cancellation cost?", "articles": ["cancel-a-trip"], "passage": ["A cancellation costs nothing. Oktopus has no cancellation fee."]}
+                ]
+            },
+            "note": "The condition and the cost are in two sections."
         }
     ]
 }

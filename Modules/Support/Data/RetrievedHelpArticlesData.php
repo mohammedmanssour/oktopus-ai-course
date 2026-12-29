@@ -14,7 +14,7 @@ class RetrievedHelpArticlesData
 {
     use AsDTO;
 
-    /** @var list<FoundHelpArticleChunkData> the chunks of the block, the nearest first */
+    /** @var list<FoundHelpArticleChunkData> the chunks of the block: the found chunks, the nearest first, and then the parent text */
     public array $chunks = [];
 
     /** The chunks that the search found and that did not fit the maximum of the block. They are not in the prompt. */
@@ -61,6 +61,14 @@ class RetrievedHelpArticlesData
     public function slugs(): array
     {
         return array_values(array_unique(array_map(fn (FoundHelpArticleChunkData $found): string => $found->chunk->article->slug, $this->chunks)));
+    }
+
+    /**
+     * The count of the chunks of parent text in the block (AddParentText, ADR 0055).
+     */
+    public function parentChunks(): int
+    {
+        return count(array_filter($this->chunks, fn (FoundHelpArticleChunkData $found): bool => $found->is_parent_text));
     }
 
     /**

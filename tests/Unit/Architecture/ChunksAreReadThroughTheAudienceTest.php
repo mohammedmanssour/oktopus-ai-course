@@ -24,6 +24,7 @@ class ChunksAreReadThroughTheAudienceTest extends TestCase
 
     /** The classes that read chunks for a user. Each one calls readableIn(). */
     private const array ReadForAUser = [
+        'Modules/Support/Actions/AddParentText.php',
         'Modules/Support/Actions/SearchHelpArticleChunks.php',
         'Modules/Support/Actions/SearchHelpArticleChunksByKeyword.php',
     ];

@@ -699,6 +699,29 @@ class RetrievalEvalTest extends TestCase
     }
 
     #[Test]
+    public function with_parent_text_on_the_block_has_the_two_parts_and_the_run_marks_the_text_that_no_search_found(): void
+    {
+        config(['support.articles.context.limit' => 1, 'support.articles.parent.mode' => 'none']);
+        $eval = new RetrievalEval;
+        $article = $this->article('apply-to-drive', [0, 1], attributes: ['body' => 'An admin checks it.']);
+        HelpArticleChunk::factory()->for($article, 'article')->at(1, 'You get an email.')->withVector(FakeVectors::vector([1, 0.1]))->create();
+        $case = $this->withParts([
+            ['question' => 'What occurs in the review?', 'articles' => ['apply-to-drive'], 'passage' => ['An admin checks it.']],
+            ['question' => 'What occurs after the decision?', 'articles' => ['apply-to-drive'], 'passage' => ['You get an email.']],
+        ]);
+        $versions = [$eval->instructionsVersion()];
+        $none = $this->runCase($case);
+
+        config(['support.articles.parent.mode' => 'neighbours']);
+        $versions[] = $eval->instructionsVersion();
+        $neighbours = $this->runCase($case);
+
+        $this->assertSame([false, true], [$none->score('hit_parts')?->passed, $neighbours->score('hit_parts')?->passed]);
+        $this->assertSame(['slug' => 'apply-to-drive', 'position' => 0, 'parent_text' => true], $neighbours->output->value['block'][1] ?? null);
+        $this->assertNotSame($versions[0], $versions[1]);
+    }
+
+    #[Test]
     public function the_settings_of_the_reranker_are_in_the_version_only_when_it_is_on(): void
     {
         $eval = new RetrievalEval;

@@ -59,6 +59,10 @@ use Modules\Users\Enums\Channel;
  *
  * The hypothetical answer of a message (WriteHypotheticalAnswer, ADR 0054) goes to the search only. The result does not have
  * it, so the block of the prompt cannot show it.
+ *
+ * Only the block of a message gets parent text (AddParentText, ADR 0055), in forQuestion(). A result of the search tool stays
+ * in each later step, so it has the found chunks only. A divided message gets none too: its first chunk is the best one for
+ * one part only.
  */
 class RetrieveHelpArticles
 {
@@ -74,7 +78,7 @@ class RetrieveHelpArticles
             self::limit() === 0 => RetrievedHelpArticlesData::without(RetrievalStatus::Off),
             ! $search->needs_help_articles => RetrievedHelpArticlesData::without(RetrievalStatus::NotNeeded),
             $search->parts !== [] => $this->forParts($channel, $search->parts, $search->user_text ?? $search->text),
-            default => $this->handle($channel, $search->text, userText: $search->user_text, hypotheticalAnswer: $search->hypothetical_answer),
+            default => AddParentText::make()->handle($channel, $this->handle($channel, $search->text, userText: $search->user_text, hypotheticalAnswer: $search->hypothetical_answer)),
         };
     }
 

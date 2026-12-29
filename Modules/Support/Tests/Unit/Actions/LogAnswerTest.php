@@ -61,6 +61,7 @@ class LogAnswerTest extends TestCase
             $this->assertSame(0.396, $context['help_articles_first_similarity']);
             $this->assertNull($context['help_articles_first_score']);
             $this->assertSame(1, $context['help_articles_not_fit']);
+            $this->assertSame(0, $context['help_articles_parent_chunks']);
             $this->assertSame('completed', $context['help_articles_retrieval']);
             $this->assertStringNotContainsString('tap Pay', (string) json_encode($context));
 

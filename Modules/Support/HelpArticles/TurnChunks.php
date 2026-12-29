@@ -28,6 +28,9 @@ use Modules\Support\Data\TurnSearchData;
  * The block is in the prompt before the first search, so it is counted and never cut here. Its own maximum
  * (`support.articles.context`) is not above the budget of the turn: a test holds it.
  *
+ * Parent text of the block (AddParentText, ADR 0055) counts in the maximum of tokens and not in the maximum of chunks. A long
+ * article can have 8 chunks, and they would take the room of a search of the model. The tokens are the real limit.
+ *
  * The object also counts the searches of the run. The SDK can build the tools of an agent more than one time in a
  * run, so the count cannot be in the tool. A search that failed and a search with no result count too: each one was
  * a request, and each one is a step.
@@ -96,7 +99,7 @@ final class TurnChunks
         $this->byCode += (int) $byCode;
 
         $held = array_flip(array_map(self::key(...), $this->sent()));
-        $count = count($held);
+        $count = count(array_filter($this->sent(), fn (FoundHelpArticleChunkData $found): bool => ! $found->is_parent_text));
         $tokens = $this->tokens();
         $new = $repeated = [];
         $leftOut = 0;
@@ -175,10 +178,13 @@ final class TurnChunks
      * A chunk of the keyword search has no similarity (ADR 0050), and a chunk has no score when the reranker failed for its
      * search. When some chunks of the turn have the number and others do not, the sequence decides: the block, then each
      * search, each with its best chunk first.
+     *
+     * Parent text (ADR 0055) is not in the list: no search found it, so it gives no section. Its article is always there,
+     * because the best chunk of the block is of the same article.
      */
     public function articles(): TurnArticles
     {
-        $chunks = [...$this->block, ...$this->found()];
+        $chunks = array_values(array_filter([...$this->block, ...$this->found()], fn (FoundHelpArticleChunkData $found): bool => ! $found->is_parent_text));
 
         $rank = array_any($chunks, fn (FoundHelpArticleChunkData $found): bool => $found->score !== null)
             ? fn (FoundHelpArticleChunkData $found): ?float => $found->score
